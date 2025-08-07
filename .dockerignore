@@ -1,0 +1,8 @@
+# SVN
+.git
+.gitignore
+LICENSE
+
+# Test files
+*_test.go
+
