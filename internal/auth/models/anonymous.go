@@ -7,8 +7,8 @@ import (
 	uuid "github.com/google/uuid"
 )
 
-// AnonomousUser Known user in the system.
-type AnonomousUser struct {
+// AnonymousUser Known user in the system.
+type AnonymousUser struct {
 	models.TimeStampedModel
 	UUID      uuid.UUID
 	LastLogin time.Time
