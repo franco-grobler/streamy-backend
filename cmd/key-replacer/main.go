@@ -6,10 +6,11 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
-	"streamy/internal/auth"
-	"streamy/internal/auth/jwt"
-	"streamy/pkg/telemetry"
 	"time"
+
+	"github.com/Franco-from-Owlish/streamy/internal/auth"
+	"github.com/Franco-from-Owlish/streamy/internal/auth/jwt"
+	"github.com/Franco-from-Owlish/streamy/pkg/telemetry"
 
 	"github.com/spf13/afero"
 )

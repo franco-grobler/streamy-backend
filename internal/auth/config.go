@@ -2,7 +2,8 @@ package auth
 
 import (
 	"fmt"
-	"streamy/pkg/config"
+
+	"github.com/Franco-from-Owlish/streamy/pkg/config"
 
 	"github.com/spf13/viper"
 )
