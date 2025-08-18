@@ -8,10 +8,10 @@ import (
 	"os/signal"
 	"time"
 
-	"github.com/Franco-from-Owlish/streamy/internal/auth"
-	"github.com/Franco-from-Owlish/streamy/internal/auth/jwt"
-	"github.com/Franco-from-Owlish/streamy/pkg/fs"
-	"github.com/Franco-from-Owlish/streamy/pkg/telemetry"
+	"github.com/Franco-from-Owlish/streamy-backend/internal/auth"
+	"github.com/Franco-from-Owlish/streamy-backend/internal/auth/jwt"
+	"github.com/Franco-from-Owlish/streamy-backend/pkg/fs"
+	"github.com/Franco-from-Owlish/streamy-backend/pkg/telemetry"
 )
 
 func runPeriodicTask() {

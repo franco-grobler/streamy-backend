@@ -1,10 +1,10 @@
-module github.com/Franco-from-Owlish/streamy/cmd/key-replacer
+module github.com/Franco-from-Owlish/streamy-backend/cmd/key-replacer
 
 go 1.24.5
 
-replace github.com/Franco-from-Owlish/streamy => ../../
+replace github.com/Franco-from-Owlish/streamy-backend => ../../
 
-require github.com/Franco-from-Owlish/streamy v0.0.0-00010101000000-000000000000
+require github.com/Franco-from-Owlish/streamy-backend v0.0.0-00010101000000-000000000000
 
 require (
 	github.com/fsnotify/fsnotify v1.9.0 // indirect

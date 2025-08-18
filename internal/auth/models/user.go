@@ -3,7 +3,7 @@ package models
 import (
 	"time"
 
-	"github.com/Franco-from-Owlish/streamy/pkg/models"
+	"github.com/Franco-from-Owlish/streamy-backend/pkg/models"
 	uuid "github.com/google/uuid"
 )
 

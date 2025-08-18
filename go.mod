@@ -1,4 +1,4 @@
-module github.com/Franco-from-Owlish/streamy
+module github.com/Franco-from-Owlish/streamy-backend
 
 go 1.24
 
