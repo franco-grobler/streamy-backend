@@ -1,5 +1,5 @@
 jwt:
-  secrets_directory: config/auth/secrets
   lifetime:
-    access: 300 # 5 minutes
-    refresh: 7200 # 2 hours
+    access: 300
+    refresh: 7200
+  secrets_directory: config/auth/secrets
