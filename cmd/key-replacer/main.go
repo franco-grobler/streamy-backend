@@ -10,19 +10,13 @@ import (
 
 	"github.com/Franco-from-Owlish/streamy/internal/auth"
 	"github.com/Franco-from-Owlish/streamy/internal/auth/jwt"
+	"github.com/Franco-from-Owlish/streamy/pkg/fs"
 	"github.com/Franco-from-Owlish/streamy/pkg/telemetry"
-
-	"github.com/spf13/afero"
 )
 
-var fs afero.Fs
-
-func init() {
-	fs = afero.NewOsFs()
-}
-
 func runPeriodicTask() {
-	err := jwt.WriteKeyPair(fs, auth.Config.Jwt.SecretsDirectory)
+	fileSystem := fs.NewLocal()
+	err := jwt.WriteKeyPair(fileSystem, auth.Config.Jwt.SecretsDirectory)
 	if err != nil {
 		auth.Logger.Error("Failed to write key pair", "error", err)
 	}
@@ -30,7 +24,16 @@ func runPeriodicTask() {
 }
 
 func main() {
-	interval := 24 * 2 * time.Second
+	fileSystem := fs.NewLocal()
+	files, _ := jwt.ListKeyFiles(fileSystem, auth.Config.Jwt.SecretsDirectory)
+	if len(files) > 0 {
+		auth.Logger.Info("Found existing key files", "files", files)
+	} else {
+		auth.Logger.Info("No existing key files found, generating new key pair")
+		runPeriodicTask()
+	}
+
+	interval := 24 * 2 * time.Hour
 	// Handle SIGINT (CTRL+C) gracefully.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
