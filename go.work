@@ -1,0 +1,6 @@
+go 1.24.5
+
+use (
+	./cmd/key-replacer
+	./cmd/monolith
+)
