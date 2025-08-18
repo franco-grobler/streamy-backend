@@ -1,6 +1,6 @@
 module github.com/Franco-from-Owlish/streamy
 
-go 1.25
+go 1.24
 
 require (
 	github.com/golang-jwt/jwt/v5 v5.3.0 // direct

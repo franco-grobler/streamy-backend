@@ -22,7 +22,7 @@
         devShells.default = pkgs.mkShell {
           buildInputs = [
             # Language
-            pkgs.go
+            pkgs.go_1_24
           ];
 
           packages = [
@@ -30,6 +30,8 @@
             pkgs.golangci-lint
             pkgs.pre-commit
           ];
+
+          GO_PKG_NAME = "github.com/Franco-from-Owlish/streamy";
 
           shellHook = ''
             echo "Nix flake for Streamy backend is ready."
