@@ -17,14 +17,15 @@ type authConfig struct {
 	}
 }
 
+// AuthConfigInstance viper instance for the auth module configuration.
 var (
 	AuthConfigInstance *viper.Viper
 	Config             authConfig
 )
 
-// init Creates a new viper instance for the auth module and loads the configuration.
 func init() {
 	AuthConfigInstance = config.New("auth")
+
 	err := AuthConfigInstance.Unmarshal(&Config)
 	if err != nil {
 		panic(fmt.Sprintf("loading auth config failed %v", err))
