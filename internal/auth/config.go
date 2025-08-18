@@ -4,7 +4,6 @@ import (
 	"fmt"
 
 	"github.com/Franco-from-Owlish/streamy/pkg/config"
-
 	"github.com/spf13/viper"
 )
 

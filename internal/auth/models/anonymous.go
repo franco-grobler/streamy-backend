@@ -4,7 +4,6 @@ import (
 	"time"
 
 	"github.com/Franco-from-Owlish/streamy/pkg/models"
-
 	uuid "github.com/google/uuid"
 )
 
