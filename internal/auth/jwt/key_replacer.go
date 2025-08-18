@@ -66,10 +66,22 @@ func WriteKeyPair(fs afero.Fs, keyPath string) error {
 	currentTime := time.Now()
 	privateKeyFileName := generateFileName(keyPath, currentTime, "private")
 	publicKeyFileName := generateFileName(keyPath, currentTime, "public")
-	if err := afero.WriteFile(fs, privateKeyFileName, privateKeyPem, 0o644); err != nil {
+
+	if err := afero.WriteFile(
+		fs,
+		privateKeyFileName,
+		privateKeyPem,
+		0o644,
+	); err != nil {
 		return fmt.Errorf("failed to write private key to file: %w", err)
 	}
-	if err := afero.WriteFile(fs, publicKeyFileName, publicKeyPem, 0o644); err != nil {
+
+	if err := afero.WriteFile(
+		fs,
+		publicKeyFileName,
+		publicKeyPem,
+		0o644,
+	); err != nil {
 		return fmt.Errorf("failed to write public key to file: %w", err)
 	}
 
