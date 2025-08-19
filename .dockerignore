@@ -1,8 +1,19 @@
 # SVN
 .git
 .gitignore
+.pre-commit-config.yaml
 LICENSE
 
 # Test files
 *_test.go
 
+# Deployment files
+/bin
+/deploy
+
+# Development files
+Makefile
+Justfile
+flake.lock
+flake.nix
+docker-compose.yaml
