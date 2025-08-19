@@ -1,34 +1,45 @@
 # Application entrypoint
-ARG MAIN_FILE
+ARG GO_VERSION=1.24.6
 
-FROM go:1.22-alpine as DEPENDENCIES
+FROM public.ecr.aws/docker/library/golang:${GO_VERSION}-bookworm AS builder
 
+ARG MODULE
 WORKDIR /app
-
-COPY /go.mod .
-COPY /go.sum .
 
 # Download dependencies
+COPY go.mod go.sum ./
+COPY ./cmd/$MODULE/ ./cmd/$MODULE/
 RUN go mod download
 
-FROM DEPENDENCIES as BUILDER
+# Copy source code
+# COPY ./cmd ./config ./internal ./pkg ./
+COPY . ./
+
+# Build application
+RUN go build -o main ./cmd/${MODULE}
+# Ensure executable
+RUN chmod +x main
+
+FROM debian:bookworm-slim AS dependencies
+
+RUN cd /tmp && \
+  apt-get update && \
+  apt-get download \
+  libc6 \
+  && \
+  mkdir -p /dpkg/var/lib/dpkg/status.d/ && \
+  for deb in *.deb; do \
+  package_name=$(dpkg-deb -I ${deb} | awk '/^ Package: .*$/ {print $2}'); \ 
+  dpkg --ctrl-tarfile $deb | tar -Oxvf - ./control > /dpkg/var/lib/dpkg/status.d/${package_name}; \
+  dpkg --extract $deb /dpkg || exit 10; \
+  done
+
+FROM gcr.io/distroless/static-debian12:nonroot AS final
 
 WORKDIR /app
 
-# Copy source code
-COPY /cmd ./cmd
-COPY /internal ./internal
-COPY /pkg ./pkg
+COPY --from=dependencies /dpkg /
+COPY --from=builder /app/main /app/main
+COPY ./config /app/config
 
-# Build application
-RUN go build ${MAIN_FILE} -o app
-# Ensure executable
-RUN chmod +x app
-
-FROM scratch as FINAL
-
-# TODO: create non-root user
-
-COPY --from=BUILDER app/app /app/application
-
-CMD ["./application"]
+ENTRYPOINT [ "/app/main" ]
