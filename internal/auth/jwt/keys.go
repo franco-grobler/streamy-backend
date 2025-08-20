@@ -5,14 +5,15 @@ import (
 	"strings"
 	"time"
 
-	"github.com/spf13/afero"
+	"github.com/Franco-from-Owlish/streamy-backend/pkg/fs"
 )
 
+// KeyFileSuffix defines the suffix for key files.
 const KeyFileSuffix = "key.pem"
 
 // ListKeyFiles lists all pem files in the specified directory.
-func ListKeyFiles(fs afero.Fs, keyPath string) ([]string, error) {
-	files, err := afero.ReadDir(fs, keyPath)
+func ListKeyFiles(fileSystem fs.FileSystem, keyPath string) ([]string, error) {
+	files, err := fs.ReadDir(fileSystem, keyPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read directory %s: %w", keyPath, err)
 	}
@@ -30,14 +31,14 @@ func ListKeyFiles(fs afero.Fs, keyPath string) ([]string, error) {
 
 // ReadLatestKeyPair return latest keypair.
 func ReadLatestKeyPair(
-	fs afero.Fs,
+	fileSystem fs.FileSystem,
 	keyPath string,
 ) (string, string, error) {
 	privateKeyFileName := generateFileName(keyPath, time.Now(), "private")
 	publicKeyFileName := generateFileName(keyPath, time.Now(), "public")
 
 	// Check if the private key file exists
-	if exists, _ := afero.Exists(fs, privateKeyFileName); !exists {
+	if exists, _ := fs.Exists(fileSystem, privateKeyFileName); !exists {
 		return "", "", fmt.Errorf(
 			"private key file does not exist: %s",
 			privateKeyFileName,
@@ -45,7 +46,7 @@ func ReadLatestKeyPair(
 	}
 
 	// Check if the public key file exists
-	if exists, _ := afero.Exists(fs, publicKeyFileName); !exists {
+	if exists, _ := fs.Exists(fileSystem, publicKeyFileName); !exists {
 		return "", "", fmt.Errorf(
 			"public key file does not exist: %s",
 			publicKeyFileName,

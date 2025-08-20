@@ -10,7 +10,7 @@ import (
 	"path"
 	"time"
 
-	"github.com/spf13/afero"
+	"github.com/Franco-from-Owlish/streamy-backend/pkg/fs"
 )
 
 // generateFileName Creates files names based on a timestamp and an identifier.
@@ -30,7 +30,7 @@ func generateFileName(
 
 // WriteKeyPair Generates and writes a time stamped ECDSA
 // keypair to configured folder.
-func WriteKeyPair(fs afero.Fs, keyPath string) error {
+func WriteKeyPair(fileSystem fs.FileSystem, keyPath string) error {
 	curve := elliptic.P256()
 
 	// Generate a new ECDSA private key
@@ -67,8 +67,8 @@ func WriteKeyPair(fs afero.Fs, keyPath string) error {
 	privateKeyFileName := generateFileName(keyPath, currentTime, "private")
 	publicKeyFileName := generateFileName(keyPath, currentTime, "public")
 
-	if err := afero.WriteFile(
-		fs,
+	if err := fs.WriteFile(
+		fileSystem,
 		privateKeyFileName,
 		privateKeyPem,
 		0o644,
@@ -76,8 +76,8 @@ func WriteKeyPair(fs afero.Fs, keyPath string) error {
 		return fmt.Errorf("failed to write private key to file: %w", err)
 	}
 
-	if err := afero.WriteFile(
-		fs,
+	if err := fs.WriteFile(
+		fileSystem,
 		publicKeyFileName,
 		publicKeyPem,
 		0o644,
