@@ -12,8 +12,12 @@ LICENSE
 /deploy
 
 # Development files
+.direnv
+.envrc
+.golangci.yaml
 Makefile
 Justfile
 flake.lock
 flake.nix
 docker-compose.yaml
+Containerfile
