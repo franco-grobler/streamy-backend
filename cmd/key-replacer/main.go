@@ -1,3 +1,4 @@
+// Package main serves as the main entrypoint for the key replacer service.
 package main
 
 import (
@@ -16,15 +17,21 @@ import (
 
 func runPeriodicTask() {
 	fileSystem := fs.NewLocal()
+
 	err := jwt.WriteKeyPair(fileSystem, auth.Config.Jwt.SecretsDirectory)
 	if err != nil {
 		auth.Logger.Error("Failed to write key pair", "error", err)
 	}
-	auth.Logger.Info("Key pair written successfully", "directory", auth.Config.Jwt.SecretsDirectory)
+
+	auth.Logger.Info(
+		"Key pair written successfully",
+		"directory", auth.Config.Jwt.SecretsDirectory,
+	)
 }
 
 func main() {
 	fileSystem := fs.NewLocal()
+
 	files, _ := jwt.ListKeyFiles(fileSystem, auth.Config.Jwt.SecretsDirectory)
 	if len(files) > 0 {
 		auth.Logger.Info("Found existing key files", "files", files)
@@ -50,6 +57,7 @@ func main() {
 
 	// Start HTTP server.
 	srvErr := make(chan error, 1)
+
 	go func() {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop() // Ensure the ticker is stopped when the goroutine exits
@@ -60,6 +68,7 @@ func main() {
 				runPeriodicTask()
 			case <-ctx.Done(): // Listen for the context cancellation signal
 				fmt.Println("Periodic task goroutine stopping...")
+
 				return
 			}
 		}
