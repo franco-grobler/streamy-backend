@@ -1,12 +1,26 @@
 default:
-  just --list
+    just --list
 
 # Start compose stack
 [group("Compose")]
 compose-start:
-  podman-compose -f docker-compose.yaml up -d
+    podman-compose up -d
 
-# Start compose stack
+# Stop compose stack
 [group("Compose")]
-compose-down:
-  podman-compose -f docker-compose.yaml down
+compose-stop:
+    podman-compose down --remove-orphans
+
+# Build key replacer image
+[group("Podman")]
+build-key-replacer:
+    podman build \
+      --build-arg="MODULE=key-replacer" . \
+      -f deploy/Containerfile \
+      -t streamy_key-replacer
+
+# Run key replacer image
+[group("Podman")]
+run-key-replacer: build-key-replacer
+    podman run -it --rm streamy_key-replacer
+
