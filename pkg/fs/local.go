@@ -8,12 +8,12 @@ import (
 
 // Local file system abstraction using Afero.
 var (
-	local afero.Fs
+	local FileSystem
 	once  sync.Once
 )
 
 // NewLocal Creates a new local filesystem singleton.
-func NewLocal() afero.Fs {
+func NewLocal() FileSystem {
 	once.Do(func() {
 		local = afero.NewOsFs()
 	})
