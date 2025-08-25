@@ -1,33 +1,42 @@
 package auth
 
 import (
-	"fmt"
+	"sync"
+
+	"github.com/spf13/viper"
 
 	"github.com/Franco-from-Owlish/streamy-backend/pkg/config"
-	"github.com/spf13/viper"
 )
 
-type authConfig struct {
+// Config contains the configuration for the auth module.
+type Config struct {
 	Jwt struct {
-		SecretsDirectory string
-		Lifetime         struct {
+		Secrets struct {
+			Directory string
+		}
+		Lifetime struct {
 			Access  uint16
 			Refresh uint16
 		}
 	}
 }
 
-// AuthConfigInstance viper instance for the auth module configuration.
+// authConfigInstance viper instance for the auth module configuration.
 var (
-	AuthConfigInstance *viper.Viper
-	Config             authConfig
+	authConfigInstance *viper.Viper
+	loaded             Config
+	once               sync.Once
 )
 
-func init() {
-	AuthConfigInstance = config.New("auth")
+// GetConfig get a single instance of the auth configuration.
+func GetConfig() Config {
+	once.Do(func() {
+		authConfigInstance = config.New("auth")
+		err := authConfigInstance.Unmarshal(&loaded)
+		if err != nil {
+			Logger.Error("Failed to load auth configuration", "error", err)
+		}
+	})
 
-	err := AuthConfigInstance.Unmarshal(&Config)
-	if err != nil {
-		panic(fmt.Sprintf("loading auth config failed %v", err))
-	}
+	return loaded
 }

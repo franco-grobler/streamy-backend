@@ -4,7 +4,6 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"os/signal"
 	"time"
@@ -16,23 +15,25 @@ import (
 )
 
 func runPeriodicTask() {
+	config := auth.GetConfig()
 	fileSystem := fs.NewLocal()
 
-	err := jwt.WriteKeyPair(fileSystem, auth.Config.Jwt.SecretsDirectory)
+	err := jwt.WriteKeyPair(fileSystem, config.Jwt.Secrets.Directory)
 	if err != nil {
 		auth.Logger.Error("Failed to write key pair", "error", err)
 	}
 
 	auth.Logger.Info(
 		"Key pair written successfully",
-		"directory", auth.Config.Jwt.SecretsDirectory,
+		"directory", config.Jwt.Secrets.Directory,
 	)
 }
 
 func main() {
+	config := auth.GetConfig()
 	fileSystem := fs.NewLocal()
 
-	files, _ := jwt.ListKeyFiles(fileSystem, auth.Config.Jwt.SecretsDirectory)
+	files, _ := jwt.ListKeyFiles(fileSystem, config.Jwt.Secrets.Directory)
 	if len(files) > 0 {
 		auth.Logger.Info("Found existing key files", "files", files)
 	} else {
@@ -67,8 +68,6 @@ func main() {
 			case <-ticker.C:
 				runPeriodicTask()
 			case <-ctx.Done(): // Listen for the context cancellation signal
-				fmt.Println("Periodic task goroutine stopping...")
-
 				return
 			}
 		}
@@ -77,7 +76,6 @@ func main() {
 	// Wait for interruption.
 	select {
 	case err = <-srvErr:
-		// Error when starting HTTP server.
 		return
 	case <-ctx.Done():
 		// Wait for first CTRL+C.

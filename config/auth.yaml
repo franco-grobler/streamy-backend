@@ -2,4 +2,5 @@ jwt:
   lifetime:
     access: 300
     refresh: 7200
-  secrets_directory: config/auth/secrets
+  secrets:
+    directory: config/auth/secrets
