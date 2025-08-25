@@ -20,8 +20,7 @@ func generateFileName(
 	identifier string,
 ) string {
 	return path.Join(basePath,
-		fmt.Sprintf("%s/%d-%s-%s",
-			basePath,
+		fmt.Sprintf("%d-%s-%s",
 			timestamp.Unix(),
 			identifier,
 			KeyFileSuffix,
@@ -31,7 +30,7 @@ func generateFileName(
 // WriteKeyPair Generates and writes a time stamped ECDSA
 // keypair to configured folder.
 func WriteKeyPair(fileSystem fs.FileSystem, keyPath string) error {
-	curve := elliptic.P256()
+	curve := elliptic.P521()
 
 	// Generate a new ECDSA private key
 	privateKey, errKeyGen := ecdsa.GenerateKey(curve, rand.Reader)
