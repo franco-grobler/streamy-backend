@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/Franco-from-Owlish/streamy-backend/internal/auth"
-	"github.com/Franco-from-Owlish/streamy-backend/internal/auth/jwt"
+	keyreplacer "github.com/Franco-from-Owlish/streamy-backend/internal/key-replacer"
 	"github.com/Franco-from-Owlish/streamy-backend/pkg/fs"
 	"github.com/Franco-from-Owlish/streamy-backend/pkg/telemetry"
 )
@@ -21,7 +21,7 @@ func runPeriodicTask(fileSystem fs.FileSystem) {
 	config := auth.GetConfig()
 	keyPath := config.Jwt.Secrets.Directory
 
-	err := jwt.WritePrivateKey(fileSystem, config.Jwt.Secrets.Directory)
+	err := keyreplacer.WritePrivateKey(fileSystem, config.Jwt.Secrets.Directory)
 	if err != nil {
 		auth.Logger.Error("Failed to write key pair", "error", err)
 	} else {
@@ -32,7 +32,7 @@ func runPeriodicTask(fileSystem fs.FileSystem) {
 	}
 
 	keep := 3
-	if err := jwt.RemoveOldKeys(
+	if err := keyreplacer.RemoveOldKeys(
 		fileSystem,
 		keep,
 		keyPath,
@@ -44,16 +44,7 @@ func runPeriodicTask(fileSystem fs.FileSystem) {
 }
 
 func main() {
-	config := auth.GetConfig()
 	fileSystem := fs.NewLocal()
-
-	files, _ := jwt.ListKeyFiles(fileSystem, config.Jwt.Secrets.Directory)
-	if len(files) > 0 {
-		auth.Logger.Info("Found existing key files", "files", files)
-	} else {
-		auth.Logger.Info("No existing key files found, generating new key pair")
-		runPeriodicTask(fileSystem)
-	}
 
 	// Handle SIGINT (CTRL+C) gracefully.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
