@@ -5,32 +5,36 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"fmt"
+	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/Franco-from-Owlish/streamy-backend/internal/auth"
 	"github.com/Franco-from-Owlish/streamy-backend/pkg/fs"
+	"github.com/Franco-from-Owlish/streamy-backend/pkg/utils"
 )
 
 // KeyFileSuffix defines the suffix for key files.
 const KeyFileSuffix = "key.pem"
 
 // ListKeyFiles lists all pem files in the specified directory.
-func ListKeyFiles(fileSystem fs.FileSystem, keyPath string) ([]string, error) {
+// Files are sorted by modification time, with the most recent first.
+func ListKeyFiles(fileSystem fs.FileSystem, keyPath string) ([]os.FileInfo, error) {
 	files, err := fs.ReadDir(fileSystem, keyPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read directory %s: %w", keyPath, err)
 	}
 
-	var keyFiles []string
+	utils.FilterSlice(files, func(file os.FileInfo) bool {
+		return !file.IsDir() && strings.HasSuffix(file.Name(), KeyFileSuffix)
+	})
 
-	for _, file := range files {
-		if !file.IsDir() && strings.HasSuffix(file.Name(), KeyFileSuffix) {
-			keyFiles = append(keyFiles, file.Name())
-		}
-	}
+	sort.Slice(files, func(i, j int) bool {
+		return files[i].ModTime().After(files[j].ModTime())
+	})
 
-	return keyFiles, nil
+	return files, nil
 }
 
 // ReadLatestKeyPair return latest keypair.
