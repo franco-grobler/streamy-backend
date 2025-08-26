@@ -1,6 +1,6 @@
 #!/bin/bash
 
-cd /tmp || exit
+cd /tmp || echo "Can't enter /tmp" && exit 2
 
 apt-get update
 apt-get download \
