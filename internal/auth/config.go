@@ -12,10 +12,13 @@ import (
 type Config struct {
 	Jwt struct {
 		Secrets struct {
+			// Directory is the directory where the JWT keys are stored.
 			Directory string
 		}
 		Lifetime struct {
-			Access  uint16
+			// Access is the lifetime of access tokens in seconds.
+			Access uint16
+			// Refresh is the lifetime of refresh tokens in seconds.
 			Refresh uint16
 		}
 	}
