@@ -4,6 +4,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/x509"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -37,8 +38,31 @@ func ListKeyFiles(fileSystem fs.FileSystem, keyPath string) ([]os.FileInfo, erro
 	return files, nil
 }
 
-// ReadLatestKeyPair return latest keypair.
-func ReadLatestKeyPair(
+// RemoveOldKeys removes old key files, keeping only the specified number of most recent keys.
+func RemoveOldKeys(fileSystem fs.FileSystem, keep int, keyPath string) error {
+	files, err := ListKeyFiles(fileSystem, keyPath)
+	if err != nil {
+		auth.Logger.Error("failed to list key files", "error", err)
+	}
+
+	// only keep enough keys for one interval
+	for _, file := range files[keep:] {
+		if err := fs.Remove(
+			fileSystem,
+			filepath.Join(keyPath, file.Name()),
+		); err != nil {
+			auth.Logger.Error("failed to remove old key file",
+				"file", file.Name(),
+				"error", err,
+			)
+		}
+	}
+
+	return nil
+}
+
+// ReadPrivateKeyFromFile parses a pem file to a ECDSA private key.
+func ReadPrivateKeyFromFile(
 	fileSystem fs.FileSystem,
 	keyPath string,
 ) (ecdsa.PrivateKey, error) {
@@ -61,25 +85,32 @@ func ReadLatestKeyPair(
 	return *privateKey, nil
 }
 
-// RemoveOldKeys removes old key files, keeping only the specified number of most recent keys.
-func RemoveOldKeys(fileSystem fs.FileSystem, keep int, keyPath string) error {
+// GetPrivateKeys parses all pem files in the key path as ECDSA private keys.
+func GetPrivateKeys(
+	fileSystem fs.FileSystem,
+	keyPath string,
+) ([]ecdsa.PrivateKey, error) {
 	files, err := ListKeyFiles(fileSystem, keyPath)
 	if err != nil {
-		auth.Logger.Error("failed to list key files", "error", err)
+		return []ecdsa.PrivateKey{}, fmt.Errorf("failed to list key files: %w", err)
+	}
+	if len(files) == 0 {
+		return []ecdsa.PrivateKey{}, fmt.Errorf("no key files found in directory: %s", keyPath)
 	}
 
-	// only keep enough keys for one interval
-	for _, file := range files[keep:] {
-		if err := fs.Remove(
+	privateKeys := make([]ecdsa.PrivateKey, len(files))
+	var readErrs error
+	for fileIndex, file := range files {
+		privateKey, err := ReadPrivateKeyFromFile(
 			fileSystem,
 			filepath.Join(keyPath, file.Name()),
-		); err != nil {
-			auth.Logger.Error("failed to remove old key file",
-				"file", file.Name(),
-				"error", err,
-			)
+		)
+		if err != nil {
+			readErrs = errors.Join(readErrs, err)
 		}
+		privateKeys[fileIndex] = privateKey
+
 	}
 
-	return nil
+	return privateKeys, readErrs
 }
