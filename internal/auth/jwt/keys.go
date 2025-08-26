@@ -1,10 +1,14 @@
 package jwt
 
 import (
+	"crypto/ecdsa"
+	"crypto/x509"
+	"encoding/pem"
 	"fmt"
+	"path/filepath"
 	"strings"
-	"time"
 
+	"github.com/Franco-from-Owlish/streamy-backend/internal/auth"
 	"github.com/Franco-from-Owlish/streamy-backend/pkg/fs"
 )
 
@@ -33,25 +37,45 @@ func ListKeyFiles(fileSystem fs.FileSystem, keyPath string) ([]string, error) {
 func ReadLatestKeyPair(
 	fileSystem fs.FileSystem,
 	keyPath string,
-) (string, string, error) {
-	privateKeyFileName := generateFileName(keyPath, time.Now(), "private")
-	publicKeyFileName := generateFileName(keyPath, time.Now(), "public")
-
-	// Check if the private key file exists
-	if exists, _ := fs.Exists(fileSystem, privateKeyFileName); !exists {
-		return "", "", fmt.Errorf(
-			"private key file does not exist: %s",
-			privateKeyFileName,
-		)
+) (ecdsa.PrivateKey, error) {
+	keyBytes, err := fs.ReadFile(fileSystem, keyPath)
+	if err != nil {
+		return ecdsa.PrivateKey{}, fmt.Errorf("error reading key file: %w", err)
 	}
 
-	// Check if the public key file exists
-	if exists, _ := fs.Exists(fileSystem, publicKeyFileName); !exists {
-		return "", "", fmt.Errorf(
-			"public key file does not exist: %s",
-			publicKeyFileName,
-		)
+	block, _ := pem.Decode(keyBytes)
+	if block == nil ||
+		block.Type != "EC PRIVATE KEY" { // Or "ECDSA PRIVATE KEY" depending on how it was generated
+		return ecdsa.PrivateKey{}, fmt.Errorf("failed to decode PEM block: %w", err)
 	}
 
-	return privateKeyFileName, publicKeyFileName, nil
+	privateKey, err := x509.ParseECPrivateKey(block.Bytes)
+	if err != nil {
+		return ecdsa.PrivateKey{}, fmt.Errorf("error parsing ECDSA private key: %w", err)
+	}
+
+	return *privateKey, nil
+}
+
+// RemoveOldKeys removes old key files, keeping only the specified number of most recent keys.
+func RemoveOldKeys(fileSystem fs.FileSystem, keep int, keyPath string) error {
+	files, err := ListKeyFiles(fileSystem, keyPath)
+	if err != nil {
+		auth.Logger.Error("failed to list key files", "error", err)
+	}
+
+	// only keep enough keys for one interval
+	for _, file := range files[keep:] {
+		if err := fs.Remove(
+			fileSystem,
+			filepath.Join(keyPath, file.Name()),
+		); err != nil {
+			auth.Logger.Error("failed to remove old key file",
+				"file", file.Name(),
+				"error", err,
+			)
+		}
+	}
+
+	return nil
 }
