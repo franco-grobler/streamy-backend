@@ -26,6 +26,11 @@ func ReadFile(fs FileSystem, fileName string) ([]byte, error) {
 	return afero.ReadFile(fs, fileName)
 }
 
+// Remove shadows afero.Remove to delete a file from the file system.
+func Remove(fs FileSystem, filePath string) error {
+	return fs.Remove(filePath)
+}
+
 // WriteFile shadows afero.WriteFile to write data to a file in the file system.
 func WriteFile(fs FileSystem, filePath string, data []byte, perm os.FileMode) error {
 	return afero.WriteFile(fs, filePath, data, perm)
