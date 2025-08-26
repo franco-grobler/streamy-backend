@@ -27,9 +27,9 @@ func generateFileName(
 		))
 }
 
-// WriteKeyPair Generates and writes a time stamped ECDSA
-// keypair to configured folder.
-func WriteKeyPair(fileSystem fs.FileSystem, keyPath string) error {
+// WritePrivateKey Generates and writes a time stamped ECDSA
+// private key to configured folder.
+func WritePrivateKey(fileSystem fs.FileSystem, keyPath string) error {
 	curve := elliptic.P521()
 
 	// Generate a new ECDSA private key
@@ -49,22 +49,8 @@ func WriteKeyPair(fileSystem fs.FileSystem, keyPath string) error {
 		Bytes: privateKeyBytes,
 	})
 
-	publicKey := &privateKey.PublicKey
-
-	// Encode public key to PEM format
-	publicKeyBytes, err := x509.MarshalPKIXPublicKey(publicKey)
-	if err != nil {
-		return fmt.Errorf("failed to marshal public key: %w", err)
-	}
-
-	publicKeyPem := pem.EncodeToMemory(&pem.Block{
-		Type:  "PUBLIC KEY",
-		Bytes: publicKeyBytes,
-	})
-
 	currentTime := time.Now()
 	privateKeyFileName := generateFileName(keyPath, currentTime, "private")
-	publicKeyFileName := generateFileName(keyPath, currentTime, "public")
 
 	if err := fs.WriteFile(
 		fileSystem,
@@ -73,15 +59,6 @@ func WriteKeyPair(fileSystem fs.FileSystem, keyPath string) error {
 		0o644,
 	); err != nil {
 		return fmt.Errorf("failed to write private key to file: %w", err)
-	}
-
-	if err := fs.WriteFile(
-		fileSystem,
-		publicKeyFileName,
-		publicKeyPem,
-		0o644,
-	); err != nil {
-		return fmt.Errorf("failed to write public key to file: %w", err)
 	}
 
 	return nil
