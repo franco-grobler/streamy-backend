@@ -27,8 +27,12 @@
 
           packages = [
             # Utilities
+            pkgs.atlas
             pkgs.golangci-lint
             pkgs.pre-commit
+
+            # Linters & Formatters
+            pkgs.sqruff
           ];
 
           GO_PKG_NAME = "github.com/Franco-from-Owlish/streamy";
