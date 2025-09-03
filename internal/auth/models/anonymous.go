@@ -15,3 +15,13 @@ type AnonymousUser struct {
 	LastLogin time.Time
 	SessionID string
 }
+
+// AnonymousUserService provides an interface for access and updating data related to
+// anonymous users.
+type AnonymousUserService interface {
+	Create() (*AnonymousUser, error)
+	GetByUUID(uuid string) (*AnonymousUser, error)
+	GetBySessionID(sessionID string) (*AnonymousUser, error)
+	DeleteByUUID(uuid string) error
+	DeleteBySessionId(sessionID string) error
+}
