@@ -1,2 +1,2 @@
-// Package http contains the endpoints for the authentication service.
-package http
+// Package api contains the endpoints for the authentication service.
+package api
