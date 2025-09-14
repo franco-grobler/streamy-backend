@@ -1,13 +1,12 @@
-Authentication:
-  type: object
-  required:
-    - username
-    - password
-  properties:
-    username:
-      type: string
-    password:
-      type: string
-      format: password
-      minLength: 12
-      maxLentg: 256
+type: object
+required:
+  - username
+  - password
+properties:
+  username:
+    type: string
+  password:
+    type: string
+    format: password
+    minLength: 12
+    maxLentg: 256

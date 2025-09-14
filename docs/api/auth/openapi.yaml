@@ -25,27 +25,25 @@ paths:
 components:
   schemas:
     Authentication:
-      Authentication:
-        type: object
-        required:
-          - username
-          - password
-        properties:
-          username:
-            type: string
-          password:
-            type: string
-            format: password
-            minLength: 12
-            maxLentg: 256
+      type: object
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+          format: password
+          minLength: 12
+          maxLentg: 256
     TokenPair:
-      TokenPair:
-        type: object
-        required:
-          - access
-          - refresh
-        properties:
-          access:
-            type: string
-          refresh:
-            type: string
+      type: object
+      required:
+        - access
+        - refresh
+      properties:
+        access:
+          type: string
+        refresh:
+          type: string

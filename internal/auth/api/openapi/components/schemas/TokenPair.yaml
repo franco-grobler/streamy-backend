@@ -1,10 +1,9 @@
-TokenPair:
-  type: object
-  required:
-    - access
-    - refresh
-  properties:
-    access:
-      type: string
-    refresh:
-      type: string
+type: object
+required:
+  - access
+  - refresh
+properties:
+  access:
+    type: string
+  refresh:
+    type: string
