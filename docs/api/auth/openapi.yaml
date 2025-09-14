@@ -1,0 +1,51 @@
+openapi: 3.0.6
+info:
+  version: 1.0.0
+  title: Authentication service
+  description: |
+    The authentication services handles all user authentication, and authorisation.
+    Users are issues access and refresh tokens, to be verified using the JWK endpoints. 
+    Access tokens includes used permissions via scopes. Scopes are created on the authentication services,
+    and later used in the applicaiton if present for a user.
+paths:
+  /auth/token:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Authentication'
+      responses:
+        '200':
+          description: Obtain token pair.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+components:
+  schemas:
+    Authentication:
+      Authentication:
+        type: object
+        required:
+          - username
+          - password
+        properties:
+          username:
+            type: string
+          password:
+            type: string
+            format: password
+            minLength: 12
+            maxLentg: 256
+    TokenPair:
+      TokenPair:
+        type: object
+        required:
+          - access
+          - refresh
+        properties:
+          access:
+            type: string
+          refresh:
+            type: string
