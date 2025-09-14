@@ -3,9 +3,13 @@
 {
   # https://devenv.sh/packages/
   packages = [
+    # Linting
     pkgs.golangci-lint
-    pkgs.oapi-codegen
     pkgs.sqruff
+
+    # Utilities 
+    pkgs.oapi-codegen
+    pkgs.redocly
   ];
 
   # https://devenv.sh/languages/
