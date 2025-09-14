@@ -1,0 +1,14 @@
+post:
+  requestBody:
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/Authentication.yaml
+
+  responses:
+    "200":
+      description: Obtain token pair.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/TokenPair.yaml
