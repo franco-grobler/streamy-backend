@@ -1,4 +1,7 @@
 post:
+  summary: Obtain a new token pair using a username and password
+  security: [] # No security
+
   requestBody:
     content:
       application/json:

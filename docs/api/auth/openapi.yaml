@@ -10,6 +10,8 @@ info:
 paths:
   /auth/token:
     post:
+      summary: Obtain a new token pair using a username and password
+      security: []
       requestBody:
         content:
           application/json:
