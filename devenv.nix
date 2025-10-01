@@ -5,9 +5,10 @@
   packages = [
     # Linting
     pkgs.golangci-lint
-    pkgs.sqruff
+    pkgs.sqlfluff
 
     # Utilities 
+    pkgs.atlas
     pkgs.oapi-codegen
     pkgs.redocly
   ];
