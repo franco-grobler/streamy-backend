@@ -16,9 +16,9 @@ RUN go mod download
 COPY . ./
 
 # Build application
-RUN go build -o main ./cmd/${MODULE}
 # Ensure executable
-RUN chmod +x main
+RUN go build -o main ./cmd/${MODULE} \
+  && chmod +x main
 
 FROM debian:bookworm-slim AS dependencies
 
