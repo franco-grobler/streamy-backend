@@ -11,10 +11,10 @@ import (
 // User Known user in the system.
 type User struct {
 	models.TimeStampedModel
-	UUID      uuid.UUID
-	Username  string
-	Password  string
-	LastLogin time.Time
+	UUID         uuid.UUID
+	Username     string
+	PasswordHash string
+	LastLogin    time.Time
 }
 
 // UserService provides an interface for access and updating data related to
@@ -24,5 +24,6 @@ type UserService interface {
 	GetUserByUsername(username string) (*User, error)
 	GetUserByUUID(uuid uuid.UUID) (*User, error)
 	UpdateUser(user *User) error
-	UpdatePassword(raw string) error
+	UpdatePassword(uuid uuid.UUID, raw string) error
+	ComparePassword(user *User, password string) bool
 }
