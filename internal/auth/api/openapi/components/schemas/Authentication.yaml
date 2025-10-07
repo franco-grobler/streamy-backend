@@ -5,8 +5,10 @@ required:
 properties:
   username:
     type: string
+    minLength: 1
+    maxLength: 150
   password:
     type: string
     format: password
     minLength: 12
-    maxLentg: 256
+    maxLength: 256
