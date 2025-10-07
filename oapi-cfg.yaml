@@ -2,6 +2,7 @@
 package: api
 generate:
   std-http-server: true
+  strict-server: true
   models: true
   embedded-spec: true
 output-options:

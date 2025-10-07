@@ -8,7 +8,9 @@ package api
 import (
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -16,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/getkin/kin-openapi/openapi3"
+	strictnethttp "github.com/oapi-codegen/runtime/strictmiddleware/nethttp"
 )
 
 // Authentication defines model for Authentication.
@@ -51,7 +54,6 @@ type MiddlewareFunc func(http.Handler) http.Handler
 
 // PostAuthToken operation middleware
 func (siw *ServerInterfaceWrapper) PostAuthToken(w http.ResponseWriter, r *http.Request) {
-
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PostAuthToken(w, r)
 	}))
@@ -188,19 +190,109 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	return m
 }
 
+type PostAuthTokenRequestObject struct {
+	Body *PostAuthTokenJSONRequestBody
+}
+
+type PostAuthTokenResponseObject interface {
+	VisitPostAuthTokenResponse(w http.ResponseWriter) error
+}
+
+type PostAuthToken200JSONResponse TokenPair
+
+func (response PostAuthToken200JSONResponse) VisitPostAuthTokenResponse(w http.ResponseWriter) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+
+	return json.NewEncoder(w).Encode(response)
+}
+
+// StrictServerInterface represents all server handlers.
+type StrictServerInterface interface {
+	// Obtain a new token pair using a username and password
+	// (POST /auth/token)
+	PostAuthToken(ctx context.Context, request PostAuthTokenRequestObject) (PostAuthTokenResponseObject, error)
+}
+
+// PostAuthToken implements ServerInterface.
+func (s *StrictServerInterface) PostAuthToken(w http.ResponseWriter, r *http.Request) {
+	panic("unimplemented")
+}
+
+type (
+	StrictHandlerFunc    = strictnethttp.StrictHTTPHandlerFunc
+	StrictMiddlewareFunc = strictnethttp.StrictHTTPMiddlewareFunc
+)
+
+type StrictHTTPServerOptions struct {
+	RequestErrorHandlerFunc  func(w http.ResponseWriter, r *http.Request, err error)
+	ResponseErrorHandlerFunc func(w http.ResponseWriter, r *http.Request, err error)
+}
+
+func NewStrictHandler(ssi StrictServerInterface, middlewares []StrictMiddlewareFunc) ServerInterface {
+	return &strictHandler{ssi: ssi, middlewares: middlewares, options: StrictHTTPServerOptions{
+		RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+		},
+		ResponseErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, err error) {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+		},
+	}}
+}
+
+func NewStrictHandlerWithOptions(ssi StrictServerInterface, middlewares []StrictMiddlewareFunc, options StrictHTTPServerOptions) ServerInterface {
+	return &strictHandler{ssi: ssi, middlewares: middlewares, options: options}
+}
+
+type strictHandler struct {
+	ssi         StrictServerInterface
+	middlewares []StrictMiddlewareFunc
+	options     StrictHTTPServerOptions
+}
+
+// PostAuthToken operation middleware
+func (sh *strictHandler) PostAuthToken(w http.ResponseWriter, r *http.Request) {
+	var request PostAuthTokenRequestObject
+
+	var body PostAuthTokenJSONRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request interface{}) (interface{}, error) {
+		return sh.ssi.PostAuthToken(ctx, request.(PostAuthTokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PostAuthToken")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PostAuthTokenResponseObject); ok {
+		if err := validResponse.VisitPostAuthTokenResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // Base64 encoded, gzipped, json marshaled Swagger object
 var swaggerSpec = []string{
-
-	"H4sIAAAAAAAC/6xTTW/UQAz9K5bhGGW3RfSQW7kBlahEEYduD9OJs3FJPMPY2bKq9r+jmawa+oG4cJqR",
-	"x35+9rz3gD6MMQiJKTYPqL6n0ZXr+WQ9ibF3xkFyJKYQKRlTeY9O9T6kNt+7kEZn2CzBCkf364LEttic",
-	"vj+rcGS5INlaj83JaYW2j4QNqiWWLR4qnJSSuJEy3LPHQ4WJfk6cqMXmesmslnY3j4jh9o68ZcSr8IPk",
-	"0nF6yd15T6qvtMqdukTa/5vGEWOpeMkhl7B0IYO1pD5xnHeJVz2Be7JgUEo79qTQO2kHUnDDAHnWZ4kV",
-	"OGlLLCTWEqo38k0pKbhEwKpTri70Su6RIFheiFZgAW4JdpS4Y2phUpYtWE/w6ftnIGljYDGtYSPnM8hc",
-	"CCx+mFrSzKqFSGlkVQ6isGMH6kMkreFrOQsVn8gZtRCkwP9l4GojmeXgjNIMzcf8GAf2ji0IcAcxkZIY",
-	"dCGBK5upN4IVGtuQt37+KjxWuKOk89pP6nW9zr8cIomLjA2+q9f1WZGS9UURq0xzVUYuwglq+czyKcAf",
-	"W2zwMqjlfkVjOAuD1D6Edp+TfRAjKXXHIXLl6k5nI80uy7e3iTps8M1qseHq6MHVMwMeDrMCNQbRWcan",
-	"6/V/67a4pfR5Ktcvt+byp+QciI5TXeyg5KfEtsfm+qZCncbRpf2S7kDo/o+io9Lmv8sOLup89HAe8HcA",
-	"AAD//9LzkpeQBAAA",
+	"H4sIAAAAAAAC/6xTzW7cPAx8FYLfdzS8mxTJwbf01h+gAZqih2wOikzHTG1KFelNF8G+eyF5GyfZ9NaT",
+	"ZYkzGlIzj+jDGIOQmGLziOp7Gl1ZXkzWkxh7Zxwk78QUIiVjKufRqT6E1OZ1F9LoDJtls8LR/fpMcmc9",
+	"Nqdn5xWOLH/+T04rtF0kbFAtsdzhvsJJKYkbKfM9w56crV9ij6D7ChP9nDhRi831wlMtam6eQOH2nrzl",
+	"+67CD5JLx+m4Nec9aVkdqUzUJdL+jbNXMg4cC+JYQ4awdCGTtaQ+cZxHjVc9gXsxf1BKW/ak0DtpB1Jw",
+	"wwC511eFFThpy15IrGWr3sg3paTgEgGrThld5JXag0CwPBCtwALcEmwpccfUwqQsd2A9wcfvn4CkjYHF",
+	"tIaNXMwkMxBY/DC1pFlVC5HSyKocRGHLDtSHSFrD1/ItUnwiZ9RCkEL/l4arjWSVgzNKMzUf6mMc2Du2",
+	"IMAdxERKYtCFBK5Mpt4IVmhsQ576xZv0WOGWks5jP6nX9Tq/cogkLjI2+K5e1+fFStYXR6yyzFVpuRgn",
+	"qOVvtk8h/tBig5dBLd9XPIazMUjtfWh3udgHMZKCOzSRkat7nXM2hzCv/k/UYYP/rZaUrg4RXb3K534/",
+	"O1BjEJ1tfLpe/7PblrSUe17a9cutufwouQai41SXOCj5KbHtsLm+qVCncXRpt5Q7EHp4Bjo4bX67nODi",
+	"zqcM5wZ/BwAA///NfFimrwQAAA==",
 }
 
 // GetSwagger returns the content of the embedded swagger specification file
@@ -266,11 +358,11 @@ func GetSwagger() (swagger *openapi3.T, err error) {
 	var specData []byte
 	specData, err = rawSpec()
 	if err != nil {
-		return
+		return swagger, err
 	}
 	swagger, err = loader.LoadFromData(specData)
 	if err != nil {
-		return
+		return swagger, err
 	}
-	return
+	return swagger, err
 }
