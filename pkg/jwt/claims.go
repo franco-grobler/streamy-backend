@@ -5,6 +5,7 @@ import "github.com/golang-jwt/jwt/v5"
 // TokenType Allowed token types for the JWT claims.
 type TokenType string
 
+// Token type values
 const (
 	Access  TokenType = "access"
 	Refresh TokenType = "refresh"
@@ -14,6 +15,7 @@ const (
 // Described in https://www.rfc-editor.org/rfc/rfc8176.html#section-2
 type AuthenticationMethod string
 
+// AMR claim values
 const (
 	Face            AuthenticationMethod = "face"
 	Fingerprint     AuthenticationMethod = "fpt"
