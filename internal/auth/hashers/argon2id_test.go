@@ -35,7 +35,6 @@ func TestArgon2ID(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
 			hash, err := hasher.CreateHash(tc.password)
 			assert.NoError(t, err)
 			assert.NotEmpty(t, hash)
