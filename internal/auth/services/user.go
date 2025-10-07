@@ -133,6 +133,7 @@ func (u *UserService) UpdatePassword(uuid uuid.UUID, raw string) error {
 	return err
 }
 
+// ComparePassword checks if the provided password matches the stored password hash.
 func (u *UserService) ComparePassword(user *models.User, password string) bool {
 	return u.Hasher.CompareHashAndPassword(user.PasswordHash, password)
 }
