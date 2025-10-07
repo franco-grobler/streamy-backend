@@ -214,11 +214,6 @@ type StrictServerInterface interface {
 	PostAuthToken(ctx context.Context, request PostAuthTokenRequestObject) (PostAuthTokenResponseObject, error)
 }
 
-// PostAuthToken implements ServerInterface.
-func (s *StrictServerInterface) PostAuthToken(w http.ResponseWriter, r *http.Request) {
-	panic("unimplemented")
-}
-
 type (
 	StrictHandlerFunc    = strictnethttp.StrictHTTPHandlerFunc
 	StrictMiddlewareFunc = strictnethttp.StrictHTTPMiddlewareFunc
