@@ -8,7 +8,11 @@ import (
 )
 
 // NewClaims creates a new Claims object with sane defaults.
-func NewClaims(subject, issuer string, audience jwt.ClaimStrings, tokenType TokenType, expiary time.Duration) *Claims {
+func NewClaims(subject, issuer string,
+	audience jwt.ClaimStrings,
+	tokenType TokenType,
+	expiary time.Duration,
+) *Claims {
 	now := time.Now()
 	claims := &Claims{
 		Method: []AuthenticationMethod{Password},
