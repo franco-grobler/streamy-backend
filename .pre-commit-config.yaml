@@ -11,7 +11,7 @@ repos:
         args: [
             --scopes,
             # yamllint disable-line
-            "auth,users,config,fs,models,monolith,key-replacer,jwt,schemas,telemetry,utils",
+            "auth,users,config,fs,models,monolith,cache,key-replacer,jwt,schemas,telemetry,utils",
             --strict,
             --verbose,
             build,
