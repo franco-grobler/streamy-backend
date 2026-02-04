@@ -1,6 +1,6 @@
-module github.com/Franco-from-Owlish/streamy-backend
+module github.com/franco-grobler/streamy-backend
 
-go 1.24
+go 1.25
 
 require (
 	github.com/golang-jwt/jwt/v5 v5.3.0 // direct
@@ -14,6 +14,7 @@ require (
 	github.com/lib/pq v1.10.9
 	github.com/oapi-codegen/runtime v1.1.2
 	github.com/stretchr/testify v1.10.0
+	github.com/valkey-io/valkey-go v1.0.66
 	go.opentelemetry.io/contrib/bridges/otelslog v0.12.0
 	go.opentelemetry.io/otel v1.37.0
 	go.opentelemetry.io/otel/exporters/stdout/stdoutlog v0.13.0
@@ -51,7 +52,6 @@ require (
 	github.com/spf13/cast v1.9.2 // indirect
 	github.com/spf13/pflag v1.0.7 // indirect
 	github.com/subosito/gotenv v1.6.0 // indirect
-	github.com/valkey-io/valkey-go v1.0.66 // indirect
 	github.com/vmware-labs/yaml-jsonpath v0.3.2 // indirect
 	go.opentelemetry.io/auto/sdk v1.1.0 // indirect
 	go.opentelemetry.io/otel/metric v1.37.0 // indirect

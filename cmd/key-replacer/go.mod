@@ -1,6 +1,6 @@
 module github.com/Franco-from-Owlish/streamy-backend/cmd/key-replacer
 
-go 1.24
+go 1.25
 
 replace github.com/Franco-from-Owlish/streamy-backend => ../../
 
