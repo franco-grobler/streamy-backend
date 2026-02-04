@@ -18,7 +18,14 @@ func TestNewClaims(t *testing.T) {
 	tokenType := Access
 	expiary := 15 * time.Minute
 
-	claims := NewClaims(subject, issuer, audience, tokenType, expiary)
+	claims := NewClaims(
+		subject,
+		issuer,
+		audience,
+		[]AuthenticationMethod{Password},
+		tokenType,
+		expiary,
+	)
 
 	assert.Equal(t, subject, claims.Subject)
 	assert.Equal(t, issuer, claims.Issuer)
@@ -40,6 +47,7 @@ func TestCreateToken(t *testing.T) {
 		"test-subject",
 		"test-issuer",
 		jwt.ClaimStrings{"test-audience"},
+		[]AuthenticationMethod{Face},
 		Access,
 		expiary,
 	)

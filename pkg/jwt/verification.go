@@ -29,8 +29,7 @@ func VerifyToken(token string, keyFunc jwt.Keyfunc) (*Claims, error) {
 	}
 	jwtClaims, ok := jwtToken.Claims.(*Claims)
 	if !ok || !jwtToken.Valid {
-		return nil, ParseError{}
+		return nil, &ParseError{}
 	}
-
-	return nil, ParseError{}
+	return jwtClaims, nil
 }
