@@ -3,7 +3,7 @@ package auth
 import (
 	"sync"
 
-	"github.com/Franco-from-Owlish/streamy-backend/pkg/config"
+	"github.com/franco-grobler/streamy-backend/pkg/config"
 )
 
 // Config contains the configuration for the auth module.

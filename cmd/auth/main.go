@@ -9,9 +9,9 @@ import (
 
 	_ "github.com/lib/pq"
 
-	"github.com/Franco-from-Owlish/streamy-backend/internal/auth/hashers"
-	"github.com/Franco-from-Owlish/streamy-backend/internal/auth/services"
-	"github.com/Franco-from-Owlish/streamy-backend/pkg/config"
+	"github.com/franco-grobler/streamy-backend/internal/auth/hashers"
+	"github.com/franco-grobler/streamy-backend/internal/auth/services"
+	"github.com/franco-grobler/streamy-backend/pkg/config"
 )
 
 func main() {

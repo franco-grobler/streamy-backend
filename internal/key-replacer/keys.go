@@ -9,8 +9,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Franco-from-Owlish/streamy-backend/pkg/fs"
-	"github.com/Franco-from-Owlish/streamy-backend/pkg/utils"
+	"github.com/franco-grobler/streamy-backend/pkg/fs"
+	"github.com/franco-grobler/streamy-backend/pkg/utils"
 )
 
 // KeyFileSuffix defines the suffix for key files.

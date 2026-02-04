@@ -3,7 +3,7 @@ package api
 import (
 	"context"
 
-	services "github.com/Franco-from-Owlish/streamy-backend/internal/auth/services"
+	services "github.com/franco-grobler/streamy-backend/internal/auth/services"
 )
 
 var _ StrictServerInterface = (*Server)(nil)

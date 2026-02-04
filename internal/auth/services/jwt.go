@@ -4,10 +4,10 @@ import (
 	"crypto/ecdsa"
 	"time"
 
-	"github.com/Franco-from-Owlish/streamy-backend/internal/auth"
-	keyreplacer "github.com/Franco-from-Owlish/streamy-backend/internal/key-replacer"
-	"github.com/Franco-from-Owlish/streamy-backend/pkg/fs"
-	"github.com/Franco-from-Owlish/streamy-backend/pkg/jwt"
+	"github.com/franco-grobler/streamy-backend/internal/auth"
+	keyreplacer "github.com/franco-grobler/streamy-backend/internal/key-replacer"
+	"github.com/franco-grobler/streamy-backend/pkg/fs"
+	"github.com/franco-grobler/streamy-backend/pkg/jwt"
 )
 
 var (

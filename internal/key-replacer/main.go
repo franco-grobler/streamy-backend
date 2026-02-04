@@ -12,8 +12,8 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/Franco-from-Owlish/streamy-backend/internal/auth"
-	"github.com/Franco-from-Owlish/streamy-backend/pkg/fs"
+	"github.com/franco-grobler/streamy-backend/internal/auth"
+	"github.com/franco-grobler/streamy-backend/pkg/fs"
 )
 
 // generateFileName Creates files names based on a timestamp and an identifier.

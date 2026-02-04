@@ -5,8 +5,8 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/Franco-from-Owlish/streamy-backend/internal/auth/hashers"
-	"github.com/Franco-from-Owlish/streamy-backend/internal/auth/models"
+	"github.com/franco-grobler/streamy-backend/internal/auth/hashers"
+	"github.com/franco-grobler/streamy-backend/internal/auth/models"
 )
 
 var _ models.UserService = (*UserService)(nil)

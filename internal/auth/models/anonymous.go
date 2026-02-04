@@ -5,7 +5,7 @@ import (
 
 	uuid "github.com/google/uuid"
 
-	"github.com/Franco-from-Owlish/streamy-backend/pkg/models"
+	"github.com/franco-grobler/streamy-backend/pkg/models"
 )
 
 // AnonymousUser Known user in the system.

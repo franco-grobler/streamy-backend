@@ -8,10 +8,10 @@ import (
 	"os/signal"
 	"time"
 
-	"github.com/Franco-from-Owlish/streamy-backend/internal/auth"
-	keyreplacer "github.com/Franco-from-Owlish/streamy-backend/internal/key-replacer"
-	"github.com/Franco-from-Owlish/streamy-backend/pkg/fs"
-	"github.com/Franco-from-Owlish/streamy-backend/pkg/telemetry"
+	"github.com/franco-grobler/streamy-backend/internal/auth"
+	keyreplacer "github.com/franco-grobler/streamy-backend/internal/key-replacer"
+	"github.com/franco-grobler/streamy-backend/pkg/fs"
+	"github.com/franco-grobler/streamy-backend/pkg/telemetry"
 )
 
 const interval = 12 * time.Hour
