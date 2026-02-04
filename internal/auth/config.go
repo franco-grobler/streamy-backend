@@ -9,6 +9,7 @@ import (
 // Config contains the configuration for the auth module.
 type Config struct {
 	Jwt struct {
+		Issuer  string
 		Secrets struct {
 			// Directory is the directory where the JWT keys are stored.
 			Directory string
