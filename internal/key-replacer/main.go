@@ -71,13 +71,13 @@ func WritePrivateKey(fileSystem fs.FileSystem, keyPath string) error {
 func GetPrivateKeys(
 	fileSystem fs.FileSystem,
 	keyPath string,
-) ([]ecdsa.PrivateKey, error) {
+) (*[]ecdsa.PrivateKey, error) {
 	files, err := listKeyFiles(fileSystem, keyPath)
 	if err != nil {
-		return []ecdsa.PrivateKey{}, fmt.Errorf("failed to list key files: %w", err)
+		return nil, fmt.Errorf("failed to list key files: %w", err)
 	}
 	if len(files) == 0 {
-		return []ecdsa.PrivateKey{}, fmt.Errorf("no key files found in directory: %s", keyPath)
+		return nil, fmt.Errorf("no key files found in directory: %s", keyPath)
 	}
 
 	privateKeys := make([]ecdsa.PrivateKey, len(files))
@@ -94,7 +94,7 @@ func GetPrivateKeys(
 
 	}
 
-	return privateKeys, readErrs
+	return &privateKeys, readErrs
 }
 
 // RemoveOldKeys removes old key files, keeping only the specified number of most recent keys.
