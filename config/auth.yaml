@@ -1,6 +1,29 @@
 jwt:
+  issuer: streamy-auth
   lifetime:
+    # Lifetimes are in seconds.
     access: 300
     refresh: 7200
   secrets:
     directory: config/auth/secrets
+
+server:
+  # Address the HTTP server listens on.
+  host: ""
+  port: 8080
+
+database:
+  host: localhost
+  port: 5432
+  user: streamy
+  password: ""
+  name: streamy_auth
+  sslmode: disable
+
+hasher:
+  # Argon2id parameters. Memory is in KiB.
+  memory: 65536
+  iterations: 3
+  parallelism: 2
+  saltLength: 16
+  keyLength: 32

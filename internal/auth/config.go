@@ -1,6 +1,9 @@
 package auth
 
 import (
+	"fmt"
+	"net"
+	"strconv"
 	"sync"
 
 	"github.com/franco-grobler/streamy-backend/pkg/config"
@@ -21,6 +24,50 @@ type Config struct {
 			Refresh uint16
 		}
 	}
+
+	Server struct {
+		// Host is the address to bind to. Empty binds to every interface.
+		Host string
+		// Port is the TCP port the HTTP server listens on.
+		Port uint16
+	}
+
+	Database struct {
+		Host     string
+		Port     uint16
+		User     string
+		Password string
+		Name     string
+		// SSLMode maps onto libpq's sslmode parameter.
+		SSLMode string `mapstructure:"sslmode"`
+	}
+
+	Hasher struct {
+		// Memory is the Argon2id memory cost in KiB.
+		Memory      uint32
+		Iterations  uint32
+		Parallelism uint8
+		SaltLength  uint32
+		KeyLength   uint32
+	}
+}
+
+// Address is the host:port the HTTP server should listen on.
+func (c Config) Address() string {
+	return net.JoinHostPort(c.Server.Host, strconv.Itoa(int(c.Server.Port)))
+}
+
+// DSN builds the libpq connection string for the auth database.
+func (c Config) DSN() string {
+	return fmt.Sprintf(
+		"host=%s port=%d user=%s password=%s dbname=%s sslmode=%s",
+		c.Database.Host,
+		c.Database.Port,
+		c.Database.User,
+		c.Database.Password,
+		c.Database.Name,
+		c.Database.SSLMode,
+	)
 }
 
 var (
