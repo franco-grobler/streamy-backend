@@ -16,6 +16,13 @@ import (
 // KeyFileSuffix defines the suffix for key files.
 const KeyFileSuffix = "key.pem"
 
+// PrivateKeyIdentifier marks a key file as holding a private key.
+const PrivateKeyIdentifier = "private"
+
+// privateKeyFileSuffix matches only private key files, so that a public key
+// sitting in the same directory is never mistaken for a signing key.
+const privateKeyFileSuffix = PrivateKeyIdentifier + "-" + KeyFileSuffix
+
 // listKeyFiles lists all pem files in the specified directory.
 // Files are sorted by modification time, with the most recent first.
 func listKeyFiles(fileSystem fs.FileSystem, keyPath string) ([]os.FileInfo, error) {
@@ -24,8 +31,8 @@ func listKeyFiles(fileSystem fs.FileSystem, keyPath string) ([]os.FileInfo, erro
 		return nil, fmt.Errorf("failed to read directory %s: %w", keyPath, err)
 	}
 
-	utils.FilterSlice(files, func(file os.FileInfo) bool {
-		return !file.IsDir() && strings.HasSuffix(file.Name(), KeyFileSuffix)
+	files = utils.FilterSlice(files, func(file os.FileInfo) bool {
+		return !file.IsDir() && strings.HasSuffix(file.Name(), privateKeyFileSuffix)
 	})
 
 	sort.Slice(files, func(i, j int) bool {
@@ -48,7 +55,7 @@ func readPrivateKeyFromFile(
 	block, _ := pem.Decode(keyBytes)
 	if block == nil ||
 		block.Type != "EC PRIVATE KEY" { // Or "ECDSA PRIVATE KEY" depending on how it was generated
-		return ecdsa.PrivateKey{}, fmt.Errorf("failed to decode PEM block: %w", err)
+		return ecdsa.PrivateKey{}, fmt.Errorf("failed to decode PEM block in %s", keyPath)
 	}
 
 	privateKey, err := x509.ParseECPrivateKey(block.Bytes)
