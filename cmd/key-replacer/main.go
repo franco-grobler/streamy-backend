@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"errors"
+	"flag"
 	"os"
 	"os/signal"
 	"time"
@@ -44,7 +45,19 @@ func runPeriodicTask(fileSystem fs.FileSystem) {
 }
 
 func main() {
+	once := flag.Bool(
+		"once",
+		false,
+		"write a key and exit, rather than rotating on a schedule",
+	)
+	flag.Parse()
+
 	fileSystem := fs.NewLocal()
+
+	if *once {
+		runPeriodicTask(fileSystem)
+		return
+	}
 
 	// Handle SIGINT (CTRL+C) gracefully.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -66,6 +79,10 @@ func main() {
 	go func() {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop() // Ensure the ticker is stopped when the goroutine exits
+
+		// Write a key immediately, so a fresh deployment is not left without
+		// one until the first tick.
+		runPeriodicTask(fileSystem)
 
 		for {
 			select {

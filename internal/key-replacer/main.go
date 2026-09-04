@@ -53,7 +53,7 @@ func WritePrivateKey(fileSystem fs.FileSystem, keyPath string) error {
 	})
 
 	currentTime := time.Now()
-	privateKeyFileName := generateFileName(keyPath, currentTime, "private")
+	privateKeyFileName := generateFileName(keyPath, currentTime, PrivateKeyIdentifier)
 
 	if err := fs.WriteFile(
 		fileSystem,
@@ -80,21 +80,27 @@ func GetPrivateKeys(
 		return nil, fmt.Errorf("no key files found in directory: %s", keyPath)
 	}
 
-	privateKeys := make([]ecdsa.PrivateKey, len(files))
+	privateKeys := make([]ecdsa.PrivateKey, 0, len(files))
 	var readErrs error
-	for fileIndex, file := range files {
+	for _, file := range files {
 		privateKey, err := readPrivateKeyFromFile(
 			fileSystem,
 			filepath.Join(keyPath, file.Name()),
 		)
 		if err != nil {
+			// One unreadable file should not take the whole key set with it;
+			// the remaining keys are still perfectly usable.
 			readErrs = errors.Join(readErrs, err)
+			continue
 		}
-		privateKeys[fileIndex] = privateKey
-
+		privateKeys = append(privateKeys, privateKey)
 	}
 
-	return &privateKeys, readErrs
+	if len(privateKeys) == 0 {
+		return nil, fmt.Errorf("no readable key files in directory %s: %w", keyPath, readErrs)
+	}
+
+	return &privateKeys, nil
 }
 
 // RemoveOldKeys removes old key files, keeping only the specified number of most recent keys.
@@ -105,6 +111,10 @@ func RemoveOldKeys(fileSystem fs.FileSystem, keep int, keyPath string) error {
 	}
 
 	// only keep enough keys for one interval
+	if len(files) <= keep {
+		return nil
+	}
+
 	for _, file := range files[keep:] {
 		if err := fs.Remove(
 			fileSystem,
