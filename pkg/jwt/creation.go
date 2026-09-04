@@ -33,7 +33,21 @@ func NewClaims(
 }
 
 // CreateToken creates a new JWT token string from a Claims object and a private key.
+// The signing algorithm follows the key's curve, and the key's thumbprint is
+// published as the "kid" header so verifiers can pick the right key out of a set.
 func CreateToken(claims *Claims, privateKey *ecdsa.PrivateKey) (string, error) {
-	token := jwt.NewWithClaims(jwt.SigningMethodES256, claims)
+	method, err := SigningMethodFor(privateKey.Curve)
+	if err != nil {
+		return "", err
+	}
+
+	keyID, err := KeyID(&privateKey.PublicKey)
+	if err != nil {
+		return "", err
+	}
+
+	token := jwt.NewWithClaims(method, claims)
+	token.Header["kid"] = keyID
+
 	return token.SignedString(privateKey)
 }
