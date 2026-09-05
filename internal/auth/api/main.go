@@ -4,8 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"github.com/franco-grobler/streamy-backend/internal/auth"
 	"github.com/franco-grobler/streamy-backend/internal/auth/models"

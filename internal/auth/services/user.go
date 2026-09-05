@@ -2,8 +2,7 @@ package services
 
 import (
 	"database/sql"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"github.com/franco-grobler/streamy-backend/internal/auth/hashers"
 	"github.com/franco-grobler/streamy-backend/internal/auth/models"
@@ -27,7 +26,7 @@ func NewUserService(db *sql.DB, hasher hashers.Hasher) *UserService {
 
 	// Hashing a value nobody can supply gives a hash with the same parameters,
 	// and therefore the same cost, as a real one.
-	dummyHash, err := hasher.CreateHash(uuid.NewString())
+	dummyHash, err := hasher.CreateHash(uuid.New().String())
 	if err == nil {
 		service.dummyHash = dummyHash
 	}
@@ -56,7 +55,7 @@ func (u *UserService) CreateUser(username string, password string) (*models.User
 
 	err = u.DB.QueryRow(
 		query,
-		user.UUID,
+		user.UUID.String(),
 		user.Username,
 		user.PasswordHash,
 	).Scan(&user.CreatedAt, &user.UpdatedAt, &user.LastLogin)
@@ -77,8 +76,8 @@ func (u *UserService) GetUserByUUID(uuid uuid.UUID) (*models.User, error) {
 		WHERE uuid = $1
 	`
 
-	err := u.DB.QueryRow(query, uuid).Scan(
-		&user.UUID,
+	err := u.DB.QueryRow(query, uuid.String()).Scan(
+		uuidColumn(&user.UUID),
 		&user.Username,
 		&user.PasswordHash,
 		&user.CreatedAt,
@@ -103,7 +102,7 @@ func (u *UserService) GetUserByUsername(username string) (*models.User, error) {
 	`
 
 	err := u.DB.QueryRow(query, username).Scan(
-		&user.UUID,
+		uuidColumn(&user.UUID),
 		&user.Username,
 		&user.PasswordHash,
 		&user.CreatedAt,
@@ -125,7 +124,7 @@ func (u *UserService) UpdateUser(user *models.User) error {
 		WHERE uuid = $2
 	`
 
-	_, err := u.DB.Exec(query, user.Username, user.UUID)
+	_, err := u.DB.Exec(query, user.Username, user.UUID.String())
 	return err
 }
 
@@ -142,7 +141,7 @@ func (u *UserService) UpdatePassword(uuid uuid.UUID, raw string) error {
 		WHERE uuid = $2
 	`
 
-	_, err = u.DB.Exec(query, hashedPassword, uuid)
+	_, err = u.DB.Exec(query, hashedPassword, uuid.String())
 	return err
 }
 
@@ -154,7 +153,7 @@ func (u *UserService) RecordLogin(uuid uuid.UUID) error {
 		WHERE uuid = $1
 	`
 
-	_, err := u.DB.Exec(query, uuid)
+	_, err := u.DB.Exec(query, uuid.String())
 	return err
 }
 

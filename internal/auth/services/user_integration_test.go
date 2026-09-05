@@ -4,8 +4,8 @@ import (
 	"database/sql"
 	"os"
 	"testing"
+	"uuid"
 
-	"github.com/google/uuid"
 	_ "github.com/lib/pq"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -54,13 +54,13 @@ func newIntegrationUserService(t *testing.T) *services.UserService {
 func uniqueUsername(t *testing.T, service *services.UserService) string {
 	t.Helper()
 
-	username := "test-" + uuid.NewString()
+	username := "test-" + uuid.New().String()
 	t.Cleanup(func() {
 		user, err := service.GetUserByUsername(username)
 		if err != nil {
 			return
 		}
-		_, _ = openTestDB(t).Exec("DELETE FROM auth.users WHERE uuid = $1", user.UUID)
+		_, _ = openTestDB(t).Exec("DELETE FROM auth.users WHERE uuid = $1", user.UUID.String())
 	})
 
 	return username
@@ -74,7 +74,7 @@ func TestUserServiceRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, created)
 
-	assert.NotEqual(t, uuid.Nil, created.UUID)
+	assert.NotEqual(t, uuid.Nil(), created.UUID)
 	assert.Equal(t, username, created.Username)
 	assert.NotEmpty(t, created.PasswordHash)
 	assert.NotContains(t, created.PasswordHash, "a long enough password")
@@ -96,7 +96,7 @@ func TestUserServiceRoundTrip(t *testing.T) {
 func TestUserServiceReportsMissingUsers(t *testing.T) {
 	service := newIntegrationUserService(t)
 
-	_, err := service.GetUserByUsername("nobody-" + uuid.NewString())
+	_, err := service.GetUserByUsername("nobody-" + uuid.New().String())
 	assert.ErrorIs(t, err, sql.ErrNoRows, "the API relies on this to answer 401")
 
 	_, err = service.GetUserByUUID(uuid.New())

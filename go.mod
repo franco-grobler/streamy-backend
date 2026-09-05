@@ -3,16 +3,12 @@ module github.com/franco-grobler/streamy-backend
 go 1.27.1
 
 require (
-	github.com/golang-jwt/jwt/v5 v5.3.0 // direct
-	github.com/google/uuid v1.6.0 // direct
-	github.com/spf13/afero v1.14.0 // direct
-	github.com/spf13/viper v1.20.1 // direct
-)
-
-require (
 	github.com/getkin/kin-openapi v0.132.0
+	github.com/golang-jwt/jwt/v5 v5.3.0 // direct
 	github.com/lib/pq v1.10.9
 	github.com/oapi-codegen/runtime v1.1.2
+	github.com/spf13/afero v1.14.0 // direct
+	github.com/spf13/viper v1.20.1 // direct
 	github.com/stretchr/testify v1.10.0
 	github.com/valkey-io/valkey-go v1.0.66
 	go.opentelemetry.io/contrib/bridges/otelslog v0.12.0
@@ -36,6 +32,7 @@ require (
 	github.com/go-openapi/jsonpointer v0.21.0 // indirect
 	github.com/go-openapi/swag v0.23.0 // indirect
 	github.com/go-viper/mapstructure/v2 v2.4.0 // indirect
+	github.com/google/uuid v1.6.0 // indirect
 	github.com/gorilla/mux v1.8.1 // indirect
 	github.com/josharian/intern v1.0.0 // indirect
 	github.com/mailru/easyjson v0.7.7 // indirect

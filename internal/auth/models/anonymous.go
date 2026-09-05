@@ -2,8 +2,7 @@ package models
 
 import (
 	"time"
-
-	uuid "github.com/google/uuid"
+	"uuid"
 
 	"github.com/franco-grobler/streamy-backend/pkg/models"
 )
