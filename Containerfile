@@ -1,9 +1,13 @@
 # Application entrypoint
-ARG GO_VERSION=1.24.6
+ARG GO_VERSION=1.25
+# Pinned rather than @latest, which tracks a version needing a newer Go than
+# GO_VERSION and breaks the build. Bump both together.
+ARG AIR_VERSION=v1.67.0
 
 FROM public.ecr.aws/docker/library/golang:${GO_VERSION}-trixie AS air
 
-RUN go install github.com/air-verse/air@latest
+ARG AIR_VERSION
+RUN go install github.com/air-verse/air@${AIR_VERSION}
 
 FROM air AS builder
 
