@@ -1,0 +1,309 @@
+---
+Status: Draft
+Version: 1.0.0
+Owner: Franco Grobler
+Last Updated: 2026-09-05
+---
+
+# Go modernisation
+
+<!--toc:start-->
+
+- [Go modernisation](#go-modernisation)
+  - [Introduction](#introduction)
+  - [Toolchain](#toolchain)
+  - [Step 1 — `go fix`](#step-1--go-fix)
+  - [Step 2 — the standard library `uuid` package](#step-2--the-standard-library-uuid-package)
+  - [Step 3 — the deprecated `crypto/ecdsa` fields](#step-3--the-deprecated-cryptoecdsa-fields)
+  - [Rebuilding golangci-lint](#rebuilding-golangci-lint)
+  - [Deliberately not done](#deliberately-not-done)
+  - [Verification](#verification)
+  - [Repeating this](#repeating-this)
+  <!--toc:end-->
+
+## Introduction
+
+The repository moved from Go 1.25 to 1.27.1. This document records what that
+made possible, what it made necessary, and how each change was checked.
+
+"Modernisation" here covers three separate things, which are worth keeping apart
+because they are found by different tools and carry different risk:
+
+1. **Rewrites the toolchain can prove.** `go fix` applies these mechanically.
+2. **A dependency the standard library absorbed.** `github.com/google/uuid`
+   became `uuid`. Mostly a drop-in, with one sharp edge at the database
+   boundary.
+3. **APIs deprecated by a newer Go than the module previously targeted.** These
+   were already deprecated upstream but invisible here, because the deprecation
+   post-dated the module's own `go` directive.
+
+The work landed as one commit per step:
+
+| Commit    | Step                                        |
+| --------- | ------------------------------------------- |
+| `c293ffb` | `go fix`: promoted field initialisation     |
+| `3926774` | standard library `uuid`                     |
+| `6bec6b9` | golangci-lint rebuilt against the pinned Go |
+| `ff453ab` | deprecated `crypto/ecdsa` fields            |
+
+## Toolchain
+
+`go.work` and all three `go.mod` files name `go 1.27.1`, the patch release
+rather than the minor. nixpkgs only carries 1.27.0, so `nix/flake.nix` takes the
+nixpkgs Go derivation and swaps in the 1.27.1 source tarball; `devbox.json`
+consumes it as `path:./nix#go`.
+
+The `path:` prefix matters. A bare `./nix#go` is read as `git+file:` and fails
+on files that are not yet committed:
+
+```text
+error: Path 'nix/flake.nix' in the repository … is not tracked by Git.
+```
+
+Pinning the patch release in the `go` directive is what makes the flake
+necessary. Had the directive said `1.27`, the nixpkgs 1.27.0 build would have
+satisfied it directly. With `1.27.1`, anything older triggers a toolchain
+download at build time under the default `GOTOOLCHAIN=auto`, so the flake
+supplies a Go that already is 1.27.1 and no download happens.
+
+## Step 1 — `go fix`
+
+In Go 1.27 `go fix` is the modernizer driver rather than the old API rewriter.
+It registers 26 analysers and **runs all of them by default**:
+
+```text
+any            atomictypes    buildtag       embedlit       errorsastype
+forvar         hostport       inline         mapsloop       minmax
+newexpr        omitzero       plusbuild      rangeint       reflecttypefor
+slicesbackward slicescontains slicessort     stditerators   stringsbuilder
+stringscut     stringscutprefix stringsseq   testingcontext unsafefuncs
+waitgroupgo
+```
+
+Run across all three modules, the whole set reported exactly one opportunity.
+The codebase was already using `any`, range-over-int, the `slices` and `maps`
+helpers, and `strings.Cut` where they applied.
+
+The one finding was `embedlit`, in `pkg/jwt/creation.go`. Go 1.27 allows a
+composite literal to set fields promoted from an embedded struct, so the nested
+literal is no longer needed to reach them:
+
+```go
+// before
+claims := &Claims{
+    Method: method,
+    Type:   tokenType,
+    RegisteredClaims: jwt.RegisteredClaims{
+        Subject: subject,
+        Issuer:  issuer,
+        // …
+    },
+}
+
+// after
+claims := &Claims{
+    Method:  method,
+    Type:    tokenType,
+    Subject: subject,
+    Issuer:  issuer,
+    // …
+}
+```
+
+This is a language feature, not a library one, so the rewritten file only
+compiles under a `go` directive of 1.27 or later.
+
+`go fix -diff` prints the patch instead of applying it and **exits non-zero when
+the diff is not empty**, which makes it usable as a CI check.
+
+## Step 2 — the standard library `uuid` package
+
+Go 1.27 added `uuid`, implementing RFC 9562. It covers everything this
+repository asked of `github.com/google/uuid`.
+
+Generation is unchanged in substance: `uuid.New` is documented as equivalent to
+`NewV4` in the standard library, and `google/uuid`'s `New` was also v4, so
+identifiers keep the same version and shape. `NewV7` exists if time-ordered
+identifiers are ever wanted, but adopting it would embed a creation timestamp in
+every user identifier, and those identifiers are published as JWT subjects.
+
+Two differences are cosmetic:
+
+| `github.com/google/uuid` | `uuid`                    |
+| ------------------------ | ------------------------- |
+| `uuid.NewString()`       | `uuid.New().String()`     |
+| `uuid.Nil` (a variable)  | `uuid.Nil()` (a function) |
+
+The third is not.
+
+### The `database/sql` gap
+
+`google/uuid`'s `UUID` implements `driver.Valuer` and `sql.Scanner`. The
+standard library type deliberately implements only `String`, `MarshalText`,
+`AppendText` and `UnmarshalText` — no database interfaces — and `database/sql`
+has no fallback to the text encodings. Its underlying type is `[16]byte`, which
+the default parameter converter does not accept.
+
+This is worth stating plainly because of how it fails. `QueryRow` takes its
+arguments as `any`, so:
+
+```go
+u.DB.QueryRow(query, user.UUID)
+```
+
+still **compiles** after the swap and fails at runtime instead. A build and a
+unit-test run that does not touch a database will both stay green.
+
+Both directions therefore go through the canonical text form, which is what
+Postgres accepts for, and returns from, a `uuid` column:
+
+- **Writing** — query arguments call `UUID.String()` at the call site.
+- **Reading** — columns are scanned through `uuidColumn`, a small `sql.Scanner`
+  adapter added in `internal/auth/services/uuid.go`. It accepts `string` or
+  `[]byte`, since drivers differ on which they hand back, and maps `NULL` to the
+  Nil UUID.
+
+`github.com/google/uuid` remains in `go.mod` as an **indirect** dependency. No
+first-party code imports it; it arrives through the OpenTelemetry SDK:
+
+```text
+$ go mod why github.com/google/uuid
+github.com/franco-grobler/streamy-backend/pkg/telemetry
+go.opentelemetry.io/otel/exporters/stdout/stdoutlog
+go.opentelemetry.io/otel/sdk/resource
+github.com/google/uuid
+```
+
+## Step 3 — the deprecated `crypto/ecdsa` fields
+
+`crypto/ecdsa` deprecated `PublicKey.X`, `PublicKey.Y` and `PrivateKey.D` in Go
+1.26, with replacements available since 1.25.
+
+These had never been reported here. staticcheck raises a deprecation against the
+**module's own Go version**, so under `go 1.25` a deprecation introduced in 1.26
+is correctly silent. Raising the directive surfaced five occurrences at once —
+an effect worth expecting on any minor-version bump.
+
+`pkg/jwt/jwk.go` used the coordinates to build JWK members. `PublicKey.Bytes`
+returns the uncompressed SEC 1 encoding — a `0x04` marker byte followed by the
+two coordinates, each already padded to the curve's width — so the fixed width
+that RFC 7518 §6.2.1.2 requires now falls out of slicing the point, where it
+previously came from `big.Int.FillBytes`:
+
+```go
+func coordinates(publicKey *ecdsa.PublicKey) (string, string, error) {
+    point, err := publicKey.Bytes()
+    if err != nil {
+        return "", "", fmt.Errorf("failed to encode the public key: %w", err)
+    }
+
+    size := (publicKey.Curve.Params().BitSize + 7) / 8
+
+    return base64.RawURLEncoding.EncodeToString(point[1 : 1+size]),
+        base64.RawURLEncoding.EncodeToString(point[1+size:]),
+        nil
+}
+```
+
+The embedded `Curve` field is not deprecated, so `curveName` and
+`SigningMethodFor` are unaffected.
+
+**Why this needed a golden check.** Key IDs are RFC 7638 thumbprints taken over
+these coordinates. Any change to the encoding — a lost leading zero, a different
+width — changes every `kid`, and tokens already in circulation carry the old one
+in their header. Verification selects the key by `kid`, so a silent encoding
+change would invalidate live tokens without failing a single existing test: the
+suite generates a fresh random key per run and never asserts against a fixed
+expected value.
+
+The check was therefore done explicitly. A fixed P-521 point was encoded through
+`NewJSONWebKey` before and after the refactor; `x`, `y` and `kid` were byte
+identical.
+
+`internal/key-replacer/keys_test.go` asserted on `PrivateKey.D` to show a real
+private key had been loaded. It now calls `PrivateKey.Bytes`, which returns the
+private scalar and errors on anything that is not a usable private key.
+
+## Rebuilding golangci-lint
+
+The version bump broke linting outright:
+
+```text
+can't load config: the Go language version (go1.25) used to build golangci-lint
+is lower than the targeted Go version (1.27.1)
+```
+
+golangci-lint refuses to analyse a module newer than the toolchain it was built
+with. The devbox registry build is compiled against 1.25, and even the current
+nixpkgs `golangci-lint` (2.13.1) is compiled against 1.27.**0**, so neither can
+lint a module pinned to 1.27.1.
+
+It is now built in the flake against the same Go the flake exports. Its package
+takes the Go builder as an argument, so the override goes through that rather
+than through `buildGoModule`:
+
+```nix
+golangci-lint = pkgs.golangci-lint.override {
+  buildGo127Module = pkgs.buildGo127Module.override { inherit go; };
+};
+```
+
+`devbox.json` consumes it as `path:./nix#golangci-lint`, and
+`golangci-lint version` now reports `built with go1.27.1`.
+
+## Deliberately not done
+
+- **`pkg/cache/main.go:5` —
+  `exported type CacheSetOptions should have comment or be unexported`
+  (revive).** Pre-existing, unrelated to the version bump, and a documentation
+  decision rather than a mechanical one. It is the only outstanding lint
+  finding.
+- **UUID v7.** See the reasoning under step 2.
+- **Relaxing the `go` directive to `1.27`.** That would remove the need for both
+  flake packages, at the cost of no longer pinning the patch release. The patch
+  pin was kept.
+
+## Verification
+
+Nothing below is quoted from documentation; each was run against this tree.
+
+- `go build ./...`, `go vet ./...` and `gofmt -l` are clean across all three
+  modules.
+- `go test ./...` passes.
+- **The UUID work was checked against a real database**, which is the only thing
+  that exercises the `database/sql` gap described above. With Postgres 17 from
+  `docker compose up -d db`, the migrations applied, and
+  `STREAMY_TEST_DATABASE_DSN` set, the five `TestUserService*` integration tests
+  pass — covering both writing the `uuid` column and reading it back. They were
+  confirmed passing before the change as well, so the comparison is meaningful,
+  and confirmed to have actually run rather than skipped.
+- **The JWK encoding was compared before and after** on a fixed P-521 point, as
+  described under step 3. Identical `x`, `y` and `kid`.
+- `golangci-lint run ./...` reports only the one revive finding above; the five
+  staticcheck deprecations are gone.
+
+## Repeating this
+
+After any future Go upgrade:
+
+```sh
+# 1. Mechanical rewrites. Run per module; the workspace root does not cover
+#    cmd/monolith or cmd/key-replacer.
+go fix -diff ./...            # review
+go fix ./...                  # apply
+
+# 2. Deprecations newly in scope for the raised go directive.
+golangci-lint run ./...
+
+# 3. The database round trip, which unit tests do not cover.
+docker compose up -d db
+STREAMY_TEST_DATABASE_DSN="postgres://streamy:streamy@localhost:15432/streamy_auth?sslmode=disable" \
+    go test ./internal/auth/services/...
+```
+
+When the Go version changes, `nix/flake.nix` needs `goVersion` and the source
+hash updated together. The hash comes from:
+
+```sh
+nix store prefetch-file https://go.dev/dl/go<goVersion>.src.tar.gz
+```
