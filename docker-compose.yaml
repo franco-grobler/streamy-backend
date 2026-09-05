@@ -1,4 +1,74 @@
 services:
+  # One Postgres container for local development, holding a separate database
+  # per application. Add a name to STREAMY_DATABASES to give a new application
+  # its own; the init script creates them on first start.
+  db:
+    image: postgres:17-alpine
+    hostname: db
+    restart: always
+    environment:
+      POSTGRES_USER: streamy
+      POSTGRES_PASSWORD: streamy
+      # The maintenance database. Applications use the ones below.
+      POSTGRES_DB: streamy
+      STREAMY_DATABASES: "streamy_auth streamy_monolith"
+    ports:
+      # 5432 is left free for anything already running on the host.
+      - 15432:5432
+    healthcheck:
+      # The image runs the init scripts before it accepts connections, so
+      # readiness means every application database exists.
+      test: ["CMD-SHELL", "pg_isready -U streamy -d streamy"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./deploy/postgres:/docker-entrypoint-initdb.d:ro
+    networks:
+      streamy-network:
+
+  auth-migrator:
+    build:
+      args:
+        MODULE: "auth/migrator"
+      context: .
+      dockerfile: deploy/Containerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    environment: &auth-env
+      STREAMY_AUTH_DATABASE_HOST: db
+      STREAMY_AUTH_DATABASE_PORT: 5432
+      STREAMY_AUTH_DATABASE_USER: streamy
+      STREAMY_AUTH_DATABASE_PASSWORD: streamy
+      STREAMY_AUTH_DATABASE_NAME: streamy_auth
+    restart: on-failure
+    networks:
+      streamy-network:
+
+  auth:
+    build:
+      args:
+        MODULE: "auth"
+      context: .
+      dockerfile: deploy/Containerfile
+    hostname: auth
+    depends_on:
+      db:
+        condition: service_healthy
+      auth-migrator:
+        condition: service_completed_successfully
+    environment: *auth-env
+    ports:
+      - 8080:8080
+    restart: always
+    volumes:
+      # The signing keys are written by the key replacer and read here.
+      - ./config/auth/secrets:/app/config/auth/secrets
+    networks:
+      streamy-network:
+
   key-replacer:
     build:
       args:
@@ -49,3 +119,4 @@ networks:
 
 volumes:
   prometheus-data:
+  db-data:
