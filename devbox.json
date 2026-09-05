@@ -6,7 +6,7 @@
     "atlas@latest",
     "oapi-codegen@latest",
     "redocly@latest",
-    "go@1.25"
+    "path:./nix#go"
   ],
   "shell": {
     "init_hook": [

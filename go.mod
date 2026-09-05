@@ -1,6 +1,6 @@
 module github.com/franco-grobler/streamy-backend
 
-go 1.25
+go 1.27.1
 
 require (
 	github.com/golang-jwt/jwt/v5 v5.3.0 // direct
