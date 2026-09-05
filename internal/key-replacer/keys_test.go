@@ -49,7 +49,11 @@ func TestGetPrivateKeysIgnoresPublicKeys(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, keys)
 	assert.Len(t, *keys, 1, "only the private key should be loaded")
-	assert.NotNil(t, (*keys)[0].D, "the loaded key must be a real private key")
+	// Bytes returns the private scalar, and fails on anything that is not a
+	// usable private key. It replaces reading the deprecated PrivateKey.D.
+	secret, err := (*keys)[0].Bytes()
+	require.NoError(t, err, "the loaded key must be a real private key")
+	assert.NotEmpty(t, secret)
 }
 
 func TestGetPrivateKeysFailsWhenNoneAreReadable(t *testing.T) {

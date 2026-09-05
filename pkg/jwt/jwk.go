@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
-	"math/big"
 
 	"github.com/golang-jwt/jwt/v5"
 )
@@ -54,13 +53,24 @@ func SigningMethodFor(curve elliptic.Curve) (*jwt.SigningMethodECDSA, error) {
 	}
 }
 
-// coordinate encodes an EC coordinate as the fixed width base64url string
-// that RFC 7518 section 6.2.1.2 requires.
-func coordinate(value *big.Int, curve elliptic.Curve) string {
-	size := (curve.Params().BitSize + 7) / 8
-	bytes := make([]byte, size)
-	value.FillBytes(bytes)
-	return base64.RawURLEncoding.EncodeToString(bytes)
+// coordinates encodes a public key's EC point as the pair of fixed width
+// base64url strings that RFC 7518 section 6.2.1.2 requires.
+//
+// PublicKey.Bytes gives the uncompressed SEC 1 encoding: a 0x04 marker byte
+// followed by the two coordinates, each already padded to the curve's width.
+// Reading them from there avoids the deprecated PublicKey.X and PublicKey.Y,
+// which expose the key as big.Int values.
+func coordinates(publicKey *ecdsa.PublicKey) (string, string, error) {
+	point, err := publicKey.Bytes()
+	if err != nil {
+		return "", "", fmt.Errorf("failed to encode the public key: %w", err)
+	}
+
+	size := (publicKey.Curve.Params().BitSize + 7) / 8
+
+	return base64.RawURLEncoding.EncodeToString(point[1 : 1+size]),
+		base64.RawURLEncoding.EncodeToString(point[1+size:]),
+		nil
 }
 
 // KeyID derives a stable key ID from a public key, using the JWK thumbprint
@@ -72,13 +82,18 @@ func KeyID(publicKey *ecdsa.PublicKey) (string, error) {
 		return "", err
 	}
 
+	x, y, err := coordinates(publicKey)
+	if err != nil {
+		return "", err
+	}
+
 	// The thumbprint is taken over the required members only, in lexicographic
 	// order, with no whitespace.
 	thumbprintInput, err := json.Marshal(map[string]string{
 		"crv": crv,
 		"kty": "EC",
-		"x":   coordinate(publicKey.X, publicKey.Curve),
-		"y":   coordinate(publicKey.Y, publicKey.Curve),
+		"x":   x,
+		"y":   y,
 	})
 	if err != nil {
 		return "", fmt.Errorf("failed to marshal thumbprint input: %w", err)
@@ -105,11 +120,16 @@ func NewJSONWebKey(publicKey *ecdsa.PublicKey) (*JSONWebKey, error) {
 		return nil, err
 	}
 
+	x, y, err := coordinates(publicKey)
+	if err != nil {
+		return nil, err
+	}
+
 	return &JSONWebKey{
 		KeyType:   "EC",
 		Curve:     crv,
-		X:         coordinate(publicKey.X, publicKey.Curve),
-		Y:         coordinate(publicKey.Y, publicKey.Curve),
+		X:         x,
+		Y:         y,
 		KeyID:     keyID,
 		Use:       "sig",
 		Algorithm: method.Alg(),
