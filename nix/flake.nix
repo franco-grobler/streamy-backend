@@ -34,6 +34,14 @@
           };
         };
 
+        # golangci-lint refuses to analyse a module whose Go version is newer
+        # than the toolchain it was built with, and nixpkgs builds it against
+        # the minor release. Rebuilding it against the Go above keeps `just
+        # lint` working on a patch-pinned module.
+        golangci-lint = pkgs.golangci-lint.override {
+          buildGo127Module = pkgs.buildGo127Module.override { inherit go; };
+        };
+
         default = go;
       });
     };

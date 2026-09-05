@@ -1,7 +1,7 @@
 {
   "$schema": "https://raw.githubusercontent.com/jetify-com/devbox/0.16.0/.schema/devbox.schema.json",
   "packages": [
-    "golangci-lint@latest",
+    "path:./nix#golangci-lint",
     "sqlfluff@latest",
     "atlas@latest",
     "oapi-codegen@latest",
