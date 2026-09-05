@@ -1,6 +1,14 @@
 #!/bin/bash
+# Collect the shared libraries the built binary needs, so they can be copied
+# into the distroless final image.
+set -euo pipefail
 
-cd /tmp || echo "Can't enter /tmp" && exit 2
+# Braces keep the failure branch together. Without them the "&& exit 2" binds
+# to the echo alone, and the script exits even when the cd succeeds.
+cd /tmp || {
+	echo "Can't enter /tmp" >&2
+	exit 2
+}
 
 apt-get update
 apt-get download \
