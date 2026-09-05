@@ -11,3 +11,7 @@ info:
 paths:
   /auth/token:
     $ref: "../../internal/auth/api/openapi/paths/token.yaml"
+  /auth/token/refresh:
+    $ref: "../../internal/auth/api/openapi/paths/token-refresh.yaml"
+  /auth/.well-known/jwks.json:
+    $ref: "../../internal/auth/api/openapi/paths/jwks.yaml"

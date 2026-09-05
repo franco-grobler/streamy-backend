@@ -11,8 +11,10 @@ paths:
   /auth/token:
     post:
       summary: Obtain a new token pair using a username and password
+      operationId: createToken
       security: []
       requestBody:
+        required: true
         content:
           application/json:
             schema:
@@ -24,6 +26,66 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/TokenPair'
+        '400':
+          description: The request body failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The username or password is incorrect.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/token/refresh:
+    post:
+      summary: Exchange a refresh token for a new token pair
+      operationId: refreshToken
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Refresh'
+      responses:
+        '200':
+          description: A freshly issued token pair.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenPair'
+        '400':
+          description: The request body failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The refresh token is missing, expired, or not a refresh token.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /auth/.well-known/jwks.json:
+    get:
+      summary: Public keys used to verify tokens issued by this service
+      operationId: getJwks
+      security: []
+      responses:
+        '200':
+          description: The current key set.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JsonWebKeySet'
+        '500':
+          description: The key set could not be assembled.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
 components:
   schemas:
     Authentication:
@@ -51,3 +113,70 @@ components:
           type: string
         refresh:
           type: string
+    Error:
+      type: object
+      description: A structured error response.
+      required:
+        - message
+      properties:
+        message:
+          type: string
+        fields:
+          type: object
+          description: Field specific validation messages, keyed by field name.
+          additionalProperties:
+            type: array
+            items:
+              type: string
+    Refresh:
+      type: object
+      description: A previously issued refresh token, exchanged for a new token pair.
+      required:
+        - refresh
+      properties:
+        refresh:
+          type: string
+          minLength: 1
+    JsonWebKey:
+      type: object
+      description: An elliptic curve public key in JWK form. See RFC 7517.
+      required:
+        - kty
+        - crv
+        - x
+        - 'y'
+        - kid
+        - use
+        - alg
+      properties:
+        kty:
+          type: string
+          description: Key type. Always `EC` for the keys issued by this service.
+        crv:
+          type: string
+          description: The elliptic curve the key lives on, e.g. `P-256`.
+        x:
+          type: string
+          description: Base64url encoded X coordinate.
+        'y':
+          type: string
+          description: Base64url encoded Y coordinate.
+        kid:
+          type: string
+          description: Key ID, matching the `kid` header of issued tokens.
+        use:
+          type: string
+          description: Intended use of the key. Always `sig`.
+        alg:
+          type: string
+          description: The signing algorithm this key is used with, e.g. `ES256`.
+    JsonWebKeySet:
+      type: object
+      description: The set of public keys that may have signed a token from this service.
+      required:
+        - keys
+      properties:
+        keys:
+          type: array
+          items:
+            $ref: '#/components/schemas/JsonWebKey'

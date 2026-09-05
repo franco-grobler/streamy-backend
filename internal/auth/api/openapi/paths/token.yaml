@@ -1,8 +1,10 @@
 post:
   summary: Obtain a new token pair using a username and password
+  operationId: createToken
   security: [] # No security
 
   requestBody:
+    required: true
     content:
       application/json:
         schema:
@@ -15,3 +17,15 @@ post:
         application/json:
           schema:
             $ref: ../components/schemas/TokenPair.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The username or password is incorrect.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

@@ -1,0 +1,31 @@
+post:
+  summary: Exchange a refresh token for a new token pair
+  operationId: refreshToken
+  security: [] # The refresh token itself is the credential
+
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/Refresh.yaml
+
+  responses:
+    "200":
+      description: A freshly issued token pair.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/TokenPair.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The refresh token is missing, expired, or not a refresh token.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
