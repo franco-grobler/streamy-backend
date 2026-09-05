@@ -15,11 +15,24 @@ var _ models.UserService = (*UserService)(nil)
 type UserService struct {
 	DB     *sql.DB
 	Hasher hashers.Hasher
+
+	// dummyHash is compared against when no user was found, so that an unknown
+	// username costs the same work as a known one.
+	dummyHash string
 }
 
 // NewUserService creates a new UserService instance.
 func NewUserService(db *sql.DB, hasher hashers.Hasher) *UserService {
-	return &UserService{DB: db, Hasher: hasher}
+	service := &UserService{DB: db, Hasher: hasher}
+
+	// Hashing a value nobody can supply gives a hash with the same parameters,
+	// and therefore the same cost, as a real one.
+	dummyHash, err := hasher.CreateHash(uuid.NewString())
+	if err == nil {
+		service.dummyHash = dummyHash
+	}
+
+	return service
 }
 
 // CreateUser implements models.UserService.
@@ -36,7 +49,7 @@ func (u *UserService) CreateUser(username string, password string) (*models.User
 	}
 
 	query := `
-		INSERT INTO users (uuid, username, password_hash)
+		INSERT INTO auth.users (uuid, username, password_hash)
 		VALUES ($1, $2, $3)
 		RETURNING created_at, updated_at, last_login
 	`
@@ -60,7 +73,7 @@ func (u *UserService) GetUserByUUID(uuid uuid.UUID) (*models.User, error) {
 
 	query := `
 		SELECT uuid, username, password_hash, created_at, updated_at, last_login
-		FROM users
+		FROM auth.users
 		WHERE uuid = $1
 	`
 
@@ -85,7 +98,7 @@ func (u *UserService) GetUserByUsername(username string) (*models.User, error) {
 
 	query := `
 		SELECT uuid, username, password_hash, created_at, updated_at, last_login
-		FROM users
+		FROM auth.users
 		WHERE username = $1
 	`
 
@@ -107,7 +120,7 @@ func (u *UserService) GetUserByUsername(username string) (*models.User, error) {
 // UpdateUser implements models.UserService.
 func (u *UserService) UpdateUser(user *models.User) error {
 	query := `
-		UPDATE users
+		UPDATE auth.users
 		SET username = $1, updated_at = NOW()
 		WHERE uuid = $2
 	`
@@ -124,7 +137,7 @@ func (u *UserService) UpdatePassword(uuid uuid.UUID, raw string) error {
 	}
 
 	query := `
-		UPDATE users
+		UPDATE auth.users
 		SET password_hash = $1, updated_at = NOW()
 		WHERE uuid = $2
 	`
@@ -133,7 +146,28 @@ func (u *UserService) UpdatePassword(uuid uuid.UUID, raw string) error {
 	return err
 }
 
+// RecordLogin stamps the user's most recent successful authentication.
+func (u *UserService) RecordLogin(uuid uuid.UUID) error {
+	query := `
+		UPDATE auth.users
+		SET last_login = NOW()
+		WHERE uuid = $1
+	`
+
+	_, err := u.DB.Exec(query, uuid)
+	return err
+}
+
 // ComparePassword checks if the provided password matches the stored password hash.
+//
+// A nil user is compared against a placeholder hash and always fails. Doing the
+// work anyway keeps an unknown username indistinguishable from a wrong password
+// by response time.
 func (u *UserService) ComparePassword(user *models.User, password string) bool {
+	if user == nil {
+		u.Hasher.CompareHashAndPassword(u.dummyHash, password)
+		return false
+	}
+
 	return u.Hasher.CompareHashAndPassword(user.PasswordHash, password)
 }

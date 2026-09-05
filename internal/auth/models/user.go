@@ -25,5 +25,9 @@ type UserService interface {
 	GetUserByUUID(uuid uuid.UUID) (*User, error)
 	UpdateUser(user *User) error
 	UpdatePassword(uuid uuid.UUID, raw string) error
+	RecordLogin(uuid uuid.UUID) error
+	// ComparePassword reports whether the password matches the user's stored
+	// hash. A nil user must still perform a comparison and return false, so
+	// that an unknown username cannot be told apart by how long it takes.
 	ComparePassword(user *User, password string) bool
 }
