@@ -1,72 +1,138 @@
+// Package main is the entrypoint for the authentication service.
 package main
 
 import (
+	"context"
 	"database/sql"
-	"fmt"
-	"log"
+	"errors"
 	"net/http"
 	"os"
+	"os/signal"
+	"time"
 
 	_ "github.com/lib/pq"
 
+	"github.com/franco-grobler/streamy-backend/internal/auth"
+	"github.com/franco-grobler/streamy-backend/internal/auth/api"
 	"github.com/franco-grobler/streamy-backend/internal/auth/hashers"
 	"github.com/franco-grobler/streamy-backend/internal/auth/services"
-	"github.com/franco-grobler/streamy-backend/pkg/config"
+	"github.com/franco-grobler/streamy-backend/pkg/telemetry"
 )
 
+// keyReloadInterval is how often the signing keys are re-read from disk. The
+// key replacer rotates them on a much longer cycle, so this only needs to be
+// frequent enough that a new key is picked up well before the old one is
+// removed.
+const keyReloadInterval = 30 * time.Minute
+
+// shutdownTimeout bounds how long in-flight requests have to finish.
+const shutdownTimeout = 10 * time.Second
+
 func main() {
-	// Load configuration
-	cfg := config.New("auth")
+	if err := run(); err != nil {
+		auth.Logger.Error("auth service stopped", "error", err)
+		os.Exit(1)
+	}
+}
 
-	// Connect to the database
-	dbHost := os.Getenv("STREAMY_AUTH_DB_HOST")
-	dbPort := os.Getenv("STREAMY_AUTH_DB_PORT")
-	dbUser := os.Getenv("STREAMY_AUTH_DB_USER")
-	dbPassword := os.Getenv("STREAMY_AUTH_DB_PASSWORD")
-	dbName := os.Getenv("STREAMY_AUTH_DB_NAME")
+func run() error {
+	config := auth.GetConfig()
 
-	dsn := fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=disable",
-		dbHost, dbPort, dbUser, dbPassword, dbName)
+	// Handle SIGINT (CTRL+C) gracefully.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
 
-	db, err := sql.Open("postgres", dsn)
+	// Set up OpenTelemetry.
+	otelShutdown, err := telemetry.SetupOTelSDK(ctx)
 	if err != nil {
-		log.Fatalf("failed to connect to database: %v", err)
+		return err
 	}
-	defer db.Close()
+	defer func() {
+		err = errors.Join(err, otelShutdown(context.Background()))
+	}()
 
-	if err := db.Ping(); err != nil {
-		log.Fatalf("failed to ping database: %v", err)
+	db, err := sql.Open("postgres", config.DSN())
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+
+	if err := db.PingContext(ctx); err != nil {
+		return err
 	}
 
-	// Create a new Argon2ID hasher
-	hasher := hashers.NewArgon2ID(64*1024, 3, 2, 16, 32)
+	hasher := hashers.NewArgon2ID(
+		config.Hasher.Memory,
+		config.Hasher.Iterations,
+		config.Hasher.Parallelism,
+		config.Hasher.SaltLength,
+		config.Hasher.KeyLength,
+	)
 
-	// Create a new UserService
 	userService := services.NewUserService(db, hasher)
 
-	// Create a new HTTP server
-	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte("Auth service is running"))
-	})
-
-	// Start the HTTP server
-	port := cfg.GetString("port")
-	if port == "" {
-		port = "8080"
-	}
-
-	log.Printf("Auth service listening on port %s", port)
-	if err := http.ListenAndServe(":"+port, nil); err != nil {
-		log.Fatalf("failed to start server: %v", err)
-	}
-
-	// Example of how to use the UserService
-	user, err := userService.CreateUser("test", "password")
+	jwtService, err := services.NewJwtService()
 	if err != nil {
-		log.Printf("failed to create user: %v", err)
+		return err
 	}
 
-	if user != nil {
-		log.Printf("user created: %v", user)
+	handler, err := api.NewHandler(api.NewServer(
+		userService,
+		jwtService,
+		[]string{config.Jwt.Issuer},
+	))
+	if err != nil {
+		return err
+	}
+
+	server := &http.Server{
+		Addr:              config.Address(),
+		Handler:           handler,
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+
+	// Pick up rotated signing keys without a restart.
+	go reloadKeys(ctx, jwtService)
+
+	srvErr := make(chan error, 1)
+	go func() {
+		auth.Logger.Info("auth service listening", "address", server.Addr)
+		if err := server.ListenAndServe(); err != nil &&
+			!errors.Is(err, http.ErrServerClosed) {
+			srvErr <- err
+		}
+	}()
+
+	select {
+	case err := <-srvErr:
+		return err
+	case <-ctx.Done():
+		// Stop receiving signal notifications as soon as possible, so a second
+		// interrupt can still kill the process.
+		stop()
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+
+	return server.Shutdown(shutdownCtx)
+}
+
+// reloadKeys periodically re-reads the signing keys until the context ends.
+func reloadKeys(ctx context.Context, jwtService *services.JwtService) {
+	ticker := time.NewTicker(keyReloadInterval)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-ticker.C:
+			if err := jwtService.Reload(); err != nil {
+				// The keys already in memory remain valid, so a failed reload
+				// is not fatal.
+				auth.Logger.Error("failed to reload signing keys", "error", err)
+			}
+		case <-ctx.Done():
+			return
+		}
 	}
 }
