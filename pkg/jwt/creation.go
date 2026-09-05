@@ -17,16 +17,14 @@ func NewClaims(
 ) *Claims {
 	now := time.Now()
 	claims := &Claims{
-		Method: method,
-		Type:   tokenType,
-		RegisteredClaims: jwt.RegisteredClaims{
-			Subject:   subject,
-			Issuer:    issuer,
-			Audience:  audience,
-			ExpiresAt: jwt.NewNumericDate(now.Add(expiary)),
-			NotBefore: jwt.NewNumericDate(now),
-			IssuedAt:  jwt.NewNumericDate(now),
-		},
+		Method:    method,
+		Type:      tokenType,
+		Subject:   subject,
+		Issuer:    issuer,
+		Audience:  audience,
+		ExpiresAt: jwt.NewNumericDate(now.Add(expiary)),
+		NotBefore: jwt.NewNumericDate(now),
+		IssuedAt:  jwt.NewNumericDate(now),
 	}
 
 	return claims
