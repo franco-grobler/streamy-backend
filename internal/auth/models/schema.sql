@@ -1,35 +1,19 @@
--- atlas:import tenant/functions
+-- Schema owned by the authentication service.
+create schema if not exists auth;
 
-create schema auth;
-
-create table auth.user (
-    id serial primary key,
-    created_at timestamp with time zone default now(),
-    updated_at timestamp with time zone default now(),
-    deleted_at timestamp with time zone,
-    uuid uuid default gen_random_uuid(),
-    username varchar(155) not null unique,
-    password_hash varchar(255),
-    last_login timestamp
+-- Users known to the system, and the credentials they authenticate with.
+create table if not exists auth.users (
+    id bigint generated always as identity primary key,
+    -- The public identifier. Tokens carry this as their subject, so that an
+    -- internal sequence is never exposed to clients.
+    uuid uuid not null unique,  -- noqa: RF04
+    -- The unique constraint also provides the index that logins look
+    -- the user up by.
+    username varchar(150) not null unique,
+    -- A PHC formatted hash, never a raw password.
+    password_hash text not null,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    deleted_at timestamptz,
+    last_login timestamptz not null default now()
 );
-
-create table auth.anonymous_user (
-    id serial primary key,
-    created_at timestamp with time zone default now(),
-    updated_at timestamp with time zone default now(),
-    deleted_at timestamp with time zone,
-    uuid uuid default gen_random_uuid(),
-    last_login timestamp,
-    session_id varchar(25) not null unique
-);
-
--- Create the trigger
-create or replace trigger autoupdate_users
-before update on "auth.user"
-for each row
-execute function autoupdate_updated_at();
-
-create trigger autoupdate_anon_users
-before update on "auth.anonymous_user"
-for each row
-execute function autoupdate_updated_at();
