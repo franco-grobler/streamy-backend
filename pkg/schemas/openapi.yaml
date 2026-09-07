@@ -4,6 +4,37 @@ info:
   version: 1.0.0
 components:
   schemas:
+    # The identifier a client sees. It is the public uuid column, not the
+    # primary key: auth.users keeps an internal key that is never published.
+    Model:
+      type: object
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-name: ID
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: uuid
+    TimeStampedModel:
+      allOf:
+        - $ref: "#/components/schemas/Model"
+        - type: object
+          required:
+            - createdAt
+            - updatedAt
+          properties:
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+            deletedAt:
+              type: string
+              format: date-time
     Authentication:
       type: object
       required:

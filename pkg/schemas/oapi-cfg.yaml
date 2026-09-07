@@ -2,4 +2,8 @@
 package: schemas
 generate:
   models: true
-output: schemas.gen.go
+output-options:
+  # This spec declares no operations, so without this every component is
+  # pruned as unused and the generated file holds nothing but its package
+  # clause.
+  skip-prune: true
