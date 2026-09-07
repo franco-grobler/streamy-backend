@@ -43,7 +43,8 @@ func newStubUserService(t *testing.T) *stubUserService {
 	require.NoError(t, err)
 
 	user := &models.User{
-		UUID:         uuid.New(),
+		ID:           uuid.NewV7(),
+		UUID:         uuid.NewV7(),
 		Username:     "ada",
 		PasswordHash: hash,
 	}
@@ -288,7 +289,7 @@ func TestRefreshTokenRejectsExpiredToken(t *testing.T) {
 func TestRefreshTokenRejectsUnknownUser(t *testing.T) {
 	handler, _, issuer := newTestHandler(t)
 
-	orphaned := issuer.sign(uuid.New().String(), jwt.Refresh, time.Hour)
+	orphaned := issuer.sign(uuid.NewV7().String(), jwt.Refresh, time.Hour)
 
 	recorder := post(t, handler, "/auth/token/refresh", Refresh{Refresh: orphaned})
 	assert.Equal(t, http.StatusUnauthorized, recorder.Code)

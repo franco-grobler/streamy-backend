@@ -66,6 +66,12 @@ func uniqueUsername(t *testing.T, service *services.UserService) string {
 	return username
 }
 
+// uuidVersion reports a UUID's version, which RFC 9562 stores in the high half
+// of byte 6. The standard library exposes no accessor for it.
+func uuidVersion(id uuid.UUID) int {
+	return int(id[6] >> 4)
+}
+
 func TestUserServiceRoundTrip(t *testing.T) {
 	service := newIntegrationUserService(t)
 	username := uniqueUsername(t, service)
@@ -74,7 +80,10 @@ func TestUserServiceRoundTrip(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, created)
 
+	assert.NotEqual(t, uuid.Nil(), created.ID)
 	assert.NotEqual(t, uuid.Nil(), created.UUID)
+	assert.Equal(t, 7, uuidVersion(created.ID), "the primary key must be a UUIDv7")
+	assert.Equal(t, 7, uuidVersion(created.UUID), "the public id must be a UUIDv7")
 	assert.Equal(t, username, created.Username)
 	assert.NotEmpty(t, created.PasswordHash)
 	assert.NotContains(t, created.PasswordHash, "a long enough password")
@@ -84,6 +93,7 @@ func TestUserServiceRoundTrip(t *testing.T) {
 	byUsername, err := service.GetUserByUsername(username)
 	require.NoError(t, err)
 	assert.Equal(t, created.UUID, byUsername.UUID)
+	assert.Equal(t, created.ID, byUsername.ID, "the primary key must be read back")
 
 	byUUID, err := service.GetUserByUUID(created.UUID)
 	require.NoError(t, err)
@@ -99,7 +109,7 @@ func TestUserServiceReportsMissingUsers(t *testing.T) {
 	_, err := service.GetUserByUsername("nobody-" + uuid.New().String())
 	assert.ErrorIs(t, err, sql.ErrNoRows, "the API relies on this to answer 401")
 
-	_, err = service.GetUserByUUID(uuid.New())
+	_, err = service.GetUserByUUID(uuid.NewV7())
 	assert.ErrorIs(t, err, sql.ErrNoRows)
 }
 

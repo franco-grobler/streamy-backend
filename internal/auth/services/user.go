@@ -41,20 +41,24 @@ func (u *UserService) CreateUser(username string, password string) (*models.User
 		return nil, err
 	}
 
+	// Both identifiers are generated here rather than by the database, so that
+	// the row is fully identified before it is written.
 	user := &models.User{
-		UUID:         uuid.New(),
+		ID:           uuid.NewV7(),
+		UUID:         uuid.NewV7(),
 		Username:     username,
 		PasswordHash: hashedPassword,
 	}
 
 	query := `
-		INSERT INTO auth.users (uuid, username, password_hash)
-		VALUES ($1, $2, $3)
+		INSERT INTO auth.users (id, uuid, username, password_hash)
+		VALUES ($1, $2, $3, $4)
 		RETURNING created_at, updated_at, last_login
 	`
 
 	err = u.DB.QueryRow(
 		query,
+		user.ID.String(),
 		user.UUID.String(),
 		user.Username,
 		user.PasswordHash,
@@ -71,12 +75,13 @@ func (u *UserService) GetUserByUUID(uuid uuid.UUID) (*models.User, error) {
 	user := &models.User{}
 
 	query := `
-		SELECT uuid, username, password_hash, created_at, updated_at, last_login
+		SELECT id, uuid, username, password_hash, created_at, updated_at, last_login
 		FROM auth.users
 		WHERE uuid = $1
 	`
 
 	err := u.DB.QueryRow(query, uuid.String()).Scan(
+		uuidColumn(&user.ID),
 		uuidColumn(&user.UUID),
 		&user.Username,
 		&user.PasswordHash,
@@ -96,12 +101,13 @@ func (u *UserService) GetUserByUsername(username string) (*models.User, error) {
 	user := &models.User{}
 
 	query := `
-		SELECT uuid, username, password_hash, created_at, updated_at, last_login
+		SELECT id, uuid, username, password_hash, created_at, updated_at, last_login
 		FROM auth.users
 		WHERE username = $1
 	`
 
 	err := u.DB.QueryRow(query, username).Scan(
+		uuidColumn(&user.ID),
 		uuidColumn(&user.UUID),
 		&user.Username,
 		&user.PasswordHash,
