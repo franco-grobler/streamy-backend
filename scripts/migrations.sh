@@ -18,8 +18,11 @@ set -euo pipefail
 
 root="$(dirname "$0")/.."
 
-# A disposable database Atlas uses to compute schema diffs.
-DEV_URL="${DEV_URL:-docker://postgres/17/dev?search_path=public}"
+# A disposable database Atlas uses to compute schema diffs. It is deliberately
+# not scoped to one schema with search_path: every table this repository
+# declares lives in its module's own schema, and a scoped dev URL makes Atlas
+# compare two empty copies of "public" and report that there is nothing to do.
+DEV_URL="${DEV_URL:-docker://postgres/17/dev}"
 
 usage() {
 	# Print the header comment, stopping at the first line that is not one.
