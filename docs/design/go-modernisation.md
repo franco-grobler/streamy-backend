@@ -17,6 +17,7 @@ Last Updated: 2026-09-05
   - [Step 3 — the deprecated `crypto/ecdsa` fields](#step-3--the-deprecated-cryptoecdsa-fields)
   - [Rebuilding golangci-lint](#rebuilding-golangci-lint)
   - [Step 4 — UUIDv7 identifiers](#step-4--uuidv7-identifiers)
+  - [Step 5 — the shared identifier base](#step-5--the-shared-identifier-base)
   - [Deliberately not done](#deliberately-not-done)
   - [Verification](#verification)
   - [Repeating this](#repeating-this)
@@ -38,9 +39,10 @@ because they are found by different tools and carry different risk:
    were already deprecated upstream but invisible here, because the deprecation
    post-dated the module's own `go` directive.
 
-Step 4 is a fourth kind: not a modernisation at all, but a design change that
-the second one made cheap, since the standard library package is what put v7
-within reach without a dependency.
+Steps 4 and 5 are a fourth kind: not modernisations at all, but design changes
+that the second one made cheap, since the standard library package is what put
+v7 within reach without a dependency. They are recorded here because they are
+only reachable from it.
 
 The work landed as one commit per step:
 
@@ -52,6 +54,7 @@ The work landed as one commit per step:
 | `ff453ab` | deprecated `crypto/ecdsa` fields            |
 | `dbc2d2c` | Atlas dev database scoped to every schema   |
 | `0677a38` | `auth.users` keyed on a UUIDv7              |
+| `da55f18` | identifier base in the shared contract      |
 
 ## Toolchain
 
@@ -309,11 +312,8 @@ change, so the migration is two `alter table` statements rather than one.
 consequence is that the migration and the application code have to ship
 together; the old code cannot write to the new column.
 
-**`pkg/schemas/base.go` still declares `ID uint64`.** It is the API-facing
-mirror of `pkg/models`, is currently imported by nothing, and carries a
-`json:"id"` tag — so changing it would start exposing the internal key that the
-schema comment says is deliberately not exposed. It was left alone, and is worth
-a decision of its own.
+**The API-facing base was resolved separately**, in
+[step 5](#step-5--the-shared-identifier-base).
 
 ### A prerequisite that had to be fixed first
 
@@ -334,6 +334,79 @@ reports `unexpected attribute change (expect IDENTITY)` for a combined drop
 identity and type change. The migration is hand-written, with `atlas.sum`
 brought back in line by `scripts/migrations.sh hash auth`.
 
+## Step 5 — the shared identifier base
+
+Step 4 left `pkg/models` keyed on a UUID while `pkg/schemas` — the API-facing
+side — still declared `ID uint64`, imported by nothing.
+
+Both base types are now declared in `pkg/schemas/openapi.yaml` and generated
+from it, so the shared base is part of the API contract rather than a Go type
+sitting beside one:
+
+```go
+type Model struct {
+    ID uuid.UUID `json:"id"`
+}
+
+type TimeStampedModel struct {
+    CreatedAt time.Time  `json:"createdAt"`
+    DeletedAt *time.Time `json:"deletedAt,omitempty"`
+    ID        uuid.UUID  `json:"id"`
+    UpdatedAt time.Time  `json:"updatedAt"`
+}
+```
+
+### Which identifier `id` is
+
+`id` on the wire is the **public `uuid` column**, not `auth.users.id`. The
+primary key stays internal, as the comment in `schema.sql` says it should, and
+clients get exactly one identifier to query by — the same value tokens already
+carry as their subject.
+
+This is worth stating because step 4 removed the reason the two columns were
+originally split. When `id` was a sequence, "never expose the internal key" was
+about not leaking row counts. Now that both are UUIDv7 the split is a weaker
+distinction, and the choice of which one clients see is a decision rather than a
+consequence.
+
+### The x-go-type annotation is load-bearing
+
+```yaml
+id:
+  type: string
+  format: uuid
+  x-go-name: ID
+  x-go-type: uuid.UUID
+  x-go-type-import:
+    path: uuid
+```
+
+Without it, oapi-codegen maps `format: uuid` to `openapi_types.UUID`, which is
+`github.com/google/uuid`. Regenerating without the annotation would therefore
+undo [step 2](#step-2--the-standard-library-uuid-package) and reintroduce the
+dependency as a direct one. `pkg/schemas/schemas_test.go` pins the wire form so
+that this fails a test rather than passing silently.
+
+### Two generation faults
+
+Both were already recorded in `api-codegen.md`, and both had to be fixed before
+any of the above could be generated at all.
+
+1. **`skip-prune` was missing.** A spec that declares no operations has every
+   component pruned as unused, which is why `schemas.gen.go` had held nothing
+   but a package clause.
+2. **Nothing ran `pkg/schemas/oapi-cfg.yaml`.** `gen-api-docs.sh` only ever
+   invoked the per-module config. It now generates the shared package first,
+   since anything referencing it needs it to exist.
+
+A third surfaced while fixing them: the config set `output:`, which overrides
+`-o` and resolves against the working directory, so generating from the
+repository root dropped the file there instead of in `pkg/schemas`. The
+per-module config does not set it; this one no longer does either.
+
+Regenerating auth afterwards leaves `internal/auth/api/gen.go` and the published
+bundle byte identical.
+
 ## Deliberately not done
 
 - **`pkg/cache/main.go:5` —
@@ -344,6 +417,20 @@ brought back in line by `scripts/migrations.sh hash auth`.
 - **Relaxing the `go` directive to `1.27`.** That would remove the need for both
   flake packages, at the cost of no longer pinning the patch release. The patch
   pin was kept.
+- **Deduplicating `Authentication`, `TokenPair` and `Error`.** The shared spec
+  and `internal/auth/api/openapi/components/schemas` both declare them, and they
+  have drifted: auth's `Error` carries a `fields` map for validation messages
+  that the shared one lacks, and its `Authentication.username` is constrained to
+  1–150 characters where the shared one is a bare string. Auth's copies are the
+  ones that reach the bundle and are enforced, so replacing them with the shared
+  versions would be a behaviour change, not a tidy-up. Only the base was shared.
+- **Wiring auth to the shared package with `import-mapping`.** Track A in
+  `api-codegen.md` is still the right destination, but no auth schema references
+  the base yet — nothing there returns a resource — so the config would be
+  inert. It belongs with the first endpoint that needs it.
+- **A `GET /auth/users/{id}` endpoint.** The base is ready for one, but adding
+  it means an authorisation decision about who may read which user, which is out
+  of scope here.
 
 ## Verification
 
@@ -372,6 +459,12 @@ Nothing below is quoted from documentation; each was run against this tree.
   `search_path` fix above.
 - The round trip test asserts the new key is non-nil, is version 7, and comes
   back from the database unchanged.
+- `pkg/schemas/schemas_test.go` asserts that `id` reaches the wire as a plain
+  UUID string and survives a round trip, and that an unset `deletedAt` is
+  omitted.
+- Running the full pipeline (`scripts/gen-api-docs.sh auth`) after the shared
+  package changed leaves `internal/auth/api/gen.go` and
+  `docs/api/auth/openapi.yaml` byte identical, so nothing downstream moved.
 
 ## Repeating this
 
