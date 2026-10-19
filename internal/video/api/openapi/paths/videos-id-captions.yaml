@@ -1,0 +1,73 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+get:
+  summary: Available caption tracks
+  operationId: listCaptions
+  security:
+    - {}
+    - bearerAuth: []
+  responses:
+    "200":
+      description: Every track on the video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/CaptionList.yaml
+    "404":
+      description: No such video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+
+post:
+  summary: Add a caption track for a language
+  operationId: createCaption
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/CaptionCreate.yaml
+  responses:
+    "201":
+      description: The track that was added.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Caption.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller does not own this video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "409":
+      description: A track already exists for that language.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

@@ -1,0 +1,21 @@
+type: string
+description: |
+  Where a video is in its lifecycle. The transitions are the module's core
+  invariant:
+
+      draft → uploading → uploaded → processing → ready → published
+                              ↓           ↓
+                           failed      failed
+                                                    published → deleted
+
+  `ready` and `published` are separate states, and that separation is what makes
+  scheduling possible: a video can be fully encoded and still invisible.
+enum:
+  - draft
+  - uploading
+  - uploaded
+  - processing
+  - ready
+  - published
+  - failed
+  - deleted

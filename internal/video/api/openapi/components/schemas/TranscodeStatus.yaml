@@ -1,0 +1,34 @@
+type: object
+description: |
+  Processing status for a video, proxied from `transcode` through its
+  `GetJobStatus` port. Creators reach `transcode` here rather than directly, so
+  the studio talks to one module about a video — and the extra hop is itself a
+  measurement: a port call in micro-services, a function call in the monolith.
+required:
+  - videoId
+  - state
+properties:
+  videoId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  jobId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  state:
+    type: string
+    enum: [queued, leased, probing, encoding, packaging, completed, failed]
+  progress:
+    type: number
+    format: float
+    minimum: 0
+    maximum: 1
+  attempts:
+    type: integer
+    format: int32
+  failureReason:
+    type: string
+    description: Present when the state is `failed`.
+  startedAt:
+    type: string
+    format: date-time
+  completedAt:
+    type: string
+    format: date-time

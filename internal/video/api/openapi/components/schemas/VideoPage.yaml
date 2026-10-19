@@ -1,0 +1,15 @@
+type: object
+description: |
+  A cursor-paginated page of videos. Cursors rather than offsets, because the
+  underlying set changes while it is being read and offsets silently repeat and
+  skip items as it does.
+required:
+  - items
+properties:
+  items:
+    type: array
+    items:
+      $ref: "./Video.yaml"
+  nextCursor:
+    type: string
+    description: Absent on the last page.

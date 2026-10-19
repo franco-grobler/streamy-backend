@@ -1,0 +1,80 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  - name: lang
+    in: path
+    required: true
+    description: BCP 47 language tag of the track.
+    schema:
+      type: string
+      minLength: 2
+      maxLength: 35
+
+put:
+  summary: Replace a caption track
+  operationId: replaceCaption
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/CaptionReplace.yaml
+  responses:
+    "200":
+      description: The replaced track.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Caption.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller does not own this video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such video, or no track in that language.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+
+delete:
+  summary: Remove a caption track
+  operationId: deleteCaption
+  responses:
+    "204":
+      description: The track was removed.
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller does not own this video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such video, or no track in that language.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

@@ -1,0 +1,56 @@
+type: object
+description: |
+  The record of a video: what it is called, who made it, who may see it, and
+  where its source file went. It carries no counters — views, likes and comment
+  counts belong to the modules that own the underlying interactions.
+allOf:
+  - $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/TimeStampedModel"
+  - type: object
+    required:
+      - channelId
+      - title
+      - status
+      - visibility
+    properties:
+      channelId:
+        allOf:
+          - $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+        description: |
+          The publishing channel. A bare UUID with no foreign key behind it:
+          `users` owns that table, and in micro-services mode it is in a
+          different database.
+      title:
+        type: string
+        maxLength: 100
+      description:
+        type: string
+        maxLength: 5000
+      status:
+        $ref: "./VideoStatus.yaml"
+      visibility:
+        $ref: "./Visibility.yaml"
+      durationSeconds:
+        type: integer
+        format: int32
+        minimum: 0
+        description: Known once the source has been probed.
+      categoryId:
+        $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+      tags:
+        type: array
+        maxItems: 30
+        items:
+          type: string
+          maxLength: 50
+      thumbnailUrl:
+        type: string
+        format: uri
+      publishedAt:
+        type: string
+        format: date-time
+      scheduledAt:
+        type: string
+        format: date-time
+        description: |
+          When a `ready` video becomes visible. A sweep publishes it; there is
+          no request to trigger the transition.

@@ -1,0 +1,62 @@
+openapi: "3.0.6"
+info:
+  version: 1.0.0
+  title: Video service
+  description: |
+    The video module owns the record of a video: what it is called, who made it,
+    who may see it, and where its source file went. It is the entry point of the
+    creator pipeline — a video exists here before a byte has been uploaded, and
+    everything downstream reacts to what happens to it.
+
+    It also owns upload, because an upload session and the draft it produces are
+    the same thing at different moments. Bytes never pass through this module:
+    `POST /uploads` returns pre-signed URLs and the client sends parts straight
+    to object storage.
+
+    It knows nothing about how popular a video is. Views, likes and comment
+    counts belong to the modules that own the underlying interactions.
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        An access token issued by `auth`, verified offline against the published
+        key set. No module calls `auth` on the request path.
+
+# Required unless an operation overrides it. An operation that lists `{}`
+# alongside this one accepts a token but does not demand one.
+security:
+  - bearerAuth: []
+
+paths:
+  /videos:
+    $ref: "../../internal/video/api/openapi/paths/videos.yaml"
+  /videos/{id}:
+    $ref: "../../internal/video/api/openapi/paths/videos-id.yaml"
+  /videos/{id}/publish:
+    $ref: "../../internal/video/api/openapi/paths/videos-id-publish.yaml"
+  /videos/{id}/visibility:
+    $ref: "../../internal/video/api/openapi/paths/videos-id-visibility.yaml"
+  /videos/{id}/transcode:
+    $ref: "../../internal/video/api/openapi/paths/videos-id-transcode.yaml"
+  /videos/{id}/thumbnails:
+    $ref: "../../internal/video/api/openapi/paths/videos-id-thumbnails.yaml"
+  /videos/{id}/thumbnail:
+    $ref: "../../internal/video/api/openapi/paths/videos-id-thumbnail.yaml"
+  /videos/{id}/captions:
+    $ref: "../../internal/video/api/openapi/paths/videos-id-captions.yaml"
+  /videos/{id}/captions/{lang}:
+    $ref: "../../internal/video/api/openapi/paths/videos-id-captions-lang.yaml"
+  /categories:
+    $ref: "../../internal/video/api/openapi/paths/categories.yaml"
+  /uploads:
+    $ref: "../../internal/video/api/openapi/paths/uploads.yaml"
+  /uploads/{id}:
+    $ref: "../../internal/video/api/openapi/paths/uploads-id.yaml"
+  /uploads/{id}/parts:
+    $ref: "../../internal/video/api/openapi/paths/uploads-id-parts.yaml"
+  /uploads/{id}/complete:
+    $ref: "../../internal/video/api/openapi/paths/uploads-id-complete.yaml"

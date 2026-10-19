@@ -1,0 +1,39 @@
+type: object
+description: |
+  A resumable multipart upload. An upload session and the draft it produces are
+  the same thing at different moments, which is why this module owns both.
+allOf:
+  - $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/TimeStampedModel"
+  - type: object
+    required:
+      - videoId
+      - status
+      - expiresAt
+    properties:
+      videoId:
+        $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+      status:
+        type: string
+        enum: [open, completed, aborted, expired]
+      sizeBytes:
+        type: integer
+        format: int64
+      partSizeBytes:
+        type: integer
+        format: int64
+      expiresAt:
+        type: string
+        format: date-time
+      objectKey:
+        type: string
+        description: The finalised source object. Present once completed.
+      parts:
+        type: array
+        description: Pre-signed URLs the client has not yet used.
+        items:
+          $ref: "./UploadPart.yaml"
+      receivedParts:
+        type: array
+        description: Which parts have landed, so a client can resume.
+        items:
+          $ref: "./CompletedPart.yaml"

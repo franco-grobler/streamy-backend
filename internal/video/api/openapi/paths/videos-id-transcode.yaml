@@ -1,0 +1,44 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+get:
+  summary: Processing status for a video
+  description: |
+    Proxied from `transcode` through its `GetJobStatus` port. This is the
+    creator-facing surface; `/transcode/jobs/{id}` is for operators.
+  operationId: getVideoTranscodeStatus
+  responses:
+    "200":
+      description: The job's state and progress.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/TranscodeStatus.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller does not own this video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such video, or no job has been enqueued for it yet.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "503":
+      description: The transcode module could not be reached.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

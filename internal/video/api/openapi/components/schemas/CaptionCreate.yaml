@@ -1,0 +1,16 @@
+type: object
+description: Adds a track for a language. The track itself lives in object storage.
+required:
+  - language
+  - objectKey
+properties:
+  language:
+    type: string
+    minLength: 2
+    maxLength: 35
+  label:
+    type: string
+    maxLength: 100
+  objectKey:
+    type: string
+    minLength: 1
