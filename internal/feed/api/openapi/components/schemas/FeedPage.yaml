@@ -1,0 +1,39 @@
+type: object
+description: |
+  A cursor-paginated page. Cursors, never offsets: feeds change while they are
+  being read, and offsets silently repeat and skip items as they do.
+required:
+  - items
+properties:
+  items:
+    type: array
+    items:
+      $ref: "./FeedItem.yaml"
+  nextCursor:
+    type: string
+    description: Absent on the last page.
+  degraded:
+    type: array
+    description: |
+      Providers whose hydration call failed. The page is still returned, without
+      the data that call would have supplied — a card with no view count rather
+      than a `500`. Each entry also increments
+      `streamy.feed.degraded.responses`.
+
+      `video.IsVisibleTo` is one exception and never appears here: if visibility
+      cannot be established the candidate is dropped rather than shown, because
+      the failure mode of guessing wrong is exposing a private video.
+
+      `recommendations` is the other, and a harder one. It is the only serial
+      call on the page and a partial answer is not something it can give —
+      without an order there is nothing to hydrate. A ranking failure therefore
+      falls back to the cached page for this viewer and cursor if one is still
+      held, and returns `503` if not. It never invents an order. When the cache
+      does answer, `recommendations` appears here.
+
+      In the monolith this is always empty, since the calls cannot fail
+      independently. Reporting that zero from instrumentation that is present
+      and identical is a stronger result than not having measured it.
+    items:
+      type: string
+      enum: [recommendations, video, users, engagement, comments]

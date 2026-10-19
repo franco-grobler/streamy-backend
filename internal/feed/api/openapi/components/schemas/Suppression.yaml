@@ -1,0 +1,15 @@
+type: object
+description: |
+  A viewer's not-interested signal. Stored by `recommendations`, which is the
+  module that applies it during ranking; this module only offers the endpoint a
+  viewer presses.
+required:
+  - createdAt
+properties:
+  videoId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  channelId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  createdAt:
+    type: string
+    format: date-time

@@ -1,0 +1,45 @@
+get:
+  summary: Trending, by region and optionally category
+  description: |
+    Served from a snapshot recomputed on a schedule, not ranked per request.
+  operationId: getTrendingFeed
+  security:
+    - {}
+    - bearerAuth: []
+  parameters:
+    - name: region
+      in: query
+      description: ISO 3166-1 alpha-2 country code. Defaults to the caller's region.
+      schema:
+        type: string
+        minLength: 2
+        maxLength: 2
+    - name: categoryId
+      in: query
+      schema:
+        $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+    - name: cursor
+      in: query
+      schema:
+        type: string
+    - name: limit
+      in: query
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        maximum: 50
+        default: 30
+  responses:
+    "200":
+      description: A page of the trending feed, possibly degraded.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/FeedPage.yaml
+    "400":
+      description: A query parameter failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

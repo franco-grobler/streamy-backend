@@ -1,0 +1,56 @@
+type: object
+description: |
+  One card. The order comes from `recommendations`, which returns identifiers
+  and scores; everything else on this card is hydrated from `video`, `users`,
+  `engagement` and `comments` through exactly one batched call to each per page,
+  never per item. That invariant is the module's core design rule; without it a
+  thirty-video page becomes over a hundred round trips in micro-services and the
+  resulting numbers describe an N+1 bug rather than an architecture.
+
+  Fields hydrated by a provider that was unavailable are absent rather than
+  zero, so a missing count is distinguishable from a count of nothing.
+required:
+  - videoId
+  - title
+properties:
+  videoId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  title:
+    type: string
+  description:
+    type: string
+  channelId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  channelTitle:
+    type: string
+  channelAvatarUrl:
+    type: string
+    format: uri
+  thumbnailUrl:
+    type: string
+    format: uri
+  durationSeconds:
+    type: integer
+    format: int32
+  publishedAt:
+    type: string
+    format: date-time
+  views:
+    type: integer
+    format: int64
+  likes:
+    type: integer
+    format: int64
+  commentCount:
+    type: integer
+    format: int64
+  viewerRating:
+    type: string
+    enum: [like, dislike]
+    description: The caller's own rating, absent when they have none.
+  viewerSubscribed:
+    type: boolean
+  source:
+    type: string
+    description: Which candidate source produced this item.
+    enum: [subscriptions, trending, related, recent, popular]

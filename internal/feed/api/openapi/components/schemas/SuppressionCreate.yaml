@@ -1,0 +1,9 @@
+type: object
+description: |
+  Suppresses a video or a channel from future feeds. Exactly one of `videoId`
+  and `channelId` is given.
+properties:
+  videoId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  channelId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"

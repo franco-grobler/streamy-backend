@@ -1,0 +1,70 @@
+post:
+  summary: Suppress a video or channel from future feeds
+  description: |
+    The endpoint lives here because this is the surface a viewer presses it
+    from, on a feed card. The row lives in `recommendations`, which is the
+    module that reads it, and this handler writes it through
+    `SetSuppression`.
+
+    That is a port call rather than an event, because a viewer who presses "not
+    interested" expects the next page to reflect it, and an event would make
+    that a race they can see.
+  operationId: createSuppression
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/SuppressionCreate.yaml
+  responses:
+    "201":
+      description: The suppression that was recorded.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Suppression.yaml
+    "400":
+      description: |
+        The request body failed validation, or named neither a video nor a
+        channel.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+
+delete:
+  summary: Undo a suppression
+  description: |
+    Written through `recommendations.ClearSuppression`, for the same reason the
+    `POST` is a call: the undo has to be visible on the next page.
+  operationId: deleteSuppression
+  parameters:
+    - name: videoId
+      in: query
+      schema:
+        $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+    - name: channelId
+      in: query
+      schema:
+        $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  responses:
+    "204":
+      description: The suppression was removed, or there was none.
+    "400":
+      description: Neither a video nor a channel was named.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
