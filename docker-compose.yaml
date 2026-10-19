@@ -11,7 +11,10 @@ services:
       POSTGRES_PASSWORD: streamy
       # The maintenance database. Applications use the ones below.
       POSTGRES_DB: streamy
-      STREAMY_DATABASES: "streamy_auth streamy_monolith"
+      # One per module, because micro-services mode gives each its own
+      # database, plus the monolith's single database holding every schema.
+      # yamllint disable-line
+      STREAMY_DATABASES: "streamy_auth streamy_users streamy_video streamy_transcode streamy_playback streamy_engagement streamy_comments streamy_playlists streamy_search streamy_feed streamy_notifications streamy_analytics streamy_recommendations streamy_monolith"
     ports:
       # 5432 is left free for anything already running on the host.
       - 15432:5432
