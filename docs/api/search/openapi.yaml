@@ -1,0 +1,522 @@
+openapi: 3.0.6
+info:
+  version: 1.0.0
+  title: Search service
+  description: |
+    The search module answers queries over everything the platform publishes:
+    videos, channels and playlists. It owns an index built entirely from other
+    modules' events and owns no authoritative data of its own.
+
+    The index is PostgreSQL full-text search, not a separate engine. A second
+    datastore would rank better and would also introduce its own consistency
+    model and operational profile into only one of the two builds, confounding
+    the very thing being measured. The point of this module in the study is the
+    projection, not the retrieval quality.
+
+    Recommendations are not this module's: a query is a stated intent and a feed
+    is an inferred one, and conflating them produces a module good at neither.
+    `/search/suggest` is the one place the two meet — the prefix is matched here
+    and the order comes from `recommendations`, on a deadline, with the local
+    order as the fallback.
+security:
+  - bearerAuth: []
+paths:
+  /search:
+    get:
+      summary: Query across videos, channels and playlists
+      description: |
+        Results are ranked across entity types and hydrated before they are
+        returned: the index holds identifiers and ranking signals, and the display
+        data comes from the owning modules through four batched port calls —
+        `video`, `users`, `playlists` and `engagement` — regardless of how
+        many results the page holds. That fixed fan-out is the module's
+        architectural signature: cheap in the monolith, four round trips in
+        micro-services, and constant in both.
+
+        Query-time filtering by visibility is a second layer only. A video made
+        private has its document removed from the index rather than flagged, because
+        filtering at query time would leave its text in the index and one bug in the
+        filter exposes it.
+      operationId: search
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 256
+        - name: type
+          in: query
+          description: Restrict results to one entity type.
+          schema:
+            $ref: '#/components/schemas/EntityType'
+        - name: uploadedAfter
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: uploadedBefore
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: minDurationSeconds
+          in: query
+          schema:
+            type: integer
+            format: int32
+            minimum: 0
+        - name: maxDurationSeconds
+          in: query
+          schema:
+            type: integer
+            format: int32
+            minimum: 0
+        - name: hasCaptions
+          in: query
+          schema:
+            type: boolean
+        - name: minResolution
+          in: query
+          schema:
+            type: string
+            enum:
+              - 360p
+              - 480p
+              - 720p
+              - 1080p
+              - 1440p
+              - 2160p
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum:
+              - relevance
+              - date
+              - views
+              - rating
+            default: relevance
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 50
+            default: 20
+      responses:
+        '200':
+          description: A page of ranked results.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchResults'
+        '400':
+          description: A query parameter failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /search/suggest:
+    get:
+      summary: Prefix suggestions
+      description: |
+        Prefix matching happens here, over this module's own query log: it is local,
+        indexed and cheap, and the corpus of what people actually search for is this
+        module's to keep. Ordering the matches belongs to `recommendations`, through
+        `RankSuggestions`, which takes the bounded list of terms found and returns it
+        reordered towards the viewer's categories and channels.
+
+        That call is skipped entirely for anonymous callers, and for everyone else it
+        is made on a deadline shorter than this endpoint's own budget. If it does not
+        return in time the local order is served and
+        `streamy.recommendations.suggest.fallbacks` is incremented — a `200` either
+        way. Typeahead fires on a keystroke, and an unavailable ranking has to
+        degrade to a worse order rather than to a slower one.
+
+        This is the one place in the platform where a cross-module call sits behind a
+        keystroke, which makes it the most likely boundary cost a person would
+        actually notice.
+      operationId: suggest
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 256
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 20
+            default: 10
+      responses:
+        '200':
+          description: |
+            Completions for the prefix, personalised when the caller is
+            authenticated and the ranking call returned in time.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Suggestions'
+        '400':
+          description: A query parameter failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /search/reindex:
+    post:
+      summary: Rebuild all or part of the index
+      description: |
+        Operator only. A projection that cannot be rebuilt cheaply is one whose
+        schema can never change, which over the life of a system is worse than any
+        query it fails to answer.
+      operationId: reindex
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReindexRequest'
+      responses:
+        '202':
+          description: The rebuild was accepted and is running.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReindexJob'
+        '400':
+          description: The request body failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The caller is not an operator.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: A rebuild is already running.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /search/index/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The identifier of the indexed entity, not of the document row.
+        schema:
+          $ref: '#/components/schemas/UUID'
+    get:
+      summary: Inspect one indexed document
+      description: |
+        Operator only, for debugging staleness. `lastEventAt` against the owning
+        module's state is what tells you whether the projection has fallen behind.
+      operationId: getIndexDocument
+      responses:
+        '200':
+          description: The document as it currently sits in the index.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IndexDocument'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The caller is not an operator.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: |
+            Nothing is indexed under that identifier — which for a video that should
+            be findable is itself the answer.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        An access token issued by `auth`, verified offline against the published
+        key set. Operator endpoints additionally require an operator claim.
+  schemas:
+    EntityType:
+      type: string
+      enum:
+        - video
+        - channel
+        - playlist
+    UUID:
+      type: string
+      format: uuid
+      x-go-type: uuid.UUID
+      x-go-type-import:
+        path: uuid
+    VideoResult:
+      type: object
+      description: |
+        A video result, hydrated from `video`, `users` and `engagement`. The index
+        holds identifiers and ranking signals only; titles, thumbnails and counts come
+        from the owning modules through batched port calls.
+      required:
+        - id
+        - title
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        title:
+          type: string
+        description:
+          type: string
+        channelId:
+          $ref: '#/components/schemas/UUID'
+        channelTitle:
+          type: string
+        thumbnailUrl:
+          type: string
+          format: uri
+        durationSeconds:
+          type: integer
+          format: int32
+        publishedAt:
+          type: string
+          format: date-time
+        views:
+          type: integer
+          format: int64
+        likes:
+          type: integer
+          format: int64
+    ChannelResult:
+      type: object
+      required:
+        - id
+        - title
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        handle:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        avatarUrl:
+          type: string
+          format: uri
+        subscribers:
+          type: integer
+          format: int64
+    PlaylistResult:
+      type: object
+      required:
+        - id
+        - title
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        title:
+          type: string
+        description:
+          type: string
+        channelId:
+          $ref: '#/components/schemas/UUID'
+        channelTitle:
+          type: string
+        itemCount:
+          type: integer
+          format: int64
+        thumbnailUrl:
+          type: string
+          format: uri
+    SearchResult:
+      type: object
+      description: |
+        One ranked hit. Results are ranked across entity types, so they arrive as one
+        ordered list with a `type` discriminator rather than three separate arrays.
+        Exactly one of `video`, `channel` or `playlist` is present, matching `type`.
+      required:
+        - type
+      properties:
+        type:
+          $ref: '#/components/schemas/EntityType'
+        score:
+          type: number
+          format: float
+        video:
+          $ref: '#/components/schemas/VideoResult'
+        channel:
+          $ref: '#/components/schemas/ChannelResult'
+        playlist:
+          $ref: '#/components/schemas/PlaylistResult'
+    SearchResults:
+      type: object
+      description: A cursor-paginated page of ranked results.
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SearchResult'
+        nextCursor:
+          type: string
+          description: Absent on the last page.
+        degraded:
+          type: array
+          description: |
+            Providers whose hydration call failed. The results are still returned,
+            without the data that call would have supplied. In the monolith this is
+            always empty — the calls cannot fail independently — and reporting that
+            zero from instrumentation that is present and identical is the point.
+          items:
+            type: string
+    Error:
+      type: object
+      description: A structured error response.
+      required:
+        - message
+      properties:
+        message:
+          type: string
+        fields:
+          type: object
+          description: Field specific validation messages, keyed by field name.
+          additionalProperties:
+            type: array
+            items:
+              type: string
+    Suggestions:
+      type: object
+      description: |
+        Prefix completions, for a query as it is typed. `personalised` says whether
+        the order came from `recommendations` or from the local fallback, so a client
+        — and a measurement — can tell the two apart rather than inferring it.
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            type: string
+        personalised:
+          type: boolean
+          description: |
+            False for an anonymous caller, and false when the ranking call missed its
+            deadline and the local order was served instead.
+    ReindexRequest:
+      type: object
+      description: |
+        Rebuilds all or part of the index by walking the owning modules' ports, not by
+        replaying the bus: retention on the bus is finite and the modules are
+        authoritative. It builds into a new table and swaps, so search keeps working
+        throughout, and it is rate-limited so a rebuild cannot saturate the modules it
+        reads from.
+      properties:
+        type:
+          description: Restrict the rebuild to one entity type. Omit to rebuild all three.
+          allOf:
+            - $ref: '#/components/schemas/EntityType'
+        since:
+          type: string
+          format: date-time
+          description: Rebuild only documents whose source changed after this time.
+    ReindexJob:
+      type: object
+      description: A rebuild in progress.
+      required:
+        - id
+        - state
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        state:
+          type: string
+          enum:
+            - queued
+            - running
+            - completed
+            - failed
+        type:
+          $ref: '#/components/schemas/EntityType'
+        documentsIndexed:
+          type: integer
+          format: int64
+        startedAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+        failureReason:
+          type: string
+    IndexDocument:
+      type: object
+      description: |
+        One indexed document, for debugging staleness. `lastEventAt` is the
+        `occurred_at` of the last event applied: events arrive unordered, so an update
+        carrying an older timestamp than this is discarded rather than applied —
+        otherwise a redelivered `video.updated` from before a title change would
+        silently revert it.
+      required:
+        - id
+        - type
+      properties:
+        id:
+          $ref: '#/components/schemas/UUID'
+        type:
+          $ref: '#/components/schemas/EntityType'
+        text:
+          type: string
+          description: The indexed text, as it was tokenised.
+        signals:
+          type: object
+          description: Ranking signals held against the document.
+          additionalProperties:
+            type: number
+            format: double
+        lastEventId:
+          $ref: '#/components/schemas/UUID'
+        lastEventAt:
+          type: string
+          format: date-time
+        indexedAt:
+          type: string
+          format: date-time

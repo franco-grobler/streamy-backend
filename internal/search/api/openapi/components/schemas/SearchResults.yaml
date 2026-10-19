@@ -1,0 +1,21 @@
+type: object
+description: A cursor-paginated page of ranked results.
+required:
+  - items
+properties:
+  items:
+    type: array
+    items:
+      $ref: "./SearchResult.yaml"
+  nextCursor:
+    type: string
+    description: Absent on the last page.
+  degraded:
+    type: array
+    description: |
+      Providers whose hydration call failed. The results are still returned,
+      without the data that call would have supplied. In the monolith this is
+      always empty — the calls cannot fail independently — and reporting that
+      zero from instrumentation that is present and identical is the point.
+    items:
+      type: string

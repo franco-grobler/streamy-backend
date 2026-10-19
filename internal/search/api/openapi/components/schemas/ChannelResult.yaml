@@ -1,0 +1,19 @@
+type: object
+required:
+  - id
+  - title
+properties:
+  id:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  handle:
+    type: string
+  title:
+    type: string
+  description:
+    type: string
+  avatarUrl:
+    type: string
+    format: uri
+  subscribers:
+    type: integer
+    format: int64

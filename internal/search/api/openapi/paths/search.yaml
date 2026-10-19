@@ -1,0 +1,94 @@
+get:
+  summary: Query across videos, channels and playlists
+  description: |
+    Results are ranked across entity types and hydrated before they are
+    returned: the index holds identifiers and ranking signals, and the display
+    data comes from the owning modules through four batched port calls —
+    `video`, `users`, `playlists` and `engagement` — regardless of how
+    many results the page holds. That fixed fan-out is the module's
+    architectural signature: cheap in the monolith, four round trips in
+    micro-services, and constant in both.
+
+    Query-time filtering by visibility is a second layer only. A video made
+    private has its document removed from the index rather than flagged, because
+    filtering at query time would leave its text in the index and one bug in the
+    filter exposes it.
+  operationId: search
+  security:
+    - {}
+    - bearerAuth: []
+  parameters:
+    - name: q
+      in: query
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 256
+    - name: type
+      in: query
+      description: Restrict results to one entity type.
+      schema:
+        $ref: ../components/schemas/EntityType.yaml
+    - name: uploadedAfter
+      in: query
+      schema:
+        type: string
+        format: date-time
+    - name: uploadedBefore
+      in: query
+      schema:
+        type: string
+        format: date-time
+    - name: minDurationSeconds
+      in: query
+      schema:
+        type: integer
+        format: int32
+        minimum: 0
+    - name: maxDurationSeconds
+      in: query
+      schema:
+        type: integer
+        format: int32
+        minimum: 0
+    - name: hasCaptions
+      in: query
+      schema:
+        type: boolean
+    - name: minResolution
+      in: query
+      schema:
+        type: string
+        enum: [360p, 480p, 720p, 1080p, 1440p, 2160p]
+    - name: sort
+      in: query
+      schema:
+        type: string
+        enum: [relevance, date, views, rating]
+        default: relevance
+    - name: cursor
+      in: query
+      schema:
+        type: string
+    - name: limit
+      in: query
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        maximum: 50
+        default: 20
+  responses:
+    "200":
+      description: A page of ranked results.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/SearchResults.yaml
+    "400":
+      description: A query parameter failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

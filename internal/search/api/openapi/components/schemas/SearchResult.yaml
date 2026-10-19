@@ -1,0 +1,19 @@
+type: object
+description: |
+  One ranked hit. Results are ranked across entity types, so they arrive as one
+  ordered list with a `type` discriminator rather than three separate arrays.
+  Exactly one of `video`, `channel` or `playlist` is present, matching `type`.
+required:
+  - type
+properties:
+  type:
+    $ref: "./EntityType.yaml"
+  score:
+    type: number
+    format: float
+  video:
+    $ref: "./VideoResult.yaml"
+  channel:
+    $ref: "./ChannelResult.yaml"
+  playlist:
+    $ref: "./PlaylistResult.yaml"

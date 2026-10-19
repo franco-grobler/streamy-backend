@@ -1,0 +1,16 @@
+type: object
+description: |
+  Rebuilds all or part of the index by walking the owning modules' ports, not by
+  replaying the bus: retention on the bus is finite and the modules are
+  authoritative. It builds into a new table and swaps, so search keeps working
+  throughout, and it is rate-limited so a rebuild cannot saturate the modules it
+  reads from.
+properties:
+  type:
+    description: Restrict the rebuild to one entity type. Omit to rebuild all three.
+    allOf:
+      - $ref: "./EntityType.yaml"
+  since:
+    type: string
+    format: date-time
+    description: Rebuild only documents whose source changed after this time.

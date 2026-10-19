@@ -1,0 +1,41 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    description: The identifier of the indexed entity, not of the document row.
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+get:
+  summary: Inspect one indexed document
+  description: |
+    Operator only, for debugging staleness. `lastEventAt` against the owning
+    module's state is what tells you whether the projection has fallen behind.
+  operationId: getIndexDocument
+  responses:
+    "200":
+      description: The document as it currently sits in the index.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/IndexDocument.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller is not an operator.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: |
+        Nothing is indexed under that identifier — which for a video that should
+        be findable is itself the answer.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

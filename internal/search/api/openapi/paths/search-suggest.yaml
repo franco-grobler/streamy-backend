@@ -1,0 +1,54 @@
+get:
+  summary: Prefix suggestions
+  description: |
+    Prefix matching happens here, over this module's own query log: it is local,
+    indexed and cheap, and the corpus of what people actually search for is this
+    module's to keep. Ordering the matches belongs to `recommendations`, through
+    `RankSuggestions`, which takes the bounded list of terms found and returns it
+    reordered towards the viewer's categories and channels.
+
+    That call is skipped entirely for anonymous callers, and for everyone else it
+    is made on a deadline shorter than this endpoint's own budget. If it does not
+    return in time the local order is served and
+    `streamy.recommendations.suggest.fallbacks` is incremented — a `200` either
+    way. Typeahead fires on a keystroke, and an unavailable ranking has to
+    degrade to a worse order rather than to a slower one.
+
+    This is the one place in the platform where a cross-module call sits behind a
+    keystroke, which makes it the most likely boundary cost a person would
+    actually notice.
+  operationId: suggest
+  security:
+    - {}
+    - bearerAuth: []
+  parameters:
+    - name: q
+      in: query
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 256
+    - name: limit
+      in: query
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        maximum: 20
+        default: 10
+  responses:
+    "200":
+      description: |
+        Completions for the prefix, personalised when the caller is
+        authenticated and the ranking call returned in time.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Suggestions.yaml
+    "400":
+      description: A query parameter failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
