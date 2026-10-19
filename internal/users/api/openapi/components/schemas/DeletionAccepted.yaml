@@ -1,0 +1,10 @@
+type: object
+description: |
+  Acknowledges a deletion that has been accepted but not completed. The erasure
+  is a cascade across twelve modules driven by an event, so the request cannot
+  honestly claim it is done.
+required:
+  - message
+properties:
+  message:
+    type: string

@@ -1,0 +1,18 @@
+type: object
+description: The about page of a channel.
+required:
+  - joinedAt
+properties:
+  description:
+    type: string
+  links:
+    type: array
+    items:
+      $ref: "./ChannelLink.yaml"
+  joinedAt:
+    type: string
+    format: date-time
+  country:
+    type: string
+    minLength: 2
+    maxLength: 2

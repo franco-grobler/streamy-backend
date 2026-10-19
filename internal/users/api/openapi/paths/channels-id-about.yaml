@@ -1,0 +1,27 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    description: The channel's identifier.
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+get:
+  summary: A channel's about page
+  operationId: getChannelAbout
+  security:
+    - {}
+    - bearerAuth: []
+  responses:
+    "200":
+      description: Description, links, join date and country.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/ChannelAbout.yaml
+    "404":
+      description: No such channel.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

@@ -1,0 +1,34 @@
+post:
+  summary: Create a channel and claim a handle
+  operationId: createChannel
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/ChannelCreate.yaml
+  responses:
+    "201":
+      description: The channel that was created.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Channel.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "409":
+      description: The handle is taken, reserved, or too recently released.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

@@ -1,0 +1,31 @@
+parameters:
+  - name: handle
+    in: path
+    required: true
+    description: |
+      A handle such as `@streamy`. Resolved on its own path rather than
+      overloading `/channels/{id}`, so that path's parameter can be typed as a
+      UUID and anything else rejected by request validation.
+    schema:
+      type: string
+      pattern: "^@[A-Za-z0-9._-]{3,30}$"
+
+get:
+  summary: Resolve a handle to a channel
+  operationId: getChannelByHandle
+  security:
+    - {}
+    - bearerAuth: []
+  responses:
+    "200":
+      description: The channel.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Channel.yaml
+    "404":
+      description: No channel holds that handle.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

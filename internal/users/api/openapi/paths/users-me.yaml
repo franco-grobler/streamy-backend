@@ -1,0 +1,67 @@
+get:
+  summary: The caller's own profile
+  operationId: getOwnProfile
+  responses:
+    "200":
+      description: The profile.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Profile.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+
+patch:
+  summary: Update the caller's own profile
+  operationId: updateOwnProfile
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/ProfileUpdate.yaml
+  responses:
+    "200":
+      description: The updated profile.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Profile.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+
+delete:
+  summary: Delete the caller's account
+  description: |
+    Returns `202`, not `204`. The erasure is a cascade across twelve modules
+    driven by `streamy.users.profile.deleted`, and claiming it complete when
+    the request returns would be a lie in the monolith and a race in
+    micro-services.
+  operationId: deleteOwnAccount
+  responses:
+    "202":
+      description: The deletion was accepted and is in progress.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/DeletionAccepted.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

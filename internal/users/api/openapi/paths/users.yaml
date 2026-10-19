@@ -1,0 +1,42 @@
+post:
+  summary: Register an account
+  description: |
+    Creates a credential in `auth` and a profile here. The credential is
+    created first: a credential with no profile is recoverable, a profile with
+    no credential is not. A profile write that fails afterwards is compensated
+    by deleting the credential again.
+  operationId: register
+  security: [] # Registration is how a caller gets a token in the first place
+
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/Registration.yaml
+
+  responses:
+    "201":
+      description: The profile that was created.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Profile.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "409":
+      description: The username is already taken.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "503":
+      description: The credential could not be created, so nothing was written.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

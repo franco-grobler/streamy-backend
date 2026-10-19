@@ -1,0 +1,48 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    description: The channel's identifier.
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+put:
+  summary: Replace a channel's avatar and banner
+  operationId: replaceBranding
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/ChannelBranding.yaml
+  responses:
+    "200":
+      description: The updated channel.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Channel.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller does not own this channel.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such channel.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

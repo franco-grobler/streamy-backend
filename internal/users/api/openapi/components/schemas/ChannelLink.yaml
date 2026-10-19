@@ -1,0 +1,13 @@
+type: object
+description: An external link shown on a channel's about page.
+required:
+  - title
+  - url
+properties:
+  title:
+    type: string
+    minLength: 1
+    maxLength: 100
+  url:
+    type: string
+    format: uri

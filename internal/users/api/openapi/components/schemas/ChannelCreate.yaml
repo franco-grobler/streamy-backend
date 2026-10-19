@@ -1,0 +1,16 @@
+type: object
+description: A new channel, claiming a handle.
+required:
+  - handle
+  - title
+properties:
+  handle:
+    type: string
+    pattern: "^@[A-Za-z0-9._-]{3,30}$"
+  title:
+    type: string
+    minLength: 1
+    maxLength: 100
+  description:
+    type: string
+    maxLength: 5000

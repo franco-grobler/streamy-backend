@@ -1,0 +1,27 @@
+parameters:
+  - name: handle
+    in: path
+    required: true
+    schema:
+      type: string
+      pattern: "^@[A-Za-z0-9._-]{3,30}$"
+
+get:
+  summary: Check a handle before claiming it
+  description: |
+    Advisory only. The handle is claimed by `POST /channels`, which is where
+    the race between two callers checking the same handle is actually settled.
+  operationId: checkHandle
+  responses:
+    "200":
+      description: Whether the handle may be claimed.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/HandleAvailability.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

@@ -1,0 +1,16 @@
+type: object
+description: |
+  Whether a handle may be claimed. A released handle is retained rather than
+  deleted, so a freed handle is not immediately available.
+required:
+  - handle
+  - available
+properties:
+  handle:
+    type: string
+  available:
+    type: boolean
+  reason:
+    type: string
+    description: Why an unavailable handle cannot be claimed.
+    enum: [taken, reserved, recently-released, invalid]

@@ -1,0 +1,33 @@
+type: object
+description: |
+  Viewer preferences, replaced whole rather than patched. They are a small,
+  closed set of settings and a client always holds all of them.
+required:
+  - language
+  - region
+  - restrictedMode
+  - autoplay
+properties:
+  language:
+    type: string
+    description: BCP 47 language tag.
+    minLength: 2
+    maxLength: 35
+  region:
+    type: string
+    description: ISO 3166-1 alpha-2 country code.
+    minLength: 2
+    maxLength: 2
+  restrictedMode:
+    type: boolean
+  autoplay:
+    type: boolean
+  defaultQuality:
+    type: string
+    description: The rung of the ladder to start on, or `auto` to adapt.
+    enum: [auto, 144p, 240p, 360p, 480p, 720p, 1080p, 1440p, 2160p]
+  defaultPlaybackRate:
+    type: number
+    format: float
+    minimum: 0.25
+    maximum: 2

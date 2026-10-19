@@ -1,0 +1,787 @@
+openapi: 3.0.6
+info:
+  version: 1.0.0
+  title: Users service
+  description: |
+    The users module owns who someone is, as opposed to how they prove it.
+    `auth` holds a credential and mints tokens; this module holds the profile
+    behind that credential, and the channel a profile publishes under.
+
+    It also owns registration, because registration is the one flow that has to
+    create a credential and a profile together, and the module that ends up with
+    the durable record should be the one that orchestrates it.
+security:
+  - bearerAuth: []
+paths:
+  /users:
+    post:
+      summary: Register an account
+      description: |
+        Creates a credential in `auth` and a profile here. The credential is
+        created first: a credential with no profile is recoverable, a profile with
+        no credential is not. A profile write that fails afterwards is compensated
+        by deleting the credential again.
+      operationId: register
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Registration'
+      responses:
+        '201':
+          description: The profile that was created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        '400':
+          description: The request body failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The username is already taken.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: The credential could not be created, so nothing was written.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /users/me:
+    get:
+      summary: The caller's own profile
+      operationId: getOwnProfile
+      responses:
+        '200':
+          description: The profile.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    patch:
+      summary: Update the caller's own profile
+      operationId: updateOwnProfile
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileUpdate'
+      responses:
+        '200':
+          description: The updated profile.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Profile'
+        '400':
+          description: The request body failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      summary: Delete the caller's account
+      description: |
+        Returns `202`, not `204`. The erasure is a cascade across twelve modules
+        driven by `streamy.users.profile.deleted`, and claiming it complete when
+        the request returns would be a lie in the monolith and a race in
+        micro-services.
+      operationId: deleteOwnAccount
+      responses:
+        '202':
+          description: The deletion was accepted and is in progress.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeletionAccepted'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /users/me/preferences:
+    get:
+      summary: The caller's viewer preferences
+      operationId: getPreferences
+      responses:
+        '200':
+          description: The preferences.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ViewerPreferences'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      summary: Replace the caller's viewer preferences
+      description: |
+        A replacement rather than a patch: preferences are a small closed set and a
+        client always holds all of them.
+      operationId: replacePreferences
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ViewerPreferences'
+      responses:
+        '200':
+          description: The stored preferences.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ViewerPreferences'
+        '400':
+          description: The request body failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /users/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The user's public identifier.
+        schema:
+          $ref: '#/components/schemas/UUID'
+    get:
+      summary: The public part of another user's profile
+      operationId: getProfile
+      security:
+        - {}
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The public profile.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicProfile'
+        '404':
+          description: No such user.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /channels:
+    post:
+      summary: Create a channel and claim a handle
+      operationId: createChannel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChannelCreate'
+      responses:
+        '201':
+          description: The channel that was created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Channel'
+        '400':
+          description: The request body failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The handle is taken, reserved, or too recently released.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /channels/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The channel's identifier.
+        schema:
+          $ref: '#/components/schemas/UUID'
+    get:
+      summary: A channel by identifier
+      operationId: getChannel
+      security:
+        - {}
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The channel.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Channel'
+        '404':
+          description: No such channel.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    patch:
+      summary: Update a channel
+      operationId: updateChannel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChannelUpdate'
+      responses:
+        '200':
+          description: The updated channel.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Channel'
+        '400':
+          description: The request body failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The caller does not own this channel.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such channel.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /channels/{id}/branding:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The channel's identifier.
+        schema:
+          $ref: '#/components/schemas/UUID'
+    put:
+      summary: Replace a channel's avatar and banner
+      operationId: replaceBranding
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChannelBranding'
+      responses:
+        '200':
+          description: The updated channel.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Channel'
+        '400':
+          description: The request body failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The caller does not own this channel.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such channel.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /channels/{id}/about:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The channel's identifier.
+        schema:
+          $ref: '#/components/schemas/UUID'
+    get:
+      summary: A channel's about page
+      operationId: getChannelAbout
+      security:
+        - {}
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Description, links, join date and country.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChannelAbout'
+        '404':
+          description: No such channel.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /channels/by-handle/{handle}:
+    parameters:
+      - name: handle
+        in: path
+        required: true
+        description: |
+          A handle such as `@streamy`. Resolved on its own path rather than
+          overloading `/channels/{id}`, so that path's parameter can be typed as a
+          UUID and anything else rejected by request validation.
+        schema:
+          type: string
+          pattern: ^@[A-Za-z0-9._-]{3,30}$
+    get:
+      summary: Resolve a handle to a channel
+      operationId: getChannelByHandle
+      security:
+        - {}
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The channel.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Channel'
+        '404':
+          description: No channel holds that handle.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /handles/{handle}/available:
+    parameters:
+      - name: handle
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^@[A-Za-z0-9._-]{3,30}$
+    get:
+      summary: Check a handle before claiming it
+      description: |
+        Advisory only. The handle is claimed by `POST /channels`, which is where
+        the race between two callers checking the same handle is actually settled.
+      operationId: checkHandle
+      responses:
+        '200':
+          description: Whether the handle may be claimed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HandleAvailability'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        An access token issued by `auth`. It is verified offline against the key
+        set published at `/auth/.well-known/jwks.json`; no module calls `auth`
+        on the request path.
+  schemas:
+    Registration:
+      type: object
+      description: |
+        A new account. The credential half is created in `auth`; the profile half is
+        created here. See the registration flow in docs/design/users.md.
+      required:
+        - username
+        - password
+        - displayName
+      properties:
+        username:
+          type: string
+          minLength: 1
+          maxLength: 150
+        password:
+          type: string
+          format: password
+          minLength: 12
+          maxLength: 256
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        country:
+          type: string
+          description: ISO 3166-1 alpha-2 country code.
+          minLength: 2
+          maxLength: 2
+    Model:
+      type: object
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-name: ID
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: uuid
+    TimeStampedModel:
+      allOf:
+        - $ref: '#/components/schemas/Model'
+        - type: object
+          required:
+            - createdAt
+            - updatedAt
+          properties:
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+            deletedAt:
+              type: string
+              format: date-time
+    Profile:
+      type: object
+      description: The caller's own profile — a person, as opposed to what they publish.
+      allOf:
+        - $ref: '#/components/schemas/TimeStampedModel'
+        - type: object
+          required:
+            - displayName
+          properties:
+            displayName:
+              type: string
+              maxLength: 100
+            description:
+              type: string
+              maxLength: 5000
+            country:
+              type: string
+              minLength: 2
+              maxLength: 2
+            avatarUrl:
+              type: string
+              format: uri
+    Error:
+      type: object
+      description: A structured error response.
+      required:
+        - message
+      properties:
+        message:
+          type: string
+        fields:
+          type: object
+          description: Field specific validation messages, keyed by field name.
+          additionalProperties:
+            type: array
+            items:
+              type: string
+    DeletionAccepted:
+      type: object
+      description: |
+        Acknowledges a deletion that has been accepted but not completed. The erasure
+        is a cascade across twelve modules driven by an event, so the request cannot
+        honestly claim it is done.
+      required:
+        - message
+      properties:
+        message:
+          type: string
+    ProfileUpdate:
+      type: object
+      description: |
+        A partial update. Every property is optional; an omitted one is left alone,
+        which is what distinguishes this from a replacement.
+      minProperties: 1
+      properties:
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 5000
+        country:
+          type: string
+          minLength: 2
+          maxLength: 2
+    ViewerPreferences:
+      type: object
+      description: |
+        Viewer preferences, replaced whole rather than patched. They are a small,
+        closed set of settings and a client always holds all of them.
+      required:
+        - language
+        - region
+        - restrictedMode
+        - autoplay
+      properties:
+        language:
+          type: string
+          description: BCP 47 language tag.
+          minLength: 2
+          maxLength: 35
+        region:
+          type: string
+          description: ISO 3166-1 alpha-2 country code.
+          minLength: 2
+          maxLength: 2
+        restrictedMode:
+          type: boolean
+        autoplay:
+          type: boolean
+        defaultQuality:
+          type: string
+          description: The rung of the ladder to start on, or `auto` to adapt.
+          enum:
+            - auto
+            - 144p
+            - 240p
+            - 360p
+            - 480p
+            - 720p
+            - 1080p
+            - 1440p
+            - 2160p
+        defaultPlaybackRate:
+          type: number
+          format: float
+          minimum: 0.25
+          maximum: 2
+    UUID:
+      type: string
+      format: uuid
+      x-go-type: uuid.UUID
+      x-go-type-import:
+        path: uuid
+    PublicProfile:
+      type: object
+      description: |
+        The part of another user's profile anyone may see. Deliberately narrower than
+        `Profile`: no timestamps, no country, nothing the owner did not publish.
+      allOf:
+        - $ref: '#/components/schemas/Model'
+        - type: object
+          required:
+            - displayName
+          properties:
+            displayName:
+              type: string
+            description:
+              type: string
+            avatarUrl:
+              type: string
+              format: uri
+    ChannelCreate:
+      type: object
+      description: A new channel, claiming a handle.
+      required:
+        - handle
+        - title
+      properties:
+        handle:
+          type: string
+          pattern: ^@[A-Za-z0-9._-]{3,30}$
+        title:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 5000
+    ChannelLink:
+      type: object
+      description: An external link shown on a channel's about page.
+      required:
+        - title
+        - url
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 100
+        url:
+          type: string
+          format: uri
+    Channel:
+      type: object
+      description: |
+        A publishing identity. One-to-one with a profile today and modelled apart
+        anyway, because one-to-many is where such systems end up.
+      allOf:
+        - $ref: '#/components/schemas/TimeStampedModel'
+        - type: object
+          required:
+            - handle
+            - title
+          properties:
+            handle:
+              type: string
+              description: The claimed handle, including its leading `@`.
+              pattern: ^@[A-Za-z0-9._-]{3,30}$
+            title:
+              type: string
+              maxLength: 100
+            description:
+              type: string
+              maxLength: 5000
+            country:
+              type: string
+              minLength: 2
+              maxLength: 2
+            avatarUrl:
+              type: string
+              format: uri
+            bannerUrl:
+              type: string
+              format: uri
+            keywords:
+              type: array
+              maxItems: 20
+              items:
+                type: string
+                maxLength: 50
+            links:
+              type: array
+              maxItems: 10
+              items:
+                $ref: '#/components/schemas/ChannelLink'
+    ChannelUpdate:
+      type: object
+      description: A partial update to a channel. An omitted property is left alone.
+      minProperties: 1
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 100
+        description:
+          type: string
+          maxLength: 5000
+        keywords:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            maxLength: 50
+        links:
+          type: array
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/ChannelLink'
+    ChannelBranding:
+      type: object
+      description: |
+        Avatar and banner, replaced together. The images themselves are uploaded to
+        object storage; this carries the resulting keys. See docs/design/storage.md.
+      required:
+        - avatarKey
+        - bannerKey
+      properties:
+        avatarKey:
+          type: string
+          description: Object key of the avatar image.
+          minLength: 1
+        bannerKey:
+          type: string
+          description: Object key of the banner image.
+          minLength: 1
+    ChannelAbout:
+      type: object
+      description: The about page of a channel.
+      required:
+        - joinedAt
+      properties:
+        description:
+          type: string
+        links:
+          type: array
+          items:
+            $ref: '#/components/schemas/ChannelLink'
+        joinedAt:
+          type: string
+          format: date-time
+        country:
+          type: string
+          minLength: 2
+          maxLength: 2
+    HandleAvailability:
+      type: object
+      description: |
+        Whether a handle may be claimed. A released handle is retained rather than
+        deleted, so a freed handle is not immediately available.
+      required:
+        - handle
+        - available
+      properties:
+        handle:
+          type: string
+        available:
+          type: boolean
+        reason:
+          type: string
+          description: Why an unavailable handle cannot be claimed.
+          enum:
+            - taken
+            - reserved
+            - recently-released
+            - invalid
