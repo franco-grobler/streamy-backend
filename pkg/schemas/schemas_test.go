@@ -47,3 +47,25 @@ func TestModelExposesItsID(t *testing.T) {
 
 	assert.JSONEq(t, `{"id":"`+id.String()+`"}`, string(encoded))
 }
+
+// Every identifier in every module's API refers to this schema rather than
+// declaring `format: uuid` itself. The alias is what makes that worth doing: a
+// regeneration that dropped the x-go-type annotation would map the format to
+// openapi_types.UUID — github.com/google/uuid — and reintroduce as a direct
+// dependency the package the standard library replaced. Asserting the alias
+// holds fails that regeneration here rather than in a module nobody is looking
+// at.
+func TestUUIDAliasesTheStandardLibraryType(t *testing.T) {
+	id := uuid.NewV7()
+
+	var aliased schemas.UUID = id
+	assert.Equal(t, id, aliased, "schemas.UUID must be an alias, not a distinct type")
+
+	encoded, err := json.Marshal(struct {
+		Ref schemas.UUID `json:"ref"`
+	}{Ref: id})
+	require.NoError(t, err)
+
+	assert.JSONEq(t, `{"ref":"`+id.String()+`"}`, string(encoded),
+		"a referenced identifier reaches the wire as a plain UUID string")
+}

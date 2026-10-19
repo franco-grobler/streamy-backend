@@ -4,6 +4,18 @@ info:
   version: 1.0.0
 components:
   schemas:
+    # Every identifier on the wire, other than the `id` on Model below, which
+    # pins its own. Referenced rather than repeated: oapi-codegen maps a bare
+    # `format: uuid` to openapi_types.UUID, which is github.com/google/uuid —
+    # the dependency the standard library package replaced. One definition is a
+    # constraint the toolchain enforces; an annotation copied onto a hundred
+    # fields is a rule nobody can.
+    UUID:
+      type: string
+      format: uuid
+      x-go-type: uuid.UUID
+      x-go-type-import:
+        path: uuid
     # The identifier a client sees. It is the public uuid column, not the
     # primary key: auth.users keeps an internal key that is never published.
     Model:

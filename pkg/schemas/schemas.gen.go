@@ -38,3 +38,6 @@ type TokenPair struct {
 	Access  string `json:"access"`
 	Refresh string `json:"refresh"`
 }
+
+// UUID defines model for UUID.
+type UUID = uuid.UUID
