@@ -1,0 +1,19 @@
+# typos: https://github.com/crate-ci/typos
+#
+# The default locale is deliberate. The prose here is British, but the names it
+# has to quote are not: en-gb flags http.StatusUnauthorized and the
+# Authorization header, which nobody in this repository can rename.
+
+[files]
+# Checksums and lock files are hashes, and a hash eventually spells something.
+extend-exclude = [
+  "go.mod",
+  "go.sum",
+  "go.work.sum",
+  "atlas.sum",
+  "*.lock",
+]
+
+[default.extend-words]
+# The fingerprint authentication method, from RFC 8176.
+fpt = "fpt"

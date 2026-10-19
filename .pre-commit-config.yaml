@@ -3,6 +3,12 @@ default_install_hook_types:
   - commit-msg
 
 repos:
+  # Configured in _typos.toml.
+  - repo: https://github.com/crate-ci/typos
+    rev: v1.46.3
+    hooks:
+      - id: typos
+
   - repo: https://github.com/compilerla/conventional-pre-commit
     rev: v4.2.0
     hooks:
