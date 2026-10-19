@@ -10,12 +10,18 @@ components:
     # the dependency the standard library package replaced. One definition is a
     # constraint the toolchain enforces; an annotation copied onto a hundred
     # fields is a rule nobody can.
+    #
+    # The import is stated twice because two generators read this file and each
+    # spells it differently: oapi-codegen, which auth still uses through its
+    # bundle, reads x-go-type-import; go-api-gen reads x-go-import. Each
+    # ignores the other's key, so both stay until auth moves over.
     UUID:
       type: string
       format: uuid
       x-go-type: uuid.UUID
       x-go-type-import:
         path: uuid
+      x-go-import: uuid
     # The identifier a client sees. It is the public uuid column, not the
     # primary key: auth.users keeps an internal key that is never published.
     Model:
@@ -30,6 +36,7 @@ components:
           x-go-type: uuid.UUID
           x-go-type-import:
             path: uuid
+          x-go-import: uuid
     TimeStampedModel:
       allOf:
         - $ref: "#/components/schemas/Model"
