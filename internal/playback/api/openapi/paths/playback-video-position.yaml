@@ -1,0 +1,58 @@
+parameters:
+  - name: videoId
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+get:
+  summary: The caller's resume position
+  operationId: getResumePosition
+  responses:
+    "200":
+      description: Where the caller stopped.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/ResumePosition.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: The caller has no recorded position for this video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+
+put:
+  summary: Set the caller's resume position
+  operationId: setResumePosition
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/PositionUpdate.yaml
+  responses:
+    "200":
+      description: The stored position.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/ResumePosition.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

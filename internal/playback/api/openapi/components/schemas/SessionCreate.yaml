@@ -1,0 +1,22 @@
+type: object
+description: |
+  Opens a viewing session. Anonymous viewing is the common case, so a session is
+  keyed on `clientId` when there is no token — enough to count a view, and not
+  enough to build a profile.
+required:
+  - videoId
+properties:
+  videoId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  clientId:
+    type: string
+    description: |
+      A client-generated identifier, required when the caller is anonymous.
+    maxLength: 128
+  device:
+    type: string
+    enum: [web, mobile, tablet, tv, other]
+  startPositionSeconds:
+    type: number
+    format: double
+    minimum: 0

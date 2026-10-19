@@ -1,0 +1,38 @@
+parameters:
+  - name: videoId
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+get:
+  summary: The HLS master manifest, signed
+  operationId: getHlsManifest
+  security:
+    - {}
+    - bearerAuth: []
+  responses:
+    "200":
+      description: The master playlist, with signed variant and segment URLs.
+      content:
+        application/vnd.apple.mpegurl:
+          schema:
+            type: string
+    "403":
+      description: The video exists but this caller may not watch it.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such video, or it is private.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "503":
+      description: Visibility could not be established.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

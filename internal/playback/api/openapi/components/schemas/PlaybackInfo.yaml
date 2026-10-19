@@ -1,0 +1,50 @@
+type: object
+description: |
+  Everything a player needs to start, in one round trip: the rendition set,
+  caption tracks, duration, the signed manifest URLs and the caller's resume
+  position.
+
+  The rendition set here is served from a cache. The access decision behind it
+  is not, and never is: a cached `true` for a video that has since been made
+  private is a privacy failure that persists for the life of the cache entry. In
+  micro-services that means every playback start carries one unavoidable network
+  call to `video` — a genuine, permanent cost of the boundary, measured rather
+  than cached away.
+required:
+  - videoId
+  - durationSeconds
+  - renditions
+  - hlsManifestUrl
+  - dashManifestUrl
+properties:
+  videoId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  title:
+    type: string
+  channelId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  durationSeconds:
+    type: number
+    format: double
+  renditions:
+    type: array
+    items:
+      $ref: "./Rendition.yaml"
+  captions:
+    type: array
+    items:
+      $ref: "./CaptionTrack.yaml"
+  hlsManifestUrl:
+    type: string
+    format: uri
+    description: Signed, and expiring.
+  dashManifestUrl:
+    type: string
+    format: uri
+    description: Signed, and expiring.
+  expiresAt:
+    type: string
+    format: date-time
+    description: When the signed URLs stop working.
+  resumePosition:
+    $ref: "./ResumePosition.yaml"

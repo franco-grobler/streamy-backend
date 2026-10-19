@@ -1,0 +1,46 @@
+openapi: "3.0.6"
+info:
+  version: 1.0.0
+  title: Playback service
+  description: |
+    The playback module answers one question as fast as it can: how do I watch
+    this video. It assembles the manifest a player needs, decides whether the
+    caller is allowed to have it, and tracks the session while it plays.
+
+    Two concerns pull against each other and shape everything here: the manifest
+    request must be cheap, and the heartbeat stream must never slow it down.
+    Most operations accept a token without demanding one — anonymous viewing is
+    the common case on a video platform.
+
+    Serving the media bytes is object storage's and the CDN's job. View counts
+    and watch time are derived by `engagement` and `analytics` from this
+    module's events.
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        An access token issued by `auth`, verified offline against the published
+        key set.
+
+security:
+  - bearerAuth: []
+
+paths:
+  /playback/{videoId}:
+    $ref: "../../internal/playback/api/openapi/paths/playback-video.yaml"
+  /playback/{videoId}/manifest.m3u8:
+    $ref: "../../internal/playback/api/openapi/paths/playback-video-hls.yaml"
+  /playback/{videoId}/manifest.mpd:
+    $ref: "../../internal/playback/api/openapi/paths/playback-video-dash.yaml"
+  /playback/{videoId}/position:
+    $ref: "../../internal/playback/api/openapi/paths/playback-video-position.yaml"
+  /playback/sessions:
+    $ref: "../../internal/playback/api/openapi/paths/playback-sessions.yaml"
+  /playback/sessions/{id}:
+    $ref: "../../internal/playback/api/openapi/paths/playback-sessions-id.yaml"
+  /playback/sessions/{id}/heartbeat:
+    $ref: "../../internal/playback/api/openapi/paths/playback-sessions-id-heartbeat.yaml"

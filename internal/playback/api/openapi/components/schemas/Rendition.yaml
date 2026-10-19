@@ -1,0 +1,25 @@
+type: object
+description: |
+  One variant a player may adapt to. Read through `transcode.GetRenditions` and
+  cached, because the answer only changes when encoding completes.
+required:
+  - profile
+  - width
+  - height
+properties:
+  profile:
+    type: string
+    example: 720p
+  width:
+    type: integer
+    format: int32
+  height:
+    type: integer
+    format: int32
+  bitrateBps:
+    type: integer
+    format: int64
+  videoCodec:
+    type: string
+  audioCodec:
+    type: string
