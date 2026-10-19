@@ -1,0 +1,18 @@
+type: object
+description: |
+  A video a viewer watched, and when. Watch history is the fastest-growing table
+  in the platform and the one with the least long-term value, so it is retained
+  on a rolling window and pruned by a sweep.
+required:
+  - videoId
+  - watchedAt
+properties:
+  videoId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  watchedAt:
+    type: string
+    format: date-time
+  positionSeconds:
+    type: number
+    format: double
+    minimum: 0

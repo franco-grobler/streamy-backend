@@ -1,0 +1,52 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+put:
+  summary: Subscribe to a channel
+  description: |
+    Idempotent: subscribing twice leaves one subscription. Publishes
+    `streamy.engagement.subscription.created` only on the transition, so
+    `notifications` does not greet the creator twice.
+  operationId: subscribe
+  responses:
+    "200":
+      description: The subscription.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Subscription.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such channel.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+
+delete:
+  summary: Unsubscribe from a channel
+  operationId: unsubscribe
+  responses:
+    "204":
+      description: The subscription was removed, or there was none.
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such channel.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

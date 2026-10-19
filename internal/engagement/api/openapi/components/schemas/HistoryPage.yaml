@@ -1,0 +1,12 @@
+type: object
+description: A cursor-paginated page of watch history, most recent first.
+required:
+  - items
+properties:
+  items:
+    type: array
+    items:
+      $ref: "./HistoryEntry.yaml"
+  nextCursor:
+    type: string
+    description: Absent on the last page.

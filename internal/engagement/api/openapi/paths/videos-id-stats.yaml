@@ -1,0 +1,26 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+get:
+  summary: A video's counters, plus the caller's own rating
+  operationId: getVideoStats
+  security:
+    - {}
+    - bearerAuth: []
+  responses:
+    "200":
+      description: The counters.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/VideoStats.yaml
+    "404":
+      description: No such video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

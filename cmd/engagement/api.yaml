@@ -1,0 +1,48 @@
+openapi: "3.0.6"
+info:
+  version: 1.0.0
+  title: Engagement service
+  description: |
+    The engagement module owns the relationships between a viewer and the
+    platform's content: what they liked, who they subscribe to, and what they
+    have watched. It also owns the counters those relationships produce, because
+    a like count is nothing but an aggregate of likes and splitting the two
+    would put the same fact in two schemas.
+
+    Ratings and subscriptions are `PUT`, not `POST`: both are idempotent
+    statements of a desired state rather than actions, and a double-tapped like
+    on a flaky connection must not toggle.
+
+    Comment ratings belong to `comments`. The threshold that decides what counts
+    as a view belongs to `playback`.
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        An access token issued by `auth`, verified offline against the published
+        key set.
+
+security:
+  - bearerAuth: []
+
+paths:
+  /videos/{id}/rating:
+    $ref: "../../internal/engagement/api/openapi/paths/videos-id-rating.yaml"
+  /videos/{id}/stats:
+    $ref: "../../internal/engagement/api/openapi/paths/videos-id-stats.yaml"
+  /channels/{id}/subscription:
+    $ref: "../../internal/engagement/api/openapi/paths/channels-id-subscription.yaml"
+  /channels/{id}/subscribers:
+    $ref: "../../internal/engagement/api/openapi/paths/channels-id-subscribers.yaml"
+  /users/me/subscriptions:
+    $ref: "../../internal/engagement/api/openapi/paths/users-me-subscriptions.yaml"
+  /users/me/history:
+    $ref: "../../internal/engagement/api/openapi/paths/users-me-history.yaml"
+  /users/me/history/{videoId}:
+    $ref: "../../internal/engagement/api/openapi/paths/users-me-history-video.yaml"
+  /users/me/history/pause:
+    $ref: "../../internal/engagement/api/openapi/paths/users-me-history-pause.yaml"

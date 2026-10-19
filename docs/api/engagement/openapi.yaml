@@ -1,0 +1,540 @@
+openapi: 3.0.6
+info:
+  version: 1.0.0
+  title: Engagement service
+  description: |
+    The engagement module owns the relationships between a viewer and the
+    platform's content: what they liked, who they subscribe to, and what they
+    have watched. It also owns the counters those relationships produce, because
+    a like count is nothing but an aggregate of likes and splitting the two
+    would put the same fact in two schemas.
+
+    Ratings and subscriptions are `PUT`, not `POST`: both are idempotent
+    statements of a desired state rather than actions, and a double-tapped like
+    on a flaky connection must not toggle.
+
+    Comment ratings belong to `comments`. The threshold that decides what counts
+    as a view belongs to `playback`.
+security:
+  - bearerAuth: []
+paths:
+  /videos/{id}/rating:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+    put:
+      summary: Like or dislike a video
+      description: |
+        `PUT` rather than `POST`, because a rating is an idempotent statement of
+        a desired state rather than an action.
+      operationId: setVideoRating
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RatingUpdate'
+      responses:
+        '200':
+          description: The video's counters after the rating was applied.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoStats'
+        '400':
+          description: The request body failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such video, or the caller cannot see it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      summary: Remove the caller's rating
+      operationId: deleteVideoRating
+      responses:
+        '200':
+          description: The video's counters after the rating was cleared.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoStats'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such video.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /videos/{id}/stats:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+    get:
+      summary: A video's counters, plus the caller's own rating
+      operationId: getVideoStats
+      security:
+        - {}
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The counters.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VideoStats'
+        '404':
+          description: No such video.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /channels/{id}/subscription:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+    put:
+      summary: Subscribe to a channel
+      description: |
+        Idempotent: subscribing twice leaves one subscription. Publishes
+        `streamy.engagement.subscription.created` only on the transition, so
+        `notifications` does not greet the creator twice.
+      operationId: subscribe
+      responses:
+        '200':
+          description: The subscription.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such channel.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      summary: Unsubscribe from a channel
+      operationId: unsubscribe
+      responses:
+        '204':
+          description: The subscription was removed, or there was none.
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such channel.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /channels/{id}/subscribers:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+    get:
+      summary: A channel's subscriber count, and the list if made public
+      description: |
+        The list is cursor-paginated. A channel with a million subscribers cannot be
+        enumerated in a response, which is also why the `GetSubscriberIDs` port
+        behind it is paginated — the one port in the platform with an unbounded
+        result set.
+      operationId: getSubscribers
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 1000
+            default: 100
+      responses:
+        '200':
+          description: The count, and a page of the list when it is public.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscribers'
+        '400':
+          description: A query parameter failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such channel.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /users/me/subscriptions:
+    get:
+      summary: Channels the caller subscribes to
+      operationId: listSubscriptions
+      parameters:
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 30
+      responses:
+        '200':
+          description: A page of subscriptions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubscriptionPage'
+        '400':
+          description: A query parameter failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /users/me/history:
+    get:
+      summary: Watch history, most recent first
+      operationId: listHistory
+      parameters:
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 30
+      responses:
+        '200':
+          description: A page of history.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistoryPage'
+        '400':
+          description: A query parameter failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      summary: Clear the caller's watch history
+      operationId: clearHistory
+      responses:
+        '204':
+          description: The history was cleared.
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /users/me/history/{videoId}:
+    parameters:
+      - name: videoId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+    delete:
+      summary: Remove one entry from the caller's watch history
+      operationId: deleteHistoryEntry
+      responses:
+        '204':
+          description: The entry was removed, or there was none.
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /users/me/history/pause:
+    put:
+      summary: Stop or resume recording watch history
+      operationId: setHistoryPaused
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HistorySettings'
+      responses:
+        '200':
+          description: The stored setting.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HistorySettings'
+        '400':
+          description: The request body failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        An access token issued by `auth`, verified offline against the published
+        key set.
+  schemas:
+    UUID:
+      type: string
+      format: uuid
+      x-go-type: uuid.UUID
+      x-go-type-import:
+        path: uuid
+    RatingKind:
+      type: string
+      enum:
+        - like
+        - dislike
+    RatingUpdate:
+      type: object
+      description: |
+        A statement of desired state, not an action — which is why the endpoint is
+        `PUT`. A double-tapped like on a flaky connection must not toggle.
+      required:
+        - rating
+      properties:
+        rating:
+          $ref: '#/components/schemas/RatingKind'
+    VideoStats:
+      type: object
+      description: |
+        Counters for a video, plus the caller's own rating when they are
+        authenticated. The counters are aggregates of this module's rows; the video
+        itself belongs to `video`.
+      required:
+        - videoId
+        - views
+        - likes
+        - dislikes
+      properties:
+        videoId:
+          $ref: '#/components/schemas/UUID'
+        views:
+          type: integer
+          format: int64
+          minimum: 0
+          description: |
+            Counted from `streamy.playback.view.recorded`. The threshold that decides
+            what a view is belongs to `playback`, so the platform has one definition.
+        likes:
+          type: integer
+          format: int64
+          minimum: 0
+        dislikes:
+          type: integer
+          format: int64
+          minimum: 0
+        viewerRating:
+          description: |
+            The caller's own rating, or absent when they have none or are anonymous.
+          allOf:
+            - $ref: '#/components/schemas/RatingKind'
+    Error:
+      type: object
+      description: A structured error response.
+      required:
+        - message
+      properties:
+        message:
+          type: string
+        fields:
+          type: object
+          description: Field specific validation messages, keyed by field name.
+          additionalProperties:
+            type: array
+            items:
+              type: string
+    Model:
+      type: object
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-name: ID
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: uuid
+    Subscription:
+      type: object
+      description: |
+        A viewer's subscription to a channel. Subscriptions live here rather than in
+        `users` because a subscription is not a property of a channel — it is a
+        relationship created by a viewer, written at viewer scale rather than channel
+        scale.
+
+        It carries no notification level. A subscription and a bell level look like
+        one fact and are two: this module owns the relationship, and
+        `notifications` owns the delivery preference, which only means anything to
+        the module doing the delivering. A client that wants both asks both.
+      allOf:
+        - $ref: '#/components/schemas/Model'
+        - type: object
+          required:
+            - channelId
+            - subscribedAt
+          properties:
+            channelId:
+              $ref: '#/components/schemas/UUID'
+            subscribedAt:
+              type: string
+              format: date-time
+    Subscribers:
+      type: object
+      description: |
+        A channel's subscriber count, and the list itself only when the channel has
+        made it public. The count is a counter row, not a count over the
+        subscriptions table.
+      required:
+        - channelId
+        - count
+      properties:
+        channelId:
+          $ref: '#/components/schemas/UUID'
+        count:
+          type: integer
+          format: int64
+          minimum: 0
+        public:
+          type: boolean
+          description: Whether the channel publishes its subscriber list.
+        items:
+          type: array
+          description: Present only when `public` is true.
+          items:
+            $ref: '#/components/schemas/UUID'
+        nextCursor:
+          type: string
+    SubscriptionPage:
+      type: object
+      description: A cursor-paginated page of subscriptions.
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Subscription'
+        nextCursor:
+          type: string
+          description: Absent on the last page.
+    HistoryEntry:
+      type: object
+      description: |
+        A video a viewer watched, and when. Watch history is the fastest-growing table
+        in the platform and the one with the least long-term value, so it is retained
+        on a rolling window and pruned by a sweep.
+      required:
+        - videoId
+        - watchedAt
+      properties:
+        videoId:
+          $ref: '#/components/schemas/UUID'
+        watchedAt:
+          type: string
+          format: date-time
+        positionSeconds:
+          type: number
+          format: double
+          minimum: 0
+    HistoryPage:
+      type: object
+      description: A cursor-paginated page of watch history, most recent first.
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/HistoryEntry'
+        nextCursor:
+          type: string
+          description: Absent on the last page.
+    HistorySettings:
+      type: object
+      description: Whether history is being recorded for this viewer.
+      required:
+        - paused
+      properties:
+        paused:
+          type: boolean

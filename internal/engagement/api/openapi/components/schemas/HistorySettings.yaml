@@ -1,0 +1,7 @@
+type: object
+description: Whether history is being recorded for this viewer.
+required:
+  - paused
+properties:
+  paused:
+    type: boolean

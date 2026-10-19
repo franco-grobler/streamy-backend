@@ -1,0 +1,33 @@
+type: object
+description: |
+  Counters for a video, plus the caller's own rating when they are
+  authenticated. The counters are aggregates of this module's rows; the video
+  itself belongs to `video`.
+required:
+  - videoId
+  - views
+  - likes
+  - dislikes
+properties:
+  videoId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  views:
+    type: integer
+    format: int64
+    minimum: 0
+    description: |
+      Counted from `streamy.playback.view.recorded`. The threshold that decides
+      what a view is belongs to `playback`, so the platform has one definition.
+  likes:
+    type: integer
+    format: int64
+    minimum: 0
+  dislikes:
+    type: integer
+    format: int64
+    minimum: 0
+  viewerRating:
+    description: |
+      The caller's own rating, or absent when they have none or are anonymous.
+    allOf:
+      - $ref: "./RatingKind.yaml"

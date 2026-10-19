@@ -1,0 +1,14 @@
+type: object
+description: A structured error response.
+required:
+  - message
+properties:
+  message:
+    type: string
+  fields:
+    type: object
+    description: Field specific validation messages, keyed by field name.
+    additionalProperties:
+      type: array
+      items:
+        type: string
