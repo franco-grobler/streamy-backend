@@ -10,7 +10,7 @@ import (
 
 func TestArgon2ID(t *testing.T) {
 	t.Parallel()
-	hasher := NewArgon2IDWithDefalts()
+	hasher := NewArgon2IDWithDefaults()
 
 	testCases := []struct {
 		name                 string
@@ -149,7 +149,7 @@ func TestDecodeHash(t *testing.T) {
 
 func TestCompareHashAndPassword_Error(t *testing.T) {
 	t.Parallel()
-	hasher := NewArgon2IDWithDefalts()
+	hasher := NewArgon2IDWithDefaults()
 	t.Run("should return false on decode error", func(t *testing.T) {
 		t.Parallel()
 		assert.False(t, hasher.CompareHashAndPassword("invalid", "password"))
@@ -157,7 +157,7 @@ func TestCompareHashAndPassword_Error(t *testing.T) {
 }
 
 func BenchmarkCreateHash(b *testing.B) {
-	hasher := NewArgon2IDWithDefalts()
+	hasher := NewArgon2IDWithDefaults()
 	password := "password"
 	for b.Loop() {
 		_, err := hasher.CreateHash(password)
@@ -168,7 +168,7 @@ func BenchmarkCreateHash(b *testing.B) {
 }
 
 func BenchmarkCompareHashAndPassword(b *testing.B) {
-	hasher := NewArgon2IDWithDefalts()
+	hasher := NewArgon2IDWithDefaults()
 	password := "password"
 	hash, err := hasher.CreateHash(password)
 	if err != nil {

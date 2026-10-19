@@ -4,9 +4,9 @@ info:
   title: Authentication service
   description: |
     The authentication services handles all user authentication, and authorisation.
-    Users are issues access and refresh tokens, to be verified using the JWK endpoints. 
+    Users are issues access and refresh tokens, to be verified using the JWK endpoints.
     Access tokens includes used permissions via scopes. Scopes are created on the authentication services,
-    and later used in the applicaiton if present for a user.
+    and later used in the application if present for a user.
 paths:
   /auth/token:
     post:
@@ -18,26 +18,26 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Authentication'
+              $ref: "#/components/schemas/Authentication"
       responses:
-        '200':
+        "200":
           description: Obtain token pair.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TokenPair'
-        '400':
+                $ref: "#/components/schemas/TokenPair"
+        "400":
           description: The request body failed validation.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
-        '401':
+                $ref: "#/components/schemas/Error"
+        "401":
           description: The username or password is incorrect.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: "#/components/schemas/Error"
   /auth/token/refresh:
     post:
       summary: Exchange a refresh token for a new token pair
@@ -48,44 +48,44 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/Refresh'
+              $ref: "#/components/schemas/Refresh"
       responses:
-        '200':
+        "200":
           description: A freshly issued token pair.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/TokenPair'
-        '400':
+                $ref: "#/components/schemas/TokenPair"
+        "400":
           description: The request body failed validation.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
-        '401':
+                $ref: "#/components/schemas/Error"
+        "401":
           description: The refresh token is missing, expired, or not a refresh token.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: "#/components/schemas/Error"
   /auth/.well-known/jwks.json:
     get:
       summary: Public keys used to verify tokens issued by this service
       operationId: getJwks
       security: []
       responses:
-        '200':
+        "200":
           description: The current key set.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/JsonWebKeySet'
-        '500':
+                $ref: "#/components/schemas/JsonWebKeySet"
+        "500":
           description: The key set could not be assembled.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Error'
+                $ref: "#/components/schemas/Error"
 components:
   schemas:
     Authentication:
@@ -144,7 +144,7 @@ components:
         - kty
         - crv
         - x
-        - 'y'
+        - "y"
         - kid
         - use
         - alg
@@ -158,7 +158,7 @@ components:
         x:
           type: string
           description: Base64url encoded X coordinate.
-        'y':
+        "y":
           type: string
           description: Base64url encoded Y coordinate.
         kid:
@@ -179,4 +179,4 @@ components:
         keys:
           type: array
           items:
-            $ref: '#/components/schemas/JsonWebKey'
+            $ref: "#/components/schemas/JsonWebKey"

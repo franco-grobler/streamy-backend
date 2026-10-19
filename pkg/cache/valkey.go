@@ -9,7 +9,7 @@ import (
 // Ensure ValkeyCache implements Cache interface.
 var _ Cache[valkey.ValkeyResult] = (*ValkeyCache)(nil)
 
-// ValkeyCache privides a caching implementation using Valkey.
+// ValkeyCache provides a caching implementation using Valkey.
 type ValkeyCache struct {
 	client valkey.Client
 	prefix string
