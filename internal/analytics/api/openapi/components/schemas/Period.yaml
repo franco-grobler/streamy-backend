@@ -1,0 +1,23 @@
+type: object
+description: The period a report covers, echoed back as it was interpreted.
+required:
+  - from
+  - to
+  - granularity
+properties:
+  from:
+    type: string
+    format: date
+  to:
+    type: string
+    format: date
+  granularity:
+    type: string
+    enum: [hour, day]
+  approximate:
+    type: boolean
+    description: |
+      True when part of the period is served from the realtime window rather
+      than from a rollup. Two numbers for the same period will disagree
+      slightly, and saying so is better than quietly serving whichever is to
+      hand.

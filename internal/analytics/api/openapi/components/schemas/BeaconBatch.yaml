@@ -1,0 +1,14 @@
+type: object
+description: |
+  A batch of beacons. Batched by the client for the same reason the server
+  batches its own ingest: per-event round trips at this volume would make the
+  transport the bottleneck.
+required:
+  - events
+properties:
+  events:
+    type: array
+    minItems: 1
+    maxItems: 100
+    items:
+      $ref: "./Beacon.yaml"

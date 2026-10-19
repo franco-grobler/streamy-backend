@@ -1,0 +1,56 @@
+openapi: "3.0.6"
+info:
+  version: 1.0.0
+  title: Analytics service
+  description: |
+    The analytics module is the creator's studio: how many people watched, for
+    how long, where they came from, and where they stopped watching. It ingests
+    the platform's highest-volume event stream, reduces it to rollups, and
+    answers questions over those rollups.
+
+    This is audience behaviour, not platform observability. Traces, latency and
+    error rates — the measurement of the architectures themselves — are
+    telemetry, a deliberately separate system with different retention,
+    different consumers, and a different definition of correct: a dropped span
+    is acceptable, a dropped view is not.
+
+    Every reporting endpoint takes a period and a granularity, reads rollups
+    rather than raw events, and is authorised against the owning channel.
+    `POST /analytics/events` is the only public write, and cannot report a view:
+    views come from `playback`, where the threshold is enforced, so the platform
+    never has two view counts to reconcile.
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        An access token issued by `auth`, verified offline against the published
+        key set.
+
+security:
+  - bearerAuth: []
+
+paths:
+  /analytics/events:
+    $ref: "../../internal/analytics/api/openapi/paths/analytics-events.yaml"
+  /analytics/channels/{id}/overview:
+    $ref: "../../internal/analytics/api/openapi/paths/analytics-channels-id-overview.yaml"
+  /analytics/channels/{id}/videos:
+    $ref: "../../internal/analytics/api/openapi/paths/analytics-channels-id-videos.yaml"
+  /analytics/channels/{id}/subscribers:
+    $ref: "../../internal/analytics/api/openapi/paths/analytics-channels-id-subscribers.yaml"
+  /analytics/channels/{id}/realtime:
+    $ref: "../../internal/analytics/api/openapi/paths/analytics-channels-id-realtime.yaml"
+  /analytics/videos/{id}/overview:
+    $ref: "../../internal/analytics/api/openapi/paths/analytics-videos-id-overview.yaml"
+  /analytics/videos/{id}/retention:
+    $ref: "../../internal/analytics/api/openapi/paths/analytics-videos-id-retention.yaml"
+  /analytics/videos/{id}/traffic-sources:
+    $ref: "../../internal/analytics/api/openapi/paths/analytics-videos-id-traffic-sources.yaml"
+  /analytics/videos/{id}/demographics:
+    $ref: "../../internal/analytics/api/openapi/paths/analytics-videos-id-demographics.yaml"
+  /analytics/videos/{id}/engagement:
+    $ref: "../../internal/analytics/api/openapi/paths/analytics-videos-id-engagement.yaml"

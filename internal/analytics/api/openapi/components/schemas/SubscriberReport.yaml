@@ -1,0 +1,29 @@
+type: object
+description: |
+  Subscriber gains and losses over time, from `engagement`'s subscription
+  events.
+required:
+  - channelId
+  - period
+properties:
+  channelId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  period:
+    $ref: "./Period.yaml"
+  gained:
+    type: integer
+    format: int64
+  lost:
+    type: integer
+    format: int64
+  net:
+    type: integer
+    format: int64
+  total:
+    type: integer
+    format: int64
+    description: Subscribers at the end of the period.
+  series:
+    type: array
+    items:
+      $ref: "./TimeSeriesPoint.yaml"

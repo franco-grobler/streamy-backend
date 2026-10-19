@@ -1,0 +1,46 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  - $ref: ../components/parameters/From.yaml
+  - $ref: ../components/parameters/To.yaml
+  - $ref: ../components/parameters/Granularity.yaml
+
+get:
+  summary: Views, watch time and subscribers for a channel
+  operationId: getChannelOverview
+  responses:
+    "200":
+      description: The channel's headline figures over the period.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/ChannelOverview.yaml
+    "400":
+      description: A query parameter failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: |
+        The caller does not own this channel. A creator sees their own figures
+        and nobody else's.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such channel.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

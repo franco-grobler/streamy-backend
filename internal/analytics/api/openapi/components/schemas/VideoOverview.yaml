@@ -1,0 +1,25 @@
+type: object
+description: One video's headline figures over a period.
+required:
+  - videoId
+  - period
+  - totals
+properties:
+  videoId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  title:
+    type: string
+  durationSeconds:
+    type: integer
+    format: int32
+  publishedAt:
+    type: string
+    format: date-time
+  period:
+    $ref: "./Period.yaml"
+  totals:
+    $ref: "./Totals.yaml"
+  series:
+    type: array
+    items:
+      $ref: "./TimeSeriesPoint.yaml"

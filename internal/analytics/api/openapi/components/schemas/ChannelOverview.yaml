@@ -1,0 +1,17 @@
+type: object
+description: Views, watch time and subscribers for a channel over a period.
+required:
+  - channelId
+  - period
+  - totals
+properties:
+  channelId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  period:
+    $ref: "./Period.yaml"
+  totals:
+    $ref: "./Totals.yaml"
+  series:
+    type: array
+    items:
+      $ref: "./TimeSeriesPoint.yaml"

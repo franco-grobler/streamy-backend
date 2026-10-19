@@ -1,0 +1,27 @@
+type: object
+description: |
+  One client-side beacon. Validated against a small closed set of kinds, and
+  never trusted for anything a server-side event already covers — in particular
+  it cannot report a view, because views come from `playback`, where the
+  threshold is enforced.
+required:
+  - kind
+  - occurredAt
+properties:
+  kind:
+    type: string
+    enum: [impression, thumbnail-click, card-click, share]
+  occurredAt:
+    type: string
+    format: date-time
+  videoId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  channelId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  surface:
+    type: string
+    description: Where the card was rendered.
+    enum: [feed, search, related, playlist, channel-page]
+  clientId:
+    type: string
+    maxLength: 128

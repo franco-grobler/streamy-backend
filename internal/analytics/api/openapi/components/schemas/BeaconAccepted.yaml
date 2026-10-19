@@ -1,0 +1,14 @@
+type: object
+description: |
+  How many beacons were taken. Events accumulate in a buffer and are inserted in
+  batches on a size or time trigger; nothing is written synchronously.
+required:
+  - accepted
+properties:
+  accepted:
+    type: integer
+    format: int32
+  rejected:
+    type: integer
+    format: int32
+    description: Beacons dropped for naming a kind or surface outside the closed set.

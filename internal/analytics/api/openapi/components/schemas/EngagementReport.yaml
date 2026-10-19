@@ -1,0 +1,16 @@
+type: object
+description: Likes, comments and shares over time for a video.
+required:
+  - videoId
+  - period
+properties:
+  videoId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  period:
+    $ref: "./Period.yaml"
+  totals:
+    $ref: "./Totals.yaml"
+  series:
+    type: array
+    items:
+      $ref: "./TimeSeriesPoint.yaml"

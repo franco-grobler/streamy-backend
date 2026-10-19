@@ -1,0 +1,32 @@
+type: object
+description: One bucket of a series, at the requested granularity.
+required:
+  - at
+properties:
+  at:
+    type: string
+    format: date-time
+  views:
+    type: integer
+    format: int64
+  watchTimeSeconds:
+    type: integer
+    format: int64
+  likes:
+    type: integer
+    format: int64
+  dislikes:
+    type: integer
+    format: int64
+  comments:
+    type: integer
+    format: int64
+  subscribersGained:
+    type: integer
+    format: int64
+  subscribersLost:
+    type: integer
+    format: int64
+  impressions:
+    type: integer
+    format: int64
