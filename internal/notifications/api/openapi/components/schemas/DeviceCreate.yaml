@@ -1,0 +1,18 @@
+type: object
+description: |
+  Registers a push endpoint. Push delivery is queued separately from the inbox
+  write, so a failing push provider cannot stall the inbox.
+required:
+  - platform
+  - token
+properties:
+  platform:
+    type: string
+    enum: [ios, android, web]
+  token:
+    type: string
+    minLength: 1
+    maxLength: 4096
+  name:
+    type: string
+    maxLength: 100

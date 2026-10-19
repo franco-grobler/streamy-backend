@@ -1,0 +1,52 @@
+openapi: "3.0.6"
+info:
+  version: 1.0.0
+  title: Notifications service
+  description: |
+    The notifications module tells people that something happened: a channel
+    they follow published a video, someone replied to their comment, their
+    upload finished encoding. It owns the inbox those notifications land in, the
+    preferences that decide who gets what, and the fan-out that produces them.
+
+    It is purely event-driven on the way in, and carries the largest write
+    amplification in the platform on the way out: one event about one video
+    becomes a row per subscriber. This HTTP surface is the reading half — the
+    fan-out itself is a leased, resumable job walking
+    `engagement.GetSubscriberIDs` a page at a time, not a loop inside an event
+    handler.
+
+    The subscription relationship belongs to `engagement`. This module holds the
+    notification level of a subscription, not its existence.
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        An access token issued by `auth`, verified offline against the published
+        key set.
+
+security:
+  - bearerAuth: []
+
+paths:
+  /notifications:
+    $ref: "../../internal/notifications/api/openapi/paths/notifications.yaml"
+  /notifications/unread-count:
+    $ref: "../../internal/notifications/api/openapi/paths/notifications-unread-count.yaml"
+  /notifications/read-all:
+    $ref: "../../internal/notifications/api/openapi/paths/notifications-read-all.yaml"
+  /notifications/{id}:
+    $ref: "../../internal/notifications/api/openapi/paths/notifications-id.yaml"
+  /notifications/{id}/read:
+    $ref: "../../internal/notifications/api/openapi/paths/notifications-id-read.yaml"
+  /users/me/notification-preferences:
+    $ref: "../../internal/notifications/api/openapi/paths/users-me-notification-preferences.yaml"
+  /users/me/devices:
+    $ref: "../../internal/notifications/api/openapi/paths/users-me-devices.yaml"
+  /users/me/devices/{id}:
+    $ref: "../../internal/notifications/api/openapi/paths/users-me-devices-id.yaml"
+  /channels/{id}/notification-subscription:
+    $ref: "../../internal/notifications/api/openapi/paths/channels-id-notification-subscription.yaml"

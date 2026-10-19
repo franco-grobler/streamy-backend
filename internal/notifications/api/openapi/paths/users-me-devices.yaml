@@ -1,0 +1,28 @@
+post:
+  summary: Register a device for push
+  operationId: registerDevice
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/DeviceCreate.yaml
+  responses:
+    "201":
+      description: The registered device.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Device.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

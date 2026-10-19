@@ -1,0 +1,25 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+delete:
+  summary: Dismiss a notification
+  operationId: dismissNotification
+  responses:
+    "204":
+      description: The notification was dismissed.
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such notification in the caller's inbox.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

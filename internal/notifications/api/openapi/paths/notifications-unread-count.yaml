@@ -1,0 +1,16 @@
+get:
+  summary: The badge count
+  operationId: getUnreadCount
+  responses:
+    "200":
+      description: How many unread notifications the caller has.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/UnreadCount.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

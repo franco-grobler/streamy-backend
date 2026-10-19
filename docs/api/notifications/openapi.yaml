@@ -1,0 +1,535 @@
+openapi: 3.0.6
+info:
+  version: 1.0.0
+  title: Notifications service
+  description: |
+    The notifications module tells people that something happened: a channel
+    they follow published a video, someone replied to their comment, their
+    upload finished encoding. It owns the inbox those notifications land in, the
+    preferences that decide who gets what, and the fan-out that produces them.
+
+    It is purely event-driven on the way in, and carries the largest write
+    amplification in the platform on the way out: one event about one video
+    becomes a row per subscriber. This HTTP surface is the reading half — the
+    fan-out itself is a leased, resumable job walking
+    `engagement.GetSubscriberIDs` a page at a time, not a loop inside an event
+    handler.
+
+    The subscription relationship belongs to `engagement`. This module holds the
+    notification level of a subscription, not its existence.
+security:
+  - bearerAuth: []
+paths:
+  /notifications:
+    get:
+      summary: The inbox, most recent first
+      operationId: listNotifications
+      parameters:
+        - name: unreadOnly
+          in: query
+          schema:
+            type: boolean
+            default: false
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 30
+      responses:
+        '200':
+          description: A page of the inbox.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationPage'
+        '400':
+          description: A query parameter failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /notifications/unread-count:
+    get:
+      summary: The badge count
+      operationId: getUnreadCount
+      responses:
+        '200':
+          description: How many unread notifications the caller has.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnreadCount'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /notifications/read-all:
+    post:
+      summary: Mark everything as read
+      operationId: markAllRead
+      responses:
+        '200':
+          description: The badge count afterwards, which is zero.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnreadCount'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /notifications/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+    delete:
+      summary: Dismiss a notification
+      operationId: dismissNotification
+      responses:
+        '204':
+          description: The notification was dismissed.
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such notification in the caller's inbox.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /notifications/{id}/read:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+    post:
+      summary: Mark one notification as read
+      operationId: markRead
+      responses:
+        '200':
+          description: The notification, now read.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notification'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such notification in the caller's inbox.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /users/me/notification-preferences:
+    get:
+      summary: Global notification preferences
+      operationId: getNotificationPreferences
+      responses:
+        '200':
+          description: The caller's preferences.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Preferences'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    put:
+      summary: Replace global notification preferences
+      operationId: replaceNotificationPreferences
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Preferences'
+      responses:
+        '200':
+          description: The stored preferences.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Preferences'
+        '400':
+          description: The request body failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /users/me/devices:
+    post:
+      summary: Register a device for push
+      operationId: registerDevice
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceCreate'
+      responses:
+        '201':
+          description: The registered device.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+        '400':
+          description: The request body failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /users/me/devices/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+    delete:
+      summary: Deregister a device
+      operationId: deregisterDevice
+      responses:
+        '204':
+          description: The device was deregistered.
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such device belonging to the caller.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /channels/{id}/notification-subscription:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+    put:
+      summary: Set the bell level for a channel
+      description: |
+        The subscription relationship itself belongs to `engagement`; this sets
+        only the level at which it notifies. Setting a level on a channel the caller
+        does not subscribe to has no effect on whether they are subscribed.
+      operationId: setNotificationLevel
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LevelUpdate'
+      responses:
+        '200':
+          description: The stored level.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationSubscription'
+        '400':
+          description: The request body failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such channel.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      summary: Reset a channel's bell level to the default
+      operationId: resetNotificationLevel
+      responses:
+        '204':
+          description: The level was reset.
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such channel.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        An access token issued by `auth`, verified offline against the published
+        key set.
+  schemas:
+    Model:
+      type: object
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-name: ID
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: uuid
+    NotificationKind:
+      type: string
+      description: |
+        What happened. Each kind is produced by one consumed event: a publication, a
+        comment, a flag, a failed encode, or a new subscriber.
+      enum:
+        - video-published
+        - comment-reply
+        - comment-on-video
+        - comment-flagged
+        - transcode-failed
+        - new-subscriber
+    UUID:
+      type: string
+      format: uuid
+      x-go-type: uuid.UUID
+      x-go-type-import:
+        path: uuid
+    Notification:
+      type: object
+      description: |
+        One inbox entry. Notifications are unique on recipient, kind and subject, so
+        even a lost fan-out cursor cannot produce a duplicate in the inbox.
+      allOf:
+        - $ref: '#/components/schemas/Model'
+        - type: object
+          required:
+            - kind
+            - read
+            - createdAt
+          properties:
+            kind:
+              $ref: '#/components/schemas/NotificationKind'
+            read:
+              type: boolean
+            createdAt:
+              type: string
+              format: date-time
+            videoId:
+              $ref: '#/components/schemas/UUID'
+            channelId:
+              $ref: '#/components/schemas/UUID'
+            commentId:
+              $ref: '#/components/schemas/UUID'
+            title:
+              type: string
+              description: Hydrated from `video` or `users` when the inbox is read.
+            body:
+              type: string
+            thumbnailUrl:
+              type: string
+              format: uri
+    NotificationPage:
+      type: object
+      description: A cursor-paginated page of the inbox, most recent first.
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
+        nextCursor:
+          type: string
+          description: Absent on the last page.
+    Error:
+      type: object
+      description: A structured error response.
+      required:
+        - message
+      properties:
+        message:
+          type: string
+        fields:
+          type: object
+          description: Field specific validation messages, keyed by field name.
+          additionalProperties:
+            type: array
+            items:
+              type: string
+    UnreadCount:
+      type: object
+      description: |
+        The badge count. Served from a counter rather than a count over the inbox
+        table, and given its own path because clients poll the badge far more often
+        than they open the inbox.
+      required:
+        - count
+      properties:
+        count:
+          type: integer
+          format: int64
+          minimum: 0
+    NotificationLevel:
+      type: string
+      description: |
+        A subscriber's bell level for a channel. `personalised` filters using the same
+        viewer signals `feed` maintains, read through a port rather than duplicated. A
+        subscriber at `none` is filtered out before the notification is written, not
+        after — the amplification is large enough that writing rows nobody will see is
+        a real cost.
+      enum:
+        - all
+        - personalised
+        - none
+    Preferences:
+      type: object
+      description: Global notification settings, replaced whole.
+      required:
+        - defaultLevel
+      properties:
+        defaultLevel:
+          $ref: '#/components/schemas/NotificationLevel'
+        kinds:
+          type: object
+          description: |
+            Per-kind opt-out. A kind absent from this map is delivered.
+          additionalProperties:
+            type: boolean
+        push:
+          type: boolean
+          description: Whether registered devices receive push at all.
+        email:
+          type: boolean
+        quietHoursStart:
+          type: string
+          description: Local time of day, `HH:MM`.
+          pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
+        quietHoursEnd:
+          type: string
+          pattern: ^([01][0-9]|2[0-3]):[0-5][0-9]$
+        timeZone:
+          type: string
+          description: IANA time zone name, used to interpret quiet hours.
+    DeviceCreate:
+      type: object
+      description: |
+        Registers a push endpoint. Push delivery is queued separately from the inbox
+        write, so a failing push provider cannot stall the inbox.
+      required:
+        - platform
+        - token
+      properties:
+        platform:
+          type: string
+          enum:
+            - ios
+            - android
+            - web
+        token:
+          type: string
+          minLength: 1
+          maxLength: 4096
+        name:
+          type: string
+          maxLength: 100
+    Device:
+      type: object
+      description: A registered push endpoint.
+      allOf:
+        - $ref: '#/components/schemas/Model'
+        - type: object
+          required:
+            - platform
+            - registeredAt
+          properties:
+            platform:
+              type: string
+              enum:
+                - ios
+                - android
+                - web
+            name:
+              type: string
+            registeredAt:
+              type: string
+              format: date-time
+            lastDeliveryAt:
+              type: string
+              format: date-time
+    LevelUpdate:
+      type: object
+      required:
+        - level
+      properties:
+        level:
+          $ref: '#/components/schemas/NotificationLevel'
+    NotificationSubscription:
+      type: object
+      description: |
+        A viewer's bell level for one channel. This module holds the level; the
+        subscription relationship itself belongs to `engagement`.
+      required:
+        - channelId
+        - level
+      properties:
+        channelId:
+          $ref: '#/components/schemas/UUID'
+        level:
+          $ref: '#/components/schemas/NotificationLevel'

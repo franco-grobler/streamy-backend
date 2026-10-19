@@ -1,0 +1,11 @@
+type: string
+description: |
+  What happened. Each kind is produced by one consumed event: a publication, a
+  comment, a flag, a failed encode, or a new subscriber.
+enum:
+  - video-published
+  - comment-reply
+  - comment-on-video
+  - comment-flagged
+  - transcode-failed
+  - new-subscriber

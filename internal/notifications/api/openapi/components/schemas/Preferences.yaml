@@ -1,0 +1,28 @@
+type: object
+description: Global notification settings, replaced whole.
+required:
+  - defaultLevel
+properties:
+  defaultLevel:
+    $ref: "./NotificationLevel.yaml"
+  kinds:
+    type: object
+    description: |
+      Per-kind opt-out. A kind absent from this map is delivered.
+    additionalProperties:
+      type: boolean
+  push:
+    type: boolean
+    description: Whether registered devices receive push at all.
+  email:
+    type: boolean
+  quietHoursStart:
+    type: string
+    description: Local time of day, `HH:MM`.
+    pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+  quietHoursEnd:
+    type: string
+    pattern: "^([01][0-9]|2[0-3]):[0-5][0-9]$"
+  timeZone:
+    type: string
+    description: IANA time zone name, used to interpret quiet hours.

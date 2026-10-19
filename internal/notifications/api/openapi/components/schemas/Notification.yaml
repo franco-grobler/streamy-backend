@@ -1,0 +1,33 @@
+type: object
+description: |
+  One inbox entry. Notifications are unique on recipient, kind and subject, so
+  even a lost fan-out cursor cannot produce a duplicate in the inbox.
+allOf:
+  - $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/Model"
+  - type: object
+    required:
+      - kind
+      - read
+      - createdAt
+    properties:
+      kind:
+        $ref: "./NotificationKind.yaml"
+      read:
+        type: boolean
+      createdAt:
+        type: string
+        format: date-time
+      videoId:
+        $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+      channelId:
+        $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+      commentId:
+        $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+      title:
+        type: string
+        description: Hydrated from `video` or `users` when the inbox is read.
+      body:
+        type: string
+      thumbnailUrl:
+        type: string
+        format: uri

@@ -1,0 +1,12 @@
+type: object
+description: |
+  The badge count. Served from a counter rather than a count over the inbox
+  table, and given its own path because clients poll the badge far more often
+  than they open the inbox.
+required:
+  - count
+properties:
+  count:
+    type: integer
+    format: int64
+    minimum: 0

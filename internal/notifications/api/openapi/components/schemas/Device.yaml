@@ -1,0 +1,20 @@
+type: object
+description: A registered push endpoint.
+allOf:
+  - $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/Model"
+  - type: object
+    required:
+      - platform
+      - registeredAt
+    properties:
+      platform:
+        type: string
+        enum: [ios, android, web]
+      name:
+        type: string
+      registeredAt:
+        type: string
+        format: date-time
+      lastDeliveryAt:
+        type: string
+        format: date-time

@@ -1,0 +1,12 @@
+type: object
+description: A cursor-paginated page of the inbox, most recent first.
+required:
+  - items
+properties:
+  items:
+    type: array
+    items:
+      $ref: "./Notification.yaml"
+  nextCursor:
+    type: string
+    description: Absent on the last page.
