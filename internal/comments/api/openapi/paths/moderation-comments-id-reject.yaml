@@ -1,0 +1,53 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+post:
+  summary: Reject a held comment, and optionally block its author
+  operationId: rejectComment
+  requestBody:
+    required: false
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/RejectRequest.yaml
+  responses:
+    "200":
+      description: The rejected comment.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Comment.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller is not the creator this comment is queued for.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such comment in the queue.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "409":
+      description: The comment has already been decided.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

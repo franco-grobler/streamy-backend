@@ -1,0 +1,11 @@
+type: object
+description: |
+  Comment ratings live in this module rather than in `engagement`, even though
+  they are the same shape as video ratings. The alternative is a module that
+  owns a comment's text but not its score, and every read of a comment list
+  becoming a cross-module join.
+required:
+  - rating
+properties:
+  rating:
+    $ref: "./RatingKind.yaml"

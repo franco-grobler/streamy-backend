@@ -1,0 +1,10 @@
+type: object
+description: Reports a comment to the creator and the platform.
+required:
+  - reason
+properties:
+  reason:
+    $ref: "./ReportReason.yaml"
+  detail:
+    type: string
+    maxLength: 1000

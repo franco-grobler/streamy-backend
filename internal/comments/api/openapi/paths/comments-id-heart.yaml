@@ -1,0 +1,64 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+put:
+  summary: Heart a comment
+  operationId: heartComment
+  responses:
+    "200":
+      description: The hearted comment.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Comment.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller is not the video's creator.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such comment.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+
+delete:
+  summary: Remove the heart from a comment
+  operationId: unheartComment
+  responses:
+    "200":
+      description: The comment.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Comment.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller is not the video's creator.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such comment.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

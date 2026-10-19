@@ -1,0 +1,29 @@
+type: object
+description: |
+  A channel's comment policy. Blocked words and blocked users are rows in this
+  module's schema, replicated from these settings rather than fetched per
+  comment, so enforcement does not depend on another module being available.
+required:
+  - policy
+properties:
+  policy:
+    type: string
+    description: |
+      `open` publishes immediately, `hold-all` holds every comment for review,
+      `disabled` refuses new comments entirely.
+    enum: [open, hold-all, disabled]
+  holdSuspected:
+    type: boolean
+    description: Hold comments that look like spam, rather than only blocked ones.
+  blockedWords:
+    type: array
+    maxItems: 500
+    items:
+      type: string
+      minLength: 1
+      maxLength: 100
+  blockedChannelIds:
+    type: array
+    maxItems: 1000
+    items:
+      $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"

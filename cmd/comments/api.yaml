@@ -1,0 +1,53 @@
+openapi: "3.0.6"
+info:
+  version: 1.0.0
+  title: Comments service
+  description: |
+    The comments module owns the conversation underneath a video: top-level
+    comments, their replies, the ratings on them, and the moderation apparatus a
+    creator needs to keep that conversation usable.
+
+    The tree is two levels, not arbitrarily deep. A reply to a reply attaches to
+    the same top-level parent and records who it answers. That is what makes the
+    read path bounded — one indexed query for parents and one for their replies,
+    never a recursive walk of unknown depth.
+
+    Comment ratings live here rather than in `engagement`, so that reading a
+    comment list is not a cross-module join.
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        An access token issued by `auth`, verified offline against the published
+        key set.
+
+security:
+  - bearerAuth: []
+
+paths:
+  /videos/{id}/comments:
+    $ref: "../../internal/comments/api/openapi/paths/videos-id-comments.yaml"
+  /comments/{id}:
+    $ref: "../../internal/comments/api/openapi/paths/comments-id.yaml"
+  /comments/{id}/replies:
+    $ref: "../../internal/comments/api/openapi/paths/comments-id-replies.yaml"
+  /comments/{id}/rating:
+    $ref: "../../internal/comments/api/openapi/paths/comments-id-rating.yaml"
+  /comments/{id}/report:
+    $ref: "../../internal/comments/api/openapi/paths/comments-id-report.yaml"
+  /comments/{id}/pin:
+    $ref: "../../internal/comments/api/openapi/paths/comments-id-pin.yaml"
+  /comments/{id}/heart:
+    $ref: "../../internal/comments/api/openapi/paths/comments-id-heart.yaml"
+  /channels/{id}/comment-settings:
+    $ref: "../../internal/comments/api/openapi/paths/channels-id-comment-settings.yaml"
+  /channels/{id}/moderation/comments:
+    $ref: "../../internal/comments/api/openapi/paths/channels-id-moderation-comments.yaml"
+  /moderation/comments/{id}/approve:
+    $ref: "../../internal/comments/api/openapi/paths/moderation-comments-id-approve.yaml"
+  /moderation/comments/{id}/reject:
+    $ref: "../../internal/comments/api/openapi/paths/moderation-comments-id-reject.yaml"

@@ -1,0 +1,2 @@
+type: string
+enum: [spam, harassment, hate-speech, misinformation, sexual-content, violence, other]

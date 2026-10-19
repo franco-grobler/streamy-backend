@@ -1,0 +1,60 @@
+type: object
+description: |
+  One comment. The tree is two levels, not arbitrarily deep: a comment is either
+  top-level or a reply to a top-level comment, and a reply to a reply attaches
+  to the same parent and mentions its target. That is what keeps the read path
+  bounded — one indexed query for parents and one for their replies, never a
+  recursive walk of unknown depth.
+allOf:
+  - $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/TimeStampedModel"
+  - type: object
+    required:
+      - videoId
+      - authorChannelId
+      - text
+      - state
+      - likes
+      - dislikes
+    properties:
+      videoId:
+        $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+      authorChannelId:
+        $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+      parentId:
+        allOf:
+          - $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+        description: Absent on a top-level comment.
+      replyToChannelId:
+        allOf:
+          - $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+        description: |
+          Set when this reply targets another reply. The reply still attaches to
+          the top-level parent; this records who it answers.
+      text:
+        type: string
+        maxLength: 10000
+      state:
+        $ref: "./CommentState.yaml"
+      edited:
+        type: boolean
+      pinned:
+        type: boolean
+      hearted:
+        type: boolean
+        description: Hearted by the video's creator.
+      likes:
+        type: integer
+        format: int64
+        minimum: 0
+      dislikes:
+        type: integer
+        format: int64
+        minimum: 0
+      replyCount:
+        type: integer
+        format: int64
+        minimum: 0
+      viewerRating:
+        description: The caller's own rating, absent when they have none.
+        allOf:
+          - $ref: "./RatingKind.yaml"

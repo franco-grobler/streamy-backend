@@ -1,0 +1,99 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+get:
+  summary: Top-level comments on a video
+  description: |
+    One indexed query for parents. Authors are hydrated through a single batched
+    `users.GetChannels` call regardless of page size — the module's dominant
+    cost, and a good ordinary measurement of hydration across a boundary.
+  operationId: listComments
+  security:
+    - {}
+    - bearerAuth: []
+  parameters:
+    - name: sort
+      in: query
+      schema:
+        type: string
+        enum: [relevance, recency]
+        default: relevance
+    - name: cursor
+      in: query
+      schema:
+        type: string
+    - name: limit
+      in: query
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        maximum: 100
+        default: 20
+  responses:
+    "200":
+      description: A page of top-level comments.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/CommentPage.yaml
+    "400":
+      description: A query parameter failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such video, or the caller cannot see it.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+
+post:
+  summary: Add a top-level comment
+  operationId: createComment
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/CommentCreate.yaml
+  responses:
+    "201":
+      description: |
+        The comment. Its `state` says whether it was published or held — a
+        held comment has not happened as far as the rest of the platform is
+        concerned, and no event is published for it.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Comment.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: Comments are disabled on this channel, or the author is blocked.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such video, or the caller cannot see it.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

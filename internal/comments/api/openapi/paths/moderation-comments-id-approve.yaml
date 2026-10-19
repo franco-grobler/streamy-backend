@@ -1,0 +1,44 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+post:
+  summary: Publish a held comment
+  description: |
+    This is where `streamy.comments.comment.created` is published for a held
+    comment — on publication, not on writing.
+  operationId: approveComment
+  responses:
+    "200":
+      description: The published comment.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Comment.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller is not the creator this comment is queued for.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such comment in the queue.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "409":
+      description: The comment has already been decided.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

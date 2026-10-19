@@ -1,0 +1,95 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+get:
+  summary: One comment
+  operationId: getComment
+  security:
+    - {}
+    - bearerAuth: []
+  responses:
+    "200":
+      description: The comment.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Comment.yaml
+    "404":
+      description: No such comment, or it is not visible to the caller.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+
+patch:
+  summary: Edit a comment
+  operationId: updateComment
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/CommentUpdate.yaml
+  responses:
+    "200":
+      description: The comment, marked as edited.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Comment.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller did not write this comment.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such comment.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+
+delete:
+  summary: Remove a comment
+  description: |
+    Permitted to the author and to the video's creator. The row is retained in
+    the `deleted` state, because removing it would orphan its replies.
+  operationId: deleteComment
+  responses:
+    "204":
+      description: The comment was removed.
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller is neither the author nor the video's creator.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such comment.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

@@ -1,0 +1,5 @@
+type: string
+description: |
+  Deletion is a state, not a row removal, because a deleted comment with visible
+  replies would orphan them.
+enum: [published, held, rejected, deleted]
