@@ -13,11 +13,11 @@ the authentication system.
 ### Purpose
 
 The authentication service is the only component that holds user credentials and
-the only one that mints tokens. Every other module establishes who a caller is by
-verifying a token against the published key set, never by consulting this service
-on the request path. That keeps authentication off the critical path of the rest
-of the system, which matters when the same modules are measured as a monolith and
-as separate services.
+the only one that mints tokens. Every other module establishes who a caller is
+by verifying a token against the published key set, never by consulting this
+service on the request path. That keeps authentication off the critical path of
+the rest of the system, which matters when the same modules are measured as a
+monolith and as separate services.
 
 ### Scope
 
@@ -35,11 +35,11 @@ UML diagram
 
 ### Architecturally-Significant Use Cases
 
-| Use case            | Description                                                                    |
-| ------------------- | ------------------------------------------------------------------------------ |
-| Obtain a token pair | A user exchanges a username and password for an access and a refresh token.     |
+| Use case            | Description                                                                         |
+| ------------------- | ----------------------------------------------------------------------------------- |
+| Obtain a token pair | A user exchanges a username and password for an access and a refresh token.         |
 | Renew a token pair  | A client exchanges an unexpired refresh token for a new pair, without the password. |
-| Verify a token      | Any module verifies a token offline using the published key set.                |
+| Verify a token      | Any module verifies a token offline using the published key set.                    |
 
 ## Logical View
 
@@ -51,10 +51,10 @@ Defined by `cmd/auth/api.yaml`, which is bundled to `docs/api/auth/openapi.yaml`
 and generates the server code in `internal/auth/api/gen.go`. Requests are
 validated against that specification before reaching a handler.
 
-| Endpoint                      | Method | Description                                             |
-| ----------------------------- | ------ | ------------------------------------------------------- |
-| `/auth/token`                 | POST   | Exchange a username and password for a token pair.      |
-| `/auth/token/refresh`         | POST   | Exchange a refresh token for a new token pair.          |
+| Endpoint                      | Method | Description                                                |
+| ----------------------------- | ------ | ---------------------------------------------------------- |
+| `/auth/token`                 | POST   | Exchange a username and password for a token pair.         |
+| `/auth/token/refresh`         | POST   | Exchange a refresh token for a new token pair.             |
 | `/auth/.well-known/jwks.json` | GET    | The public keys that verify tokens issued by this service. |
 
 An unknown username and an incorrect password produce the same `401` response,
@@ -87,6 +87,31 @@ for a new pair, so a leaked access token cannot be used to extend its own life.
 #### Intra-service Communication
 
 Modules verify tokens offline against the key set published at
-`/auth/.well-known/jwks.json`, so a request carrying a token needs no call to the
-authentication service. The service itself is reached only to obtain or renew a
-pair.
+`/auth/.well-known/jwks.json`, so a request carrying a token needs no call to
+the authentication service. The service itself is reached only to obtain or
+renew a pair.
+
+#### Ports provided
+
+Two operations, used only by [users](./users.md) during registration and account
+deletion, and never on a request path.
+
+| Operation          | Consumer | Purpose                                                       |
+| ------------------ | -------- | ------------------------------------------------------------- |
+| `CreateCredential` | `users`  | Mint a credential for a newly registered account              |
+| `DeleteCredential` | `users`  | Remove it, on deletion or to compensate a failed registration |
+
+These are the only synchronous calls anyone makes into this service, which is
+what keeps the claim above true: authentication stays off the critical path of
+every other module in both architectures.
+
+The credential-creation endpoint does not exist yet. `models.UserService`
+already declares `CreateUser`, but nothing exposes it, so registration currently
+has no home. The flow, including what compensates a profile write that fails
+after the credential is created, is specified in [users](./users.md).
+
+Note that the published contract is deliberately narrower than the internal
+`models.UserService` interface. `UpdatePassword` and `ComparePassword` stay
+inside the module; a caller that could compare a password could mount an offline
+attack against one. See
+[inter-module communication](./inter-module-communication.md).
