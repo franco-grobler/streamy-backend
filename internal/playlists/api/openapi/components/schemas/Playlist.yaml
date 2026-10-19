@@ -1,0 +1,34 @@
+type: object
+description: An ordered collection of videos.
+allOf:
+  - $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/TimeStampedModel"
+  - type: object
+    required:
+      - title
+      - kind
+      - visibility
+      - itemCount
+    properties:
+      title:
+        type: string
+        maxLength: 150
+      description:
+        type: string
+        maxLength: 5000
+      ownerId:
+        $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+      channelId:
+        allOf:
+          - $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+        description: The channel a public playlist is attributed to.
+      kind:
+        $ref: "./PlaylistKind.yaml"
+      visibility:
+        $ref: "./Visibility.yaml"
+      itemCount:
+        type: integer
+        format: int64
+        minimum: 0
+      thumbnailUrl:
+        type: string
+        format: uri

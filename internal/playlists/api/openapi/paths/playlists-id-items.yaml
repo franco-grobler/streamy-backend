@@ -1,0 +1,96 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+get:
+  summary: A playlist's items, in order
+  operationId: listPlaylistItems
+  security:
+    - {}
+    - bearerAuth: []
+  parameters:
+    - name: cursor
+      in: query
+      schema:
+        type: string
+    - name: limit
+      in: query
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        maximum: 100
+        default: 30
+  responses:
+    "200":
+      description: A page of items.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/PlaylistItemPage.yaml
+    "400":
+      description: A query parameter failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such playlist, or it is private.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+
+post:
+  summary: Append a video to a playlist
+  operationId: addPlaylistItem
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/PlaylistItemCreate.yaml
+  responses:
+    "201":
+      description: The item that was appended.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/PlaylistItem.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller does not own this playlist.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such playlist, or no such video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "409":
+      description: |
+        Liked Videos is a projection maintained from
+        `streamy.engagement.rating.changed` and cannot be written directly.
+        Liking a video is a write to `engagement`; a second way to do it here
+        would create two sources of truth for the same fact.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

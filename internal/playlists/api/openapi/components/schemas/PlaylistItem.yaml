@@ -1,0 +1,29 @@
+type: object
+description: |
+  A video's membership and position in a playlist. An item whose video has been
+  deleted or made private is retained and marked `unavailable` rather than
+  removed: a private video that becomes public again returns to its position,
+  and a user who finds an item silently missing has no way to tell whether they
+  removed it themselves.
+allOf:
+  - $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/TimeStampedModel"
+  - type: object
+    required:
+      - videoId
+      - position
+      - unavailable
+    properties:
+      videoId:
+        $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+      position:
+        type: string
+        description: |
+          A sparse rational ordering rather than a dense integer sequence, so a
+          move is a single row update that assigns a value between the item's
+          new neighbours instead of renumbering everything after it. Serialised
+          as a string because the values do not fit a fixed-precision number.
+      unavailable:
+        type: boolean
+      addedAt:
+        type: string
+        format: date-time

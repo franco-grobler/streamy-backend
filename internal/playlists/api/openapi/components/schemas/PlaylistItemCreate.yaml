@@ -1,0 +1,7 @@
+type: object
+description: Appends a video to the end of the playlist.
+required:
+  - videoId
+properties:
+  videoId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"

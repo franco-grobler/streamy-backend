@@ -1,0 +1,737 @@
+openapi: 3.0.6
+info:
+  version: 1.0.0
+  title: Playlists service
+  description: |
+    The playlists module owns ordered collections of videos: the ones a user
+    builds deliberately, and the ones the platform maintains on their behalf —
+    Watch Later and Liked Videos.
+
+    Liked Videos is a projection maintained from `engagement`'s events rather
+    than a view over its ratings. The duplication is deliberate: it means every
+    list in the product is the same thing, with one implementation of ordering,
+    visibility and pagination. There is deliberately no way to like a video
+    here — that is a write to `engagement`, and a second path to it would create
+    two sources of truth for the same fact.
+
+    System playlists are ordinary rows with a `kind` column, reachable both
+    through their own paths and through `/playlists/{id}`.
+security:
+  - bearerAuth: []
+paths:
+  /playlists:
+    get:
+      summary: The caller's playlists, or a channel's public ones
+      operationId: listPlaylists
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - name: channelId
+          in: query
+          description: |
+            Return this channel's public playlists instead of the caller's own.
+          schema:
+            $ref: '#/components/schemas/UUID'
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 30
+      responses:
+        '200':
+          description: A page of playlists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistPage'
+        '400':
+          description: A query parameter failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: No channel was named and the caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      summary: Create a playlist
+      operationId: createPlaylist
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaylistCreate'
+      responses:
+        '201':
+          description: The playlist that was created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Playlist'
+        '400':
+          description: The request body failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /playlists/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+    get:
+      summary: A playlist and its first page of items
+      operationId: getPlaylist
+      security:
+        - {}
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The playlist and its first page of items.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - playlist
+                  - items
+                properties:
+                  playlist:
+                    $ref: '#/components/schemas/Playlist'
+                  items:
+                    $ref: '#/components/schemas/PlaylistItemPage'
+        '404':
+          description: No such playlist, or it is private.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    patch:
+      summary: Update a playlist's title, description or visibility
+      operationId: updatePlaylist
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaylistUpdate'
+      responses:
+        '200':
+          description: The updated playlist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Playlist'
+        '400':
+          description: The request body failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The caller does not own this playlist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such playlist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: A system playlist cannot be retitled or made public.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      summary: Delete a playlist
+      operationId: deletePlaylist
+      responses:
+        '204':
+          description: The playlist was deleted.
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The caller does not own this playlist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such playlist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: A system playlist cannot be deleted.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /playlists/{id}/items:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+    get:
+      summary: A playlist's items, in order
+      operationId: listPlaylistItems
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 30
+      responses:
+        '200':
+          description: A page of items.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistItemPage'
+        '400':
+          description: A query parameter failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such playlist, or it is private.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    post:
+      summary: Append a video to a playlist
+      operationId: addPlaylistItem
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaylistItemCreate'
+      responses:
+        '201':
+          description: The item that was appended.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistItem'
+        '400':
+          description: The request body failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The caller does not own this playlist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such playlist, or no such video.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: |
+            Liked Videos is a projection maintained from
+            `streamy.engagement.rating.changed` and cannot be written directly.
+            Liking a video is a write to `engagement`; a second way to do it here
+            would create two sources of truth for the same fact.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /playlists/{id}/items/{itemId}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+      - name: itemId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+    patch:
+      summary: Move an item to a position
+      description: |
+        A single row update. The sparse ordering means a move does not scale with
+        list size — on a list of a few thousand videos a dense scheme would turn one
+        move into thousands of writes.
+      operationId: movePlaylistItem
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaylistItemMove'
+      responses:
+        '200':
+          description: The item in its new position.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistItem'
+        '400':
+          description: The request body failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The caller does not own this playlist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such playlist or item.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      summary: Remove an item from a playlist
+      operationId: deletePlaylistItem
+      responses:
+        '204':
+          description: The item was removed.
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The caller does not own this playlist.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such playlist or item.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /users/me/watch-later:
+    get:
+      summary: The Watch Later system playlist
+      operationId: getWatchLater
+      parameters:
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 30
+      responses:
+        '200':
+          description: The playlist and a page of its items.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - playlist
+                  - items
+                properties:
+                  playlist:
+                    $ref: '#/components/schemas/Playlist'
+                  items:
+                    $ref: '#/components/schemas/PlaylistItemPage'
+        '400':
+          description: A query parameter failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /users/me/watch-later/{videoId}:
+    parameters:
+      - name: videoId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+    put:
+      summary: Save a video for later
+      description: |
+        Idempotent, and reachable without first discovering the playlist's
+        identifier — which is the whole reason this path exists alongside
+        `/playlists/{id}/items`.
+      operationId: addToWatchLater
+      responses:
+        '200':
+          description: The item, whether it was just added or already present.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlaylistItem'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such video, or the caller cannot see it.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+    delete:
+      summary: Remove a video from Watch Later
+      operationId: removeFromWatchLater
+      responses:
+        '204':
+          description: The video was removed, or was not there.
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /users/me/liked:
+    get:
+      summary: The Liked Videos system playlist
+      description: |
+        A projection maintained from `streamy.engagement.rating.changed`, not a
+        view over `engagement`'s ratings. Modelling it as a playlist means every
+        list in the product is the same thing, with one implementation of ordering,
+        visibility and pagination.
+
+        It is also the most likely place in the platform for a user to notice
+        eventual consistency: a viewer likes a video and opens this list inside the
+        window the projection has not yet closed. The gap is measured as
+        `streamy.playlists.projection.lag` rather than hidden.
+      operationId: getLikedVideos
+      parameters:
+        - name: cursor
+          in: query
+          schema:
+            type: string
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 30
+      responses:
+        '200':
+          description: The playlist and a page of its items.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - playlist
+                  - items
+                properties:
+                  playlist:
+                    $ref: '#/components/schemas/Playlist'
+                  items:
+                    $ref: '#/components/schemas/PlaylistItemPage'
+        '400':
+          description: A query parameter failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        An access token issued by `auth`, verified offline against the published
+        key set.
+  schemas:
+    UUID:
+      type: string
+      format: uuid
+      x-go-type: uuid.UUID
+      x-go-type-import:
+        path: uuid
+    Model:
+      type: object
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-name: ID
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: uuid
+    TimeStampedModel:
+      allOf:
+        - $ref: '#/components/schemas/Model'
+        - type: object
+          required:
+            - createdAt
+            - updatedAt
+          properties:
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+            deletedAt:
+              type: string
+              format: date-time
+    PlaylistKind:
+      type: string
+      description: |
+        System playlists are ordinary rows with a `kind` column, reachable both
+        through their own paths and through `/playlists/{id}`. The dedicated paths
+        exist so a client does not have to discover an identifier before it can save
+        something.
+      enum:
+        - user
+        - watch-later
+        - liked
+    Visibility:
+      type: string
+      enum:
+        - public
+        - unlisted
+        - private
+    Playlist:
+      type: object
+      description: An ordered collection of videos.
+      allOf:
+        - $ref: '#/components/schemas/TimeStampedModel'
+        - type: object
+          required:
+            - title
+            - kind
+            - visibility
+            - itemCount
+          properties:
+            title:
+              type: string
+              maxLength: 150
+            description:
+              type: string
+              maxLength: 5000
+            ownerId:
+              $ref: '#/components/schemas/UUID'
+            channelId:
+              allOf:
+                - $ref: '#/components/schemas/UUID'
+              description: The channel a public playlist is attributed to.
+            kind:
+              $ref: '#/components/schemas/PlaylistKind'
+            visibility:
+              $ref: '#/components/schemas/Visibility'
+            itemCount:
+              type: integer
+              format: int64
+              minimum: 0
+            thumbnailUrl:
+              type: string
+              format: uri
+    PlaylistPage:
+      type: object
+      description: A cursor-paginated page of playlists.
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Playlist'
+        nextCursor:
+          type: string
+          description: Absent on the last page.
+    Error:
+      type: object
+      description: A structured error response.
+      required:
+        - message
+      properties:
+        message:
+          type: string
+        fields:
+          type: object
+          description: Field specific validation messages, keyed by field name.
+          additionalProperties:
+            type: array
+            items:
+              type: string
+    PlaylistCreate:
+      type: object
+      required:
+        - title
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 150
+        description:
+          type: string
+          maxLength: 5000
+        visibility:
+          $ref: '#/components/schemas/Visibility'
+    PlaylistItem:
+      type: object
+      description: |
+        A video's membership and position in a playlist. An item whose video has been
+        deleted or made private is retained and marked `unavailable` rather than
+        removed: a private video that becomes public again returns to its position,
+        and a user who finds an item silently missing has no way to tell whether they
+        removed it themselves.
+      allOf:
+        - $ref: '#/components/schemas/TimeStampedModel'
+        - type: object
+          required:
+            - videoId
+            - position
+            - unavailable
+          properties:
+            videoId:
+              $ref: '#/components/schemas/UUID'
+            position:
+              type: string
+              description: |
+                A sparse rational ordering rather than a dense integer sequence, so a
+                move is a single row update that assigns a value between the item's
+                new neighbours instead of renumbering everything after it. Serialised
+                as a string because the values do not fit a fixed-precision number.
+            unavailable:
+              type: boolean
+            addedAt:
+              type: string
+              format: date-time
+    PlaylistItemPage:
+      type: object
+      description: A cursor-paginated page of items, in order.
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/PlaylistItem'
+        nextCursor:
+          type: string
+          description: Absent on the last page.
+    PlaylistUpdate:
+      type: object
+      description: A partial update. An omitted property is left alone.
+      minProperties: 1
+      properties:
+        title:
+          type: string
+          minLength: 1
+          maxLength: 150
+        description:
+          type: string
+          maxLength: 5000
+        visibility:
+          $ref: '#/components/schemas/Visibility'
+    PlaylistItemCreate:
+      type: object
+      description: Appends a video to the end of the playlist.
+      required:
+        - videoId
+      properties:
+        videoId:
+          $ref: '#/components/schemas/UUID'
+    PlaylistItemMove:
+      type: object
+      description: |
+        Moves an item to a position, expressed as the item it should follow. Omit
+        `afterItemId` to move it to the front. The new position is a value between its
+        new neighbours; nothing else is rewritten.
+      properties:
+        afterItemId:
+          allOf:
+            - $ref: '#/components/schemas/UUID'
+          description: Omit to move the item to the front of the list.

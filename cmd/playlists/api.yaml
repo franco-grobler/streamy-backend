@@ -1,0 +1,47 @@
+openapi: "3.0.6"
+info:
+  version: 1.0.0
+  title: Playlists service
+  description: |
+    The playlists module owns ordered collections of videos: the ones a user
+    builds deliberately, and the ones the platform maintains on their behalf —
+    Watch Later and Liked Videos.
+
+    Liked Videos is a projection maintained from `engagement`'s events rather
+    than a view over its ratings. The duplication is deliberate: it means every
+    list in the product is the same thing, with one implementation of ordering,
+    visibility and pagination. There is deliberately no way to like a video
+    here — that is a write to `engagement`, and a second path to it would create
+    two sources of truth for the same fact.
+
+    System playlists are ordinary rows with a `kind` column, reachable both
+    through their own paths and through `/playlists/{id}`.
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        An access token issued by `auth`, verified offline against the published
+        key set.
+
+security:
+  - bearerAuth: []
+
+paths:
+  /playlists:
+    $ref: "../../internal/playlists/api/openapi/paths/playlists.yaml"
+  /playlists/{id}:
+    $ref: "../../internal/playlists/api/openapi/paths/playlists-id.yaml"
+  /playlists/{id}/items:
+    $ref: "../../internal/playlists/api/openapi/paths/playlists-id-items.yaml"
+  /playlists/{id}/items/{itemId}:
+    $ref: "../../internal/playlists/api/openapi/paths/playlists-id-items-itemid.yaml"
+  /users/me/watch-later:
+    $ref: "../../internal/playlists/api/openapi/paths/users-me-watch-later.yaml"
+  /users/me/watch-later/{videoId}:
+    $ref: "../../internal/playlists/api/openapi/paths/users-me-watch-later-video.yaml"
+  /users/me/liked:
+    $ref: "../../internal/playlists/api/openapi/paths/users-me-liked.yaml"

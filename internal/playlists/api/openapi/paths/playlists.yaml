@@ -1,0 +1,73 @@
+get:
+  summary: The caller's playlists, or a channel's public ones
+  operationId: listPlaylists
+  security:
+    - {}
+    - bearerAuth: []
+  parameters:
+    - name: channelId
+      in: query
+      description: |
+        Return this channel's public playlists instead of the caller's own.
+      schema:
+        $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+    - name: cursor
+      in: query
+      schema:
+        type: string
+    - name: limit
+      in: query
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        maximum: 100
+        default: 30
+  responses:
+    "200":
+      description: A page of playlists.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/PlaylistPage.yaml
+    "400":
+      description: A query parameter failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: No channel was named and the caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+
+post:
+  summary: Create a playlist
+  operationId: createPlaylist
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/PlaylistCreate.yaml
+  responses:
+    "201":
+      description: The playlist that was created.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Playlist.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

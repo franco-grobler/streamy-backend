@@ -1,0 +1,10 @@
+type: object
+description: |
+  Moves an item to a position, expressed as the item it should follow. Omit
+  `afterItemId` to move it to the front. The new position is a value between its
+  new neighbours; nothing else is rewritten.
+properties:
+  afterItemId:
+    allOf:
+      - $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+    description: Omit to move the item to the front of the list.
