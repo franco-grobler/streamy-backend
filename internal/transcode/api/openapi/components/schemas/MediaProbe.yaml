@@ -1,0 +1,26 @@
+type: object
+description: What the source turned out to be, once probed.
+properties:
+  durationSeconds:
+    type: number
+    format: double
+    minimum: 0
+  width:
+    type: integer
+    format: int32
+  height:
+    type: integer
+    format: int32
+  frameRate:
+    type: number
+    format: float
+  videoCodec:
+    type: string
+  audioCodec:
+    type: string
+  bitrateBps:
+    type: integer
+    format: int64
+  sizeBytes:
+    type: integer
+    format: int64

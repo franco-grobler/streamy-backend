@@ -1,0 +1,10 @@
+type: string
+description: |
+  A job is decomposed into one task per profile, because a failure is almost
+  always specific to one rung. Retrying the whole job would redo work that
+  succeeded.
+enum:
+  - pending
+  - running
+  - completed
+  - failed

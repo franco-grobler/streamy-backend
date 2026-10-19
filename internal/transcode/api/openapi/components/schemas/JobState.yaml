@@ -1,0 +1,21 @@
+type: string
+description: |
+  Where a job is in its lifecycle:
+
+      queued → leased → probing → encoding → packaging → completed
+                   ↓                  ↓           ↓
+                expired            failed      failed
+                   ↓
+                queued (re-leased, attempt + 1)
+
+  A worker takes a lease with an expiry rather than marking a row running. A
+  worker that dies holds a lease that expires and the job returns to the queue;
+  a worker marking a row running leaves it running forever.
+enum:
+  - queued
+  - leased
+  - probing
+  - encoding
+  - packaging
+  - completed
+  - failed

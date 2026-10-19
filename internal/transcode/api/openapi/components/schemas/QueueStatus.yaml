@@ -1,0 +1,29 @@
+type: object
+description: |
+  Queue depth and in-flight work. `depth` against `wait` is what reveals
+  starvation — in the monolith, encoding shares a process with request handling,
+  and a queue of encodes should show up as latency on unrelated endpoints.
+required:
+  - depth
+  - inFlight
+properties:
+  depth:
+    type: integer
+    format: int64
+    description: Jobs waiting to be leased.
+  inFlight:
+    type: integer
+    format: int64
+    description: Jobs currently leased by a worker.
+  workersBusy:
+    type: integer
+    format: int32
+    description: Concurrency actually achieved.
+  oldestQueuedAt:
+    type: string
+    format: date-time
+  jobs:
+    type: array
+    description: The in-flight jobs, most recently leased first.
+    items:
+      $ref: "./Job.yaml"

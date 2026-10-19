@@ -1,0 +1,33 @@
+type: object
+description: A finished variant, and where it landed in object storage.
+allOf:
+  - $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/Model"
+  - type: object
+    required:
+      - profile
+      - objectKey
+    properties:
+      profile:
+        type: string
+        description: The name of the profile that produced it.
+      width:
+        type: integer
+        format: int32
+      height:
+        type: integer
+        format: int32
+      bitrateBps:
+        type: integer
+        format: int64
+      videoCodec:
+        type: string
+      audioCodec:
+        type: string
+      objectKey:
+        type: string
+      durationSeconds:
+        type: number
+        format: double
+      sizeBytes:
+        type: integer
+        format: int64

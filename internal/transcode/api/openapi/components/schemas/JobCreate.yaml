@@ -1,0 +1,23 @@
+type: object
+description: |
+  Enqueues or re-runs a job for a video. Idempotent on video identifier unless
+  `force` is set: a redelivered request finds the existing job and does nothing.
+required:
+  - videoId
+properties:
+  videoId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  objectKey:
+    type: string
+    description: |
+      The source object to encode. Defaults to the one recorded against the
+      video by the upload that produced it.
+  profiles:
+    type: array
+    description: Restrict the ladder to these rungs. Defaults to the full ladder.
+    items:
+      type: string
+  force:
+    type: boolean
+    default: false
+    description: Re-run even when a completed job already exists.

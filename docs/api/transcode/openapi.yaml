@@ -1,0 +1,464 @@
+openapi: 3.0.6
+info:
+  version: 1.0.0
+  title: Transcode service
+  description: |
+    The transcode module turns one uploaded file into the set of renditions a
+    player can adapt between. It is the only module whose work is measured in
+    minutes rather than milliseconds, and the only one that is primarily a
+    worker rather than a server.
+
+    This HTTP surface exists for status and operator intervention, not for doing
+    the work. The work arrives as `streamy.video.upload.completed` and leaves as
+    progress and completion events. Creators see processing status through
+    `/videos/{id}/transcode` on `video`, not through this service.
+security:
+  - bearerAuth: []
+paths:
+  /transcode/jobs:
+    post:
+      summary: Enqueue or re-run a job for a video
+      description: |
+        Operator only. The ordinary path into this module is the
+        `streamy.video.upload.completed` event, not this endpoint; it exists so an
+        operator can rerun a job after fixing a profile or a bug.
+      operationId: createJob
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/JobCreate'
+      responses:
+        '202':
+          description: The job that was enqueued, or the existing one it found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '400':
+          description: The request body failed validation.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The caller is not an operator.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such video, or it has no source object to encode.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /transcode/jobs/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+    get:
+      summary: One job, with its per-rendition detail
+      description: |
+        Creators reach this module through `/videos/{id}/transcode` on `video`,
+        not here. Keeping the creator-facing surface on `video` means the studio
+        talks to one module about a video.
+      operationId: getJob
+      responses:
+        '200':
+          description: The job, its tasks and its renditions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The caller neither owns the video nor is an operator.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such job.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /transcode/jobs/{id}/cancel:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/UUID'
+    post:
+      summary: Cancel a queued or running job
+      description: Operator only.
+      operationId: cancelJob
+      responses:
+        '200':
+          description: The cancelled job.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The caller is not an operator.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '404':
+          description: No such job.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '409':
+          description: The job has already completed or failed.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /transcode/queue:
+    get:
+      summary: Queue depth and in-flight jobs
+      description: Operator only.
+      operationId: getQueue
+      responses:
+        '200':
+          description: The state of the queue.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QueueStatus'
+        '401':
+          description: The caller is not authenticated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '403':
+          description: The caller is not an operator.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        An access token issued by `auth`, verified offline against the published
+        key set. Operator endpoints additionally require an operator claim,
+        which each module decides for itself — `auth` mints claims, it does not
+        interpret them.
+  schemas:
+    UUID:
+      type: string
+      format: uuid
+      x-go-type: uuid.UUID
+      x-go-type-import:
+        path: uuid
+    JobCreate:
+      type: object
+      description: |
+        Enqueues or re-runs a job for a video. Idempotent on video identifier unless
+        `force` is set: a redelivered request finds the existing job and does nothing.
+      required:
+        - videoId
+      properties:
+        videoId:
+          $ref: '#/components/schemas/UUID'
+        objectKey:
+          type: string
+          description: |
+            The source object to encode. Defaults to the one recorded against the
+            video by the upload that produced it.
+        profiles:
+          type: array
+          description: Restrict the ladder to these rungs. Defaults to the full ladder.
+          items:
+            type: string
+        force:
+          type: boolean
+          default: false
+          description: Re-run even when a completed job already exists.
+    Model:
+      type: object
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-name: ID
+          x-go-type: uuid.UUID
+          x-go-type-import:
+            path: uuid
+    TimeStampedModel:
+      allOf:
+        - $ref: '#/components/schemas/Model'
+        - type: object
+          required:
+            - createdAt
+            - updatedAt
+          properties:
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+            deletedAt:
+              type: string
+              format: date-time
+    JobState:
+      type: string
+      description: |
+        Where a job is in its lifecycle:
+
+            queued → leased → probing → encoding → packaging → completed
+                         ↓                  ↓           ↓
+                      expired            failed      failed
+                         ↓
+                      queued (re-leased, attempt + 1)
+
+        A worker takes a lease with an expiry rather than marking a row running. A
+        worker that dies holds a lease that expires and the job returns to the queue;
+        a worker marking a row running leaves it running forever.
+      enum:
+        - queued
+        - leased
+        - probing
+        - encoding
+        - packaging
+        - completed
+        - failed
+    MediaProbe:
+      type: object
+      description: What the source turned out to be, once probed.
+      properties:
+        durationSeconds:
+          type: number
+          format: double
+          minimum: 0
+        width:
+          type: integer
+          format: int32
+        height:
+          type: integer
+          format: int32
+        frameRate:
+          type: number
+          format: float
+        videoCodec:
+          type: string
+        audioCodec:
+          type: string
+        bitrateBps:
+          type: integer
+          format: int64
+        sizeBytes:
+          type: integer
+          format: int64
+    TaskState:
+      type: string
+      description: |
+        A job is decomposed into one task per profile, because a failure is almost
+        always specific to one rung. Retrying the whole job would redo work that
+        succeeded.
+      enum:
+        - pending
+        - running
+        - completed
+        - failed
+    Task:
+      type: object
+      description: One rendition within a job — the unit that is retried.
+      allOf:
+        - $ref: '#/components/schemas/Model'
+        - type: object
+          required:
+            - profile
+            - state
+          properties:
+            profile:
+              type: string
+            state:
+              $ref: '#/components/schemas/TaskState'
+            progress:
+              type: number
+              format: float
+              minimum: 0
+              maximum: 1
+            attempts:
+              type: integer
+              format: int32
+            failureReason:
+              type: string
+            startedAt:
+              type: string
+              format: date-time
+            completedAt:
+              type: string
+              format: date-time
+    Rendition:
+      type: object
+      description: A finished variant, and where it landed in object storage.
+      allOf:
+        - $ref: '#/components/schemas/Model'
+        - type: object
+          required:
+            - profile
+            - objectKey
+          properties:
+            profile:
+              type: string
+              description: The name of the profile that produced it.
+            width:
+              type: integer
+              format: int32
+            height:
+              type: integer
+              format: int32
+            bitrateBps:
+              type: integer
+              format: int64
+            videoCodec:
+              type: string
+            audioCodec:
+              type: string
+            objectKey:
+              type: string
+            durationSeconds:
+              type: number
+              format: double
+            sizeBytes:
+              type: integer
+              format: int64
+    Job:
+      type: object
+      description: One video's encoding work.
+      allOf:
+        - $ref: '#/components/schemas/TimeStampedModel'
+        - type: object
+          required:
+            - videoId
+            - state
+            - attempts
+          properties:
+            videoId:
+              allOf:
+                - $ref: '#/components/schemas/UUID'
+              description: |
+                A bare UUID. `video` owns that table, and in micro-services mode it
+                is in a different database.
+            state:
+              $ref: '#/components/schemas/JobState'
+            progress:
+              type: number
+              format: float
+              minimum: 0
+              maximum: 1
+            attempts:
+              type: integer
+              format: int32
+              description: |
+                Bounded. A job exhausting its attempts is `failed`, not requeued, so
+                a file that crashes the encoder cannot consume the queue indefinitely.
+            leaseExpiresAt:
+              type: string
+              format: date-time
+              description: |
+                Renewed while the job progresses, so a slow job is not mistaken for a
+                dead one.
+            workerId:
+              type: string
+              description: The worker currently holding the lease.
+            failureReason:
+              type: string
+            probe:
+              $ref: '#/components/schemas/MediaProbe'
+            tasks:
+              type: array
+              items:
+                $ref: '#/components/schemas/Task'
+            renditions:
+              type: array
+              items:
+                $ref: '#/components/schemas/Rendition'
+            startedAt:
+              type: string
+              format: date-time
+            completedAt:
+              type: string
+              format: date-time
+    Error:
+      type: object
+      description: A structured error response.
+      required:
+        - message
+      properties:
+        message:
+          type: string
+        fields:
+          type: object
+          description: Field specific validation messages, keyed by field name.
+          additionalProperties:
+            type: array
+            items:
+              type: string
+    QueueStatus:
+      type: object
+      description: |
+        Queue depth and in-flight work. `depth` against `wait` is what reveals
+        starvation — in the monolith, encoding shares a process with request handling,
+        and a queue of encodes should show up as latency on unrelated endpoints.
+      required:
+        - depth
+        - inFlight
+      properties:
+        depth:
+          type: integer
+          format: int64
+          description: Jobs waiting to be leased.
+        inFlight:
+          type: integer
+          format: int64
+          description: Jobs currently leased by a worker.
+        workersBusy:
+          type: integer
+          format: int32
+          description: Concurrency actually achieved.
+        oldestQueuedAt:
+          type: string
+          format: date-time
+        jobs:
+          type: array
+          description: The in-flight jobs, most recently leased first.
+          items:
+            $ref: '#/components/schemas/Job'

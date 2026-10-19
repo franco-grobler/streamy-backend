@@ -1,0 +1,44 @@
+post:
+  summary: Enqueue or re-run a job for a video
+  description: |
+    Operator only. The ordinary path into this module is the
+    `streamy.video.upload.completed` event, not this endpoint; it exists so an
+    operator can rerun a job after fixing a profile or a bug.
+  operationId: createJob
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/JobCreate.yaml
+  responses:
+    "202":
+      description: The job that was enqueued, or the existing one it found.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Job.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller is not an operator.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such video, or it has no source object to encode.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
