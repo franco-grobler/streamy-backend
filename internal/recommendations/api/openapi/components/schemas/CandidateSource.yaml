@@ -1,0 +1,10 @@
+type: string
+description: |
+  Which generator produced a candidate. Carried on every ranked item so that a
+  page can be attributed to a source rather than to the module as a whole.
+enum:
+  - subscriptions
+  - trending
+  - covisitation
+  - affinity
+  - fresh

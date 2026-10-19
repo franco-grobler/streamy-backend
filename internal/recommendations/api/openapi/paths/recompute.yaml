@@ -1,0 +1,47 @@
+post:
+  summary: Force a trending or co-visitation rebuild
+  description: |
+    Operator only. These jobs run on a schedule; this endpoint exists so an
+    experiment does not have to wait for one, and so a rebuild can be timed
+    deliberately against a load generator rather than arriving in the middle of
+    a run.
+  operationId: recompute
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/RecomputeRequest.yaml
+  responses:
+    "202":
+      description: The job was accepted and leased.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/RecomputeJob.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller is not an operator.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "409":
+      description: |
+        That job is already leased by a worker. Only one instance runs a given
+        rebuild at a time.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/RecomputeJob.yaml

@@ -1,0 +1,16 @@
+type: object
+description: One term of the weighted sum, before and after its weight.
+required:
+  - name
+  - raw
+  - weighted
+properties:
+  name:
+    type: string
+    enum: [recency, popularity, affinity, covisitation, diversity]
+  raw:
+    type: number
+    format: float
+  weighted:
+    type: number
+    format: float

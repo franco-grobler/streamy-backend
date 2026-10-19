@@ -1,0 +1,44 @@
+put:
+  summary: Switch the active ranking profile
+  description: |
+    Operator only. This is how an experiment changes arms: the weights are
+    configuration, so the same binary serves both arms and a deployment does not
+    land between two halves of a measurement.
+  operationId: setActiveRankingProfile
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/ActiveProfileUpdate.yaml
+  responses:
+    "200":
+      description: The profile now active.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/RankingProfile.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller is not an operator.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No profile by that name.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

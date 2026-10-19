@@ -1,0 +1,19 @@
+type: object
+required:
+  - videoId
+  - rank
+  - score
+properties:
+  videoId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  rank:
+    type: integer
+    format: int32
+    minimum: 1
+  score:
+    type: number
+    format: float
+  velocity:
+    type: number
+    format: float
+    description: Views and ratings per hour over the scoring window.

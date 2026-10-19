@@ -1,0 +1,48 @@
+openapi: "3.0.6"
+info:
+  version: 1.0.0
+  title: Recommendations service
+  description: |
+    The recommendations module decides what order things go in. It owns the
+    model of what a viewer appears to be interested in, the signals that make
+    one video a better candidate than another, and the scoring pass that turns a
+    pool of candidates into a ranked page. `feed` asks it what to show; `search`
+    asks it how to order the completions it offers.
+
+    Feeds are not served here. This HTTP surface is the transparency a viewer is
+    owed about their own model, and the controls an experiment needs — the
+    ranking itself is reached through a port, for the same reason `transcode`
+    keeps its creator-facing status on `video`.
+
+    It owns no content. Everything it returns is identifiers and scores, never a
+    video, a channel or a title, which is what keeps it off the hydration path
+    that `feed` owns.
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        An access token issued by `auth`, verified offline against the published
+        key set. Operator endpoints additionally require an operator claim,
+        which each module decides for itself — `auth` mints claims, it does not
+        interpret them.
+
+security:
+  - bearerAuth: []
+
+paths:
+  /recommendations/me/signals:
+    $ref: "../../internal/recommendations/api/openapi/paths/me-signals.yaml"
+  /recommendations/trending:
+    $ref: "../../internal/recommendations/api/openapi/paths/trending.yaml"
+  /recommendations/profiles:
+    $ref: "../../internal/recommendations/api/openapi/paths/profiles.yaml"
+  /recommendations/profiles/active:
+    $ref: "../../internal/recommendations/api/openapi/paths/profiles-active.yaml"
+  /recommendations/recompute:
+    $ref: "../../internal/recommendations/api/openapi/paths/recompute.yaml"
+  /recommendations/explain:
+    $ref: "../../internal/recommendations/api/openapi/paths/explain.yaml"

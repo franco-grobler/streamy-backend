@@ -1,0 +1,23 @@
+type: object
+description: |
+  The weights of the scoring pass. Configuration rather than code, so an
+  experiment switches arms with a `PUT` rather than a rebuild — the same binary
+  produces both arms, and the comparison is not confounded by a deployment
+  landing between them.
+properties:
+  recency:
+    type: number
+    format: float
+  popularity:
+    type: number
+    format: float
+  affinity:
+    type: number
+    format: float
+  covisitation:
+    type: number
+    format: float
+  diversityPenalty:
+    type: number
+    format: float
+    description: Applied per channel already represented on the page.
