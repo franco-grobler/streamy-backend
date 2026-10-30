@@ -1,0 +1,17 @@
+# The feed module. Override any key with STREAMY_FEED_<KEY>, e.g.
+# STREAMY_FEED_CACHE_TTL. See docs/design/feed.md.
+
+cache:
+  # Anonymous pages are served from the cache this long without a new
+  # ranking. Personalised pages never are: "not interested" and a model reset
+  # must show on the very next page. A negative value disables it.
+  ttl: 30s
+  # Any page is kept this long to stand in when recommendations cannot rank:
+  # the cached page is served, marked degraded, rather than a 503.
+  fallbackTtl: 10m
+  sweepInterval: 1m
+
+hydration:
+  # Each hydration call gets at most this long. A provider that misses it
+  # costs the page its data, not its latency budget.
+  timeout: 500ms

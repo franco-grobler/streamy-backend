@@ -1,0 +1,10 @@
+name: granularity
+in: query
+description: |
+  Which rollup to read. `hour` is retained for recent data only; a period
+  reaching further back than the hourly window is served at `day` whatever is
+  asked for.
+schema:
+  type: string
+  enum: [hour, day]
+  default: day

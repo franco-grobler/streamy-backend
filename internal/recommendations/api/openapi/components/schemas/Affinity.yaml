@@ -1,0 +1,22 @@
+type: object
+description: |
+  One weighted interest. Weights decay with age, so a year-old interest stops
+  outranking last week's without anything having to delete it.
+required:
+  - weight
+properties:
+  categoryId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  channelId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  label:
+    type: string
+    description: A human-readable name for the category or channel, for display.
+  weight:
+    type: number
+    format: float
+    minimum: 0
+    maximum: 1
+  lastSeenAt:
+    type: string
+    format: date-time

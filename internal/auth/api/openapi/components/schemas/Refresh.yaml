@@ -1,0 +1,8 @@
+type: object
+description: A previously issued refresh token, exchanged for a new token pair.
+required:
+  - refresh
+properties:
+  refresh:
+    type: string
+    minLength: 1

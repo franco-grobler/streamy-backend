@@ -1,0 +1,9 @@
+type: object
+description: The set of public keys that may have signed a token from this service.
+required:
+  - keys
+properties:
+  keys:
+    type: array
+    items:
+      $ref: "./JsonWebKey.yaml"

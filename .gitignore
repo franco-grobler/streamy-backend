@@ -1,12 +1,13 @@
-# If you prefer the allow list template instead of the deny list, see community template:
-# https://github.com/github/gitignore/blob/main/community/Golang/Go.AllowList.gitignore
-#
+# File system
+.DS_Store
+
 # Binaries for programs and plugins
 *.exe
 *.exe~
 *.dll
 *.so
 *.dylib
+/bin/*
 
 # Test binary, built with `go test -c`
 *.test
@@ -17,9 +18,24 @@
 # Dependency directories (remove the comment below to include it)
 # vendor/
 
-# Go workspace file
-go.work
-go.work.sum
-
-# env file
+# Direnv
+.direnv
 .env
+
+# Devenv
+.devenv*
+devenv.local.nix
+
+# pre-commit
+.pre-commit-config.yaml
+
+# IDE 
+.lazy.lua
+
+# Signing keys written by the key replacer. Never commit them.
+config/auth/secrets/
+# Local blob store data.
+data/
+
+# Personal Claude Code settings.
+.claude/settings.local.json

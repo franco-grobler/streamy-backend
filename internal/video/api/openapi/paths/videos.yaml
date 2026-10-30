@@ -1,0 +1,92 @@
+post:
+  summary: Create a draft and open an upload session
+  description: |
+    A video exists here before a byte has been uploaded. The response carries
+    the draft and the session, so a client starts sending parts without a second
+    round trip.
+  operationId: createVideo
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/VideoCreate.yaml
+  responses:
+    "201":
+      description: The draft and the upload session opened against it.
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - video
+              - upload
+            properties:
+              video:
+                $ref: ../components/schemas/Video.yaml
+              upload:
+                $ref: ../components/schemas/UploadSession.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller has no channel to publish under.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+
+get:
+  summary: List videos
+  operationId: listVideos
+  security:
+    - {}
+    - bearerAuth: []
+  parameters:
+    - name: channelId
+      in: query
+      schema:
+        $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+    - name: status
+      in: query
+      description: Only meaningful to the owning creator; others see published only.
+      schema:
+        $ref: ../components/schemas/VideoStatus.yaml
+    - name: categoryId
+      in: query
+      schema:
+        $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+    - name: cursor
+      in: query
+      schema:
+        type: string
+    - name: limit
+      in: query
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        maximum: 50
+        default: 20
+  responses:
+    "200":
+      description: A page of videos, subject to visibility.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/VideoPage.yaml
+    "400":
+      description: A query parameter failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

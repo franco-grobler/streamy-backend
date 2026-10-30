@@ -1,0 +1,48 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  - $ref: ../components/parameters/From.yaml
+  - $ref: ../components/parameters/To.yaml
+  - $ref: ../components/parameters/Granularity.yaml
+
+get:
+  summary: A video's audience by geography, device and language
+  description: |
+    Each dimension is a list of values and their view counts, from the daily rollups.
+  operationId: getVideoDemographics
+  responses:
+    "200":
+      description: A video's audience by geography, device and language, over the period.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Demographics.yaml
+    "400":
+      description: A query parameter failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: |
+        The caller does not own the channel this video belongs to. A creator
+        sees their own figures and nobody else's.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

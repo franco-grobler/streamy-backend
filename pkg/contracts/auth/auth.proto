@@ -1,0 +1,53 @@
+// The published contract of the auth module.
+//
+// Deliberately narrower than the module's internal models.UserService: a
+// caller can mint and remove a credential, but never compare or change a
+// password, because a caller that could compare one could mount an offline
+// attack against it. Tokens are verified offline against the published key set,
+// so nothing here sits on a request path.
+syntax = "proto3";
+
+package streamy.auth;
+
+option go_package = "github.com/franco-grobler/streamy-backend/pkg/contracts/auth;auth";
+
+// AuthService is called only by users, during registration and account
+// deletion. auth consumes no port and publishes no event.
+service AuthService {
+  // CreateCredential mints a credential for a newly registered account. It is
+  // the first step of registration because a credential with no profile is
+  // recoverable and a profile with no credential is not.
+  rpc CreateCredential(CreateCredentialRequest) returns (CreateCredentialResponse);
+
+  // DeleteCredential removes a credential, on account deletion or to
+  // compensate a profile write that failed after CreateCredential succeeded.
+  // It is idempotent, so a compensation can be retried without first asking
+  // whether the previous attempt landed.
+  rpc DeleteCredential(DeleteCredentialRequest) returns (DeleteCredentialResponse);
+}
+
+// CreateCredentialRequest carries the secret half of a registration. The
+// password is hashed with Argon2id before it is stored and is never returned.
+message CreateCredentialRequest {
+  // The login name. Unique across the platform; a taken name is an error.
+  string username = 1;
+  // The plaintext password, bounded as the registration endpoint bounds it.
+  string password = 2;
+}
+
+// CreateCredentialResponse identifies the credential that was created.
+message CreateCredentialResponse {
+  // The public UUID of the credential. users keys the profile on it, so it is
+  // the identifier every other module knows a person by.
+  string user_id = 1;
+}
+
+// DeleteCredentialRequest names the credential to remove.
+message DeleteCredentialRequest {
+  // The public UUID returned by CreateCredential.
+  string user_id = 1;
+}
+
+// DeleteCredentialResponse is empty. It exists so the call can grow a result
+// without changing its signature.
+message DeleteCredentialResponse {}

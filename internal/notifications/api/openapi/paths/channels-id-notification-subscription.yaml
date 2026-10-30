@@ -1,0 +1,64 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+put:
+  summary: Set the bell level for a channel
+  description: |
+    The subscription relationship itself belongs to `engagement`; this sets
+    only the level at which it notifies. Setting a level on a channel the caller
+    does not subscribe to has no effect on whether they are subscribed.
+  operationId: setNotificationLevel
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/LevelUpdate.yaml
+  responses:
+    "200":
+      description: The stored level.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/NotificationSubscription.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such channel.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+
+delete:
+  summary: Reset a channel's bell level to the default
+  operationId: resetNotificationLevel
+  responses:
+    "204":
+      description: The level was reset.
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such channel.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

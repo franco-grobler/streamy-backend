@@ -1,0 +1,24 @@
+type: object
+description: |
+  Geography, device and language for a video's audience. Each dimension is a
+  list of values and their view counts, from the daily rollups.
+required:
+  - videoId
+  - period
+properties:
+  videoId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  period:
+    $ref: "./Period.yaml"
+  geography:
+    type: array
+    items:
+      $ref: "./DemographicBucket.yaml"
+  device:
+    type: array
+    items:
+      $ref: "./DemographicBucket.yaml"
+  language:
+    type: array
+    items:
+      $ref: "./DemographicBucket.yaml"

@@ -1,0 +1,80 @@
+// The published contract of the playback module. It provides no port, since
+// nothing needs to ask it a synchronous question; what it produces, it
+// publishes. It is also the source of the platform's one definition of a view.
+syntax = "proto3";
+
+package streamy.playback;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/franco-grobler/streamy-backend/pkg/contracts/playback;playback";
+
+// Device is the kind of client a session plays on.
+enum Device {
+  DEVICE_UNSPECIFIED = 0;
+  DEVICE_WEB = 1;
+  DEVICE_MOBILE = 2;
+  DEVICE_TABLET = 3;
+  DEVICE_TV = 4;
+  DEVICE_OTHER = 5;
+}
+
+// PlaybackSessionStarted is published on streamy.playback.session.started when
+// a viewing session opens.
+message PlaybackSessionStarted {
+  string session_id = 1;
+  string video_id = 2;
+  // The public UUID of the viewer, empty when anonymous.
+  string viewer_id = 3;
+  // A client-generated identifier, set when the viewer is anonymous. Enough to
+  // count a session, and not enough to build a profile.
+  string client_id = 4;
+  Device device = 5;
+  // An ISO 3166-1 alpha-2 country code resolved at the edge, empty when
+  // unknown.
+  string country = 6;
+  google.protobuf.Timestamp occurred_at = 7;
+}
+
+// Heartbeat is one sample of a session: position, quality and buffering at a
+// moment.
+message Heartbeat {
+  string session_id = 1;
+  string video_id = 2;
+  double position_seconds = 3;
+  float playback_rate = 4;
+  // The rendition profile selected, such as "720p".
+  string quality = 5;
+  bool buffering = 6;
+  bool paused = 7;
+  int32 dropped_frames = 8;
+  // When the player took the sample, which is not when it was published.
+  google.protobuf.Timestamp recorded_at = 9;
+}
+
+// PlaybackHeartbeatRecorded is published on
+// streamy.playback.heartbeat.recorded. It is the firehose — by far the
+// highest-volume subject — so several heartbeats travel in one message, since
+// per-heartbeat messages would spend more on framing and tracing than on the
+// payload.
+message PlaybackHeartbeatRecorded {
+  // Samples from any number of sessions, each carrying its own time.
+  repeated Heartbeat heartbeats = 1;
+}
+
+// PlaybackViewRecorded is published on streamy.playback.view.recorded once per
+// session, when it first crosses the view threshold. Every module that counts
+// views counts this event, so the platform never has two view counts to
+// reconcile.
+message PlaybackViewRecorded {
+  string session_id = 1;
+  string video_id = 2;
+  // The publishing channel, carried because engagement keeps channel counters
+  // and should not need a hydration call on its counting path to find it.
+  string channel_id = 3;
+  // The public UUID of the viewer, empty when anonymous.
+  string viewer_id = 4;
+  // Set when the viewer is anonymous.
+  string client_id = 5;
+  google.protobuf.Timestamp occurred_at = 6;
+}

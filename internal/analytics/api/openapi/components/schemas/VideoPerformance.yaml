@@ -1,0 +1,17 @@
+type: object
+description: One row of a channel's per-video performance table.
+required:
+  - videoId
+properties:
+  videoId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  title:
+    type: string
+  publishedAt:
+    type: string
+    format: date-time
+  durationSeconds:
+    type: integer
+    format: int32
+  totals:
+    $ref: "./Totals.yaml"

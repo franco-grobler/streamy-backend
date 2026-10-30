@@ -1,0 +1,63 @@
+# The transcode module. Override any key with STREAMY_TRANSCODE_<KEY>, e.g.
+# STREAMY_TRANSCODE_WORKERS_CONCURRENCY. See docs/design/transcode.md.
+
+# User UUIDs allowed on the operator endpoints (POST /transcode/jobs, cancel,
+# the queue). Comma-separated in the environment.
+operators: []
+
+workers:
+  # Jobs encoded at once by this process. Replicas share the queue, so the
+  # platform's concurrency is this times the replica count.
+  concurrency: 1
+  pollInterval: 2s
+  # A worker that dies is noticed this long after its last renewal.
+  leaseDuration: 60s
+  renewInterval: 20s
+  # Leases a job may take before it fails for good.
+  maxAttempts: 3
+  # Multiplied by the attempt number.
+  retryBackoff: 10s
+  # At most one job.progressed per job per interval.
+  progressInterval: 5s
+  # Objects of a deleted video are removed this long after the deletion.
+  purgeDelay: 2m
+  # Names this worker in leases; empty uses host name and process id.
+  id: ""
+
+encoder:
+  ffmpeg: ffmpeg
+  ffprobe: ffprobe
+  # Threads per FFmpeg process; the VMs this runs on are small.
+  threads: 1
+  preset: veryfast
+  segmentSeconds: 4
+  tempDir: ""
+  thumbnails: 3
+  thumbnailHeight: 360
+  storyboard:
+    tileWidth: 160
+    tileHeight: 90
+    columns: 10
+    maxTiles: 100
+
+# The rendition ladder, lowest rung first. A source is never upscaled: the
+# ladder is truncated at the source resolution. transcode.md lists 144p to
+# 2160p; this default is trimmed for small machines. Add rungs such as
+#   - {name: 1080p, width: 1920, height: 1080, videoBitrate: 5000000, audioBitrate: 192000}
+# to extend it. Bitrates are in bits per second.
+ladder:
+  - name: 240p
+    width: 426
+    height: 240
+    videoBitrate: 400000
+    audioBitrate: 64000
+  - name: 480p
+    width: 854
+    height: 480
+    videoBitrate: 1200000
+    audioBitrate: 128000
+  - name: 720p
+    width: 1280
+    height: 720
+    videoBitrate: 2500000
+    audioBitrate: 128000

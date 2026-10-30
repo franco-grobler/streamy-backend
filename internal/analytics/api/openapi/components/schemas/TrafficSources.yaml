@@ -1,0 +1,28 @@
+type: object
+description: Where a video's views came from.
+required:
+  - videoId
+  - period
+  - items
+properties:
+  videoId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  period:
+    $ref: "./Period.yaml"
+  items:
+    type: array
+    items:
+      type: object
+      required:
+        - source
+        - views
+      properties:
+        source:
+          type: string
+          enum: [feed, search, related, playlist, channel-page, external]
+        views:
+          type: integer
+          format: int64
+        watchTimeSeconds:
+          type: integer
+          format: int64

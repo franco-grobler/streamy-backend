@@ -1,0 +1,24 @@
+type: object
+description: One viewing.
+allOf:
+  - $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/Model"
+  - type: object
+    required:
+      - videoId
+      - startedAt
+    properties:
+      videoId:
+        $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+      device:
+        type: string
+        enum: [web, mobile, tablet, tv, other]
+      startedAt:
+        type: string
+        format: date-time
+      lastHeartbeatAt:
+        type: string
+        format: date-time
+      heartbeatIntervalSeconds:
+        type: integer
+        format: int32
+        description: How often the player should report progress.

@@ -1,0 +1,18 @@
+type: object
+description: The audience retention curve for a video.
+required:
+  - videoId
+  - period
+  - buckets
+properties:
+  videoId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  period:
+    $ref: "./Period.yaml"
+  durationSeconds:
+    type: integer
+    format: int32
+  buckets:
+    type: array
+    items:
+      $ref: "./RetentionBucket.yaml"

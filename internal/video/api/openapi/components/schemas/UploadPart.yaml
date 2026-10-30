@@ -1,0 +1,19 @@
+type: object
+description: |
+  A pre-signed URL for one part. The client sends the bytes straight to object
+  storage; they never pass through this module.
+required:
+  - partNumber
+  - url
+  - expiresAt
+properties:
+  partNumber:
+    type: integer
+    format: int32
+    minimum: 1
+  url:
+    type: string
+    format: uri
+  expiresAt:
+    type: string
+    format: date-time

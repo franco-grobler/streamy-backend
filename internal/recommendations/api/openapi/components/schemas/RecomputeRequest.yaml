@@ -1,0 +1,17 @@
+type: object
+description: |
+  Forces one of the scheduled rebuilds. All three are recomputations rather than
+  increments, which is what makes at-least-once delivery a non-issue by
+  construction: a redelivered event cannot inflate a ranking that is rebuilt
+  from rows.
+required:
+  - job
+properties:
+  job:
+    type: string
+    enum: [trending, covisitation, decay]
+  region:
+    type: string
+    description: Restrict a trending rebuild to one region.
+    minLength: 2
+    maxLength: 2

@@ -1,0 +1,51 @@
+get:
+  summary: Why a video scores where it does, for one viewer
+  description: |
+    Operator only, and the debugging counterpart to `search`'s
+    `/search/index/{id}`. Omitting `viewerId` explains the cold ranking,
+    which is what an anonymous caller would be served.
+  operationId: explain
+  parameters:
+    - name: videoId
+      in: query
+      required: true
+      schema:
+        $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+    - name: viewerId
+      in: query
+      description: Omit to explain the cold, anonymous ranking.
+      schema:
+        $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  responses:
+    "200":
+      description: The score, and every term that produced it.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Explanation.yaml
+    "400":
+      description: A query parameter failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller is not an operator.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: |
+        The video is not in the candidate pool — which, for a video that should
+        be rankable, is itself the answer.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

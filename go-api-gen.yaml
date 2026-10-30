@@ -1,0 +1,73 @@
+---
+# go-api-gen: https://github.com/franco-grobler/go-api-gen
+#
+# The modules' specs stay where docs/design/index.md puts them: the root
+# document in cmd/<module>/api.yaml, its fragments under
+# internal/<module>/api/openapi. Paths resolve against this file.
+version: 1
+
+# The types every module shares. Generated once, into the package the specs
+# already reference, and imported by each module rather than copied into it.
+shared:
+  schemas:
+    from: pkg/schemas
+    to: pkg/schemas
+
+services:
+  auth:
+    spec: cmd/auth/api.yaml
+    to: internal/auth/api
+  users:
+    spec: cmd/users/api.yaml
+    to: internal/users/api
+  video:
+    spec: cmd/video/api.yaml
+    to: internal/video/api
+  transcode:
+    spec: cmd/transcode/api.yaml
+    to: internal/transcode/api
+  playback:
+    spec: cmd/playback/api.yaml
+    to: internal/playback/api
+  engagement:
+    spec: cmd/engagement/api.yaml
+    to: internal/engagement/api
+  comments:
+    spec: cmd/comments/api.yaml
+    to: internal/comments/api
+  playlists:
+    spec: cmd/playlists/api.yaml
+    to: internal/playlists/api
+  search:
+    spec: cmd/search/api.yaml
+    to: internal/search/api
+  feed:
+    spec: cmd/feed/api.yaml
+    to: internal/feed/api
+  notifications:
+    spec: cmd/notifications/api.yaml
+    to: internal/notifications/api
+  analytics:
+    spec: cmd/analytics/api.yaml
+    to: internal/analytics/api
+  recommendations:
+    spec: cmd/recommendations/api.yaml
+    to: internal/recommendations/api
+
+generate: [types, validate, server, spec]
+
+# A bare `format: uuid` gets the standard library type too, so an identifier
+# that skips the shared UUID schema still cannot bring github.com/google/uuid
+# back.
+types:
+  format:uuid:
+    go: uuid.UUID
+    import: uuid
+
+# One document for the whole edge: in micro-services mode the reverse proxy
+# routes by the same path prefixes this stitches together.
+unified:
+  to: docs/api/openapi.yaml
+  title: Streamy
+  version: "1.0.0"
+  description: Every public endpoint across the Streamy modules.

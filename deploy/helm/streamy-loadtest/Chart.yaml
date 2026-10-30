@@ -1,0 +1,9 @@
+apiVersion: v2
+name: streamy-loadtest
+description: >-
+  Runs the k6 scripts in loadtest/ as a Kubernetes Job against a Streamy
+  release, so that load is generated inside the cluster rather than through a
+  port-forward.
+type: application
+version: 0.1.0
+appVersion: "2.3.0"

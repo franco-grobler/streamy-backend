@@ -1,0 +1,48 @@
+get:
+  summary: The caller's viewer preferences
+  operationId: getPreferences
+  responses:
+    "200":
+      description: The preferences.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/ViewerPreferences.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+
+put:
+  summary: Replace the caller's viewer preferences
+  description: |
+    A replacement rather than a patch: preferences are a small closed set and a
+    client always holds all of them.
+  operationId: replacePreferences
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/ViewerPreferences.yaml
+  responses:
+    "200":
+      description: The stored preferences.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/ViewerPreferences.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

@@ -1,0 +1,87 @@
+// The published contract of the playlists module: playlist summaries for
+// hydration, and the one event search needs to index them.
+syntax = "proto3";
+
+package streamy.playlists;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/franco-grobler/streamy-backend/pkg/contracts/playlists;playlists";
+
+// PlaylistsService exposes summaries, never items: no consumer renders a
+// playlist's contents, only a card for it.
+service PlaylistsService {
+  // GetPlaylists hydrates a set of playlist summaries in one call.
+  rpc GetPlaylists(GetPlaylistsRequest) returns (GetPlaylistsResponse);
+}
+
+// Visibility is who may see a playlist. It mirrors the video module's enum
+// rather than importing it, so that each contract stands alone.
+enum Visibility {
+  VISIBILITY_UNSPECIFIED = 0;
+  VISIBILITY_PUBLIC = 1;
+  VISIBILITY_UNLISTED = 2;
+  VISIBILITY_PRIVATE = 3;
+}
+
+// Kind distinguishes user playlists from the system ones every user has.
+enum Kind {
+  KIND_UNSPECIFIED = 0;
+  KIND_USER = 1;
+  KIND_WATCH_LATER = 2;
+  KIND_LIKED = 3;
+}
+
+// Change is what happened to a playlist.
+enum Change {
+  CHANGE_UNSPECIFIED = 0;
+  CHANGE_CREATED = 1;
+  // Retitled, redescribed or moved between visibilities.
+  CHANGE_UPDATED = 2;
+  CHANGE_DELETED = 3;
+}
+
+// Playlist is the published summary of a playlist.
+message Playlist {
+  string id = 1;
+  // The public UUID of the owning user.
+  string owner_id = 2;
+  // The channel a public playlist is attributed to, empty otherwise.
+  string channel_id = 3;
+  string title = 4;
+  string description = 5;
+  Kind kind = 6;
+  Visibility visibility = 7;
+  int64 item_count = 8;
+  string thumbnail_url = 9;
+  google.protobuf.Timestamp updated_at = 10;
+}
+
+// GetPlaylistsRequest names the playlists to hydrate.
+message GetPlaylistsRequest {
+  repeated string playlist_ids = 1;
+}
+
+// GetPlaylistsResponse maps each found playlist by its identifier.
+message GetPlaylistsResponse {
+  // Keyed by playlist UUID. A deleted or unknown playlist is absent. Private
+  // playlists are returned with their visibility, and it is the caller's
+  // responsibility not to show them to anyone but the owner.
+  map<string, Playlist> playlists = 1;
+}
+
+// PlaylistsPlaylistChanged is published on streamy.playlists.playlist.changed
+// when a playlist is created, retitled, moves visibility or is deleted. Item
+// additions and removals are not published: they are constant, and nothing
+// downstream reacts to them.
+message PlaylistsPlaylistChanged {
+  string playlist_id = 1;
+  string owner_id = 2;
+  Change change = 3;
+  // Visibility after the change. search removes a playlist that is no longer
+  // public without having to look it up.
+  Visibility visibility = 4;
+  // Ordering matters: search discards a change older than the one it last
+  // applied.
+  google.protobuf.Timestamp occurred_at = 5;
+}

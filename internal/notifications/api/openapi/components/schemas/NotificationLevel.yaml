@@ -1,0 +1,11 @@
+type: string
+description: |
+  A subscriber's bell level for a channel. `personalised` filters using the same
+  viewer signals `feed` maintains, read through a port rather than duplicated. A
+  subscriber at `none` is filtered out before the notification is written, not
+  after — the amplification is large enough that writing rows nobody will see is
+  a real cost.
+enum:
+  - all
+  - personalised
+  - none

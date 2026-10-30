@@ -1,0 +1,84 @@
+{{- if .Values.auth.keyReplacer.enabled }}
+{{- $kr := .Values.auth.keyReplacer }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "streamy.componentName" (dict "root" . "component" "key-replacer") }}
+  labels:
+    {{- include "streamy.labels" (dict "root" . "component" "key-replacer") | nindent 4 }}
+spec:
+  # Exactly one writer. Recreate rather than RollingUpdate, so that an upgrade
+  # never runs two replacers rotating the same directory.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "streamy.selectorLabels" (dict "root" . "component" "key-replacer") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "streamy.selectorLabels" (dict "root" . "component" "key-replacer") | nindent 8 }}
+    spec:
+      {{- include "streamy.imagePullSecrets" . | nindent 6 }}
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: key-replacer
+          image: {{ include "streamy.image" (dict "root" . "image" $kr.image) }}
+          imagePullPolicy: {{ $kr.image.pullPolicy }}
+          # Writes a key at start-up, then rotates on its own schedule, keeping
+          # the newest three so tokens signed by a retired key stay verifiable.
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: STREAMY_AUTH_JWT_SECRETS_DIRECTORY
+              value: {{ .Values.auth.keys.mountPath | quote }}
+            {{- include "streamy.telemetry.env" (dict "root" . "component" "key-replacer" "logsExporter" "otlp,console") | nindent 12 }}
+          resources:
+            {{- toYaml $kr.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: auth-keys
+              mountPath: {{ .Values.auth.keys.mountPath }}
+      volumes:
+        - name: auth-keys
+          persistentVolumeClaim:
+            claimName: {{ include "streamy.keys.claimName" . }}
+      {{- with $kr.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $kr.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if $kr.affinity }}
+      affinity:
+        {{- toYaml $kr.affinity | nindent 8 }}
+      {{- else if has "ReadWriteOnce" .Values.auth.keys.persistence.accessModes }}
+      # A ReadWriteOnce volume can only be mounted on one node, so the
+      # replacer is kept with the replicas that read it.
+      affinity:
+        podAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    {{- include "streamy.selectorLabels" (dict "root" . "component" "monolith") | nindent 20 }}
+      {{- end }}
+{{- end }}

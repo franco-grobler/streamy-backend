@@ -1,0 +1,26 @@
+type: object
+description: A held or reported comment awaiting a decision.
+allOf:
+  - $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/Model"
+  - type: object
+    required:
+      - comment
+      - reason
+      - queuedAt
+    properties:
+      comment:
+        $ref: "./Comment.yaml"
+      reason:
+        type: string
+        enum: [policy, blocked-word, blocked-author, reported]
+      reportCount:
+        type: integer
+        format: int32
+        minimum: 0
+      reportReasons:
+        type: array
+        items:
+          $ref: "./ReportReason.yaml"
+      queuedAt:
+        type: string
+        format: date-time

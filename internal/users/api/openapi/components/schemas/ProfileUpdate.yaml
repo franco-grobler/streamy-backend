@@ -1,0 +1,17 @@
+type: object
+description: |
+  A partial update. Every property is optional; an omitted one is left alone,
+  which is what distinguishes this from a replacement.
+minProperties: 1
+properties:
+  displayName:
+    type: string
+    minLength: 1
+    maxLength: 100
+  description:
+    type: string
+    maxLength: 5000
+  country:
+    type: string
+    minLength: 2
+    maxLength: 2

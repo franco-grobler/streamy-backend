@@ -1,0 +1,52 @@
+openapi: "3.0.6"
+info:
+  version: 1.0.0
+  title: Feed service
+  description: |
+    The feed module decides what a viewer sees when they have not asked for
+    anything in particular: the home page, the subscriptions page, trending, and
+    the videos alongside the one they are watching. Where `search` answers a
+    stated intent, this module infers one.
+
+    It does not rank. Candidate generation, scoring, viewer signals and trending
+    computation belong to `recommendations`, which returns identifiers and
+    scores; this module turns those into a page. What is left is the widest
+    hydration fan-out in the platform — five modules, five batched calls, before
+    a single row is rendered — and the design rule that matters most here is
+    that it stays five, whatever the page size.
+
+    A failed hydration call degrades the page rather than failing it: the
+    response is returned without the data that call would have supplied, and the
+    providers that failed are named in `degraded`. Two calls are exceptions.
+    `video.IsVisibleTo` drops the candidate when it cannot answer, because the
+    failure mode of guessing wrong is exposing a private video. And
+    `recommendations.Recommend` is the only serial call on the page — without an
+    order there is nothing to hydrate — so it falls back to the cached page if
+    one is held and returns `503` if not.
+
+    All feeds are cursor-paginated, never offset-paginated.
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        An access token issued by `auth`, verified offline against the published
+        key set.
+
+security:
+  - bearerAuth: []
+
+paths:
+  /feed/home:
+    $ref: "../../internal/feed/api/openapi/paths/feed-home.yaml"
+  /feed/subscriptions:
+    $ref: "../../internal/feed/api/openapi/paths/feed-subscriptions.yaml"
+  /feed/trending:
+    $ref: "../../internal/feed/api/openapi/paths/feed-trending.yaml"
+  /feed/not-interested:
+    $ref: "../../internal/feed/api/openapi/paths/feed-not-interested.yaml"
+  /videos/{id}/related:
+    $ref: "../../internal/feed/api/openapi/paths/videos-id-related.yaml"

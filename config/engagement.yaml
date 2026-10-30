@@ -1,0 +1,40 @@
+server:
+  # Address the HTTP server listens on.
+  host: ""
+  port: 8080
+
+database:
+  host: localhost
+  port: 5432
+  user: streamy
+  password: ""
+  name: streamy_engagement
+  sslmode: disable
+
+history:
+  # Watch history is the fastest-growing table in the platform and the one
+  # with the least long-term value, so it is kept on a rolling window.
+  retention: 2160h
+
+dedupe:
+  # How long processed event ids, deleted-video and erased-user tombstones
+  # are kept. Longer than any redelivery delay and any access token.
+  retention: 720h
+
+sweep:
+  # How often expired history and dedupe rows are pruned, and the most rows
+  # one table loses per sweep.
+  interval: 1h
+  batch: 10000
+
+reconcile:
+  # How often counters are recomputed from their rows and drift reported.
+  interval: 15m
+
+subscribers:
+  # Page bounds of the GetSubscriberIDs walk behind notification fan-out.
+  defaultPage: 100
+  maxPage: 1000
+  # Whether GET /channels/{id}/subscribers lists the subscribers as well as
+  # counting them. There is no per-channel setting, so this is platform-wide.
+  publicLists: false

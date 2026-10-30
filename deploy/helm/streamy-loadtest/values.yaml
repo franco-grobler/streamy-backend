@@ -1,0 +1,62 @@
+# streamy-loadtest values. Every k6 setting is an environment variable read by
+# loadtest/lib/config.js; see loadtest/README.md for the full list.
+
+# -- The script under loadtest/ to run: main.js (the scenarios) or seed.js.
+script: main.js
+
+# -- The Streamy release to test, used to derive the default addresses below.
+target:
+  release: streamy
+  # -- Namespace of that release. Empty is this release's namespace.
+  namespace: ""
+  # -- The API. Empty is http://<release>-monolith.<namespace>:8080.
+  baseURL: ""
+  # -- Where presigned URLs are sent, keeping their signed Host header. Empty
+  # is http://<release>-garage.<namespace>:3900. Set to "-" to disable, when
+  # the store's public endpoint is reachable from inside the cluster.
+  storageEndpoint: ""
+
+# -- PROFILE: smoke, load or stress.
+profile: smoke
+# -- SCENARIOS: comma separated; empty runs them all.
+scenarios: ""
+# -- Further environment, as a name to value map: VUS, DURATION, RAMP,
+# HEARTBEAT_RATE, WATCH_SECONDS, USERNAME, PASSWORD, SEED_USERS, RUN_ID...
+env: {}
+
+# -- Hide the once-a-second progress lines, which in a pod log are noise; the
+# end-of-run summary is still printed.
+quiet: true
+
+# -- Extra arguments to `k6 run`.
+extraArgs: []
+
+prometheus:
+  # -- Stream results to Prometheus over remote write as well as stdout.
+  remoteWrite: true
+  # -- Empty is the Streamy release's Prometheus.
+  url: ""
+  trendStats: "p(50),p(95),p(99),avg,max"
+
+image:
+  repository: grafana/k6
+  tag: "2.3.0"
+  digest: sha256:2dd4756ec6e14e62778916e1eb850108e4b499304c02df56760fa0bdb0fba0b8
+  pullPolicy: IfNotPresent
+
+# -- Finished Jobs are deleted after this long; their logs with them.
+ttlSecondsAfterFinished: 86400
+# -- k6 decides pass or fail from its thresholds; a retry would only rerun it.
+backoffLimit: 0
+activeDeadlineSeconds: 21600
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 256Mi
+  limits:
+    memory: 2Gi
+
+nodeSelector: {}
+tolerations: []
+affinity: {}

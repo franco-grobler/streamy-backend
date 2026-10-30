@@ -1,0 +1,20 @@
+server:
+  # Address the HTTP server listens on.
+  host: ""
+  port: 8080
+
+database:
+  host: localhost
+  port: 5432
+  user: streamy
+  password: ""
+  name: streamy_comments
+  sslmode: disable
+
+moderation:
+  # A channel that holds suspected comments holds any comment containing one
+  # of these, ignoring case. Links are the classic spam signal.
+  suspectedPatterns:
+    - "http://"
+    - "https://"
+    - "www."

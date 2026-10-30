@@ -1,0 +1,63 @@
+# The monolith runs every module in one process against one database, with a
+# schema per module. Module-specific settings stay in config/<module>.yaml;
+# what is here is the infrastructure they share. Override any key with
+# STREAMY_MONOLITH_<KEY>, e.g. STREAMY_MONOLITH_DATABASE_HOST.
+server:
+  host: ""
+  port: 8080
+
+database:
+  host: localhost
+  port: 5432
+  user: streamy
+  password: ""
+  name: streamy_monolith
+  sslmode: disable
+  # Connection pool bounds, shared by every module.
+  maxOpenConns: 50
+  maxIdleConns: 25
+
+storage:
+  # s3 for compose and deployments, local for a single machine without an S3
+  # service.
+  backend: local
+  s3:
+    endpoint: localhost:9000
+    # The host:port clients use; it is what pre-signed URLs name.
+    publicEndpoint: ""
+    publicUseSSL: false
+    accessKey: ""
+    secretKey: ""
+    bucket: streamy
+    region: us-east-1
+    useSSL: false
+    # Create the buckets at startup if they are missing. Deployments provision
+    # them instead.
+    ensureBucket: false
+    # The bucket for images/, which everyone may read; bucket stays private.
+    # Empty keeps images in bucket.
+    publicBucket: streamy-public
+    # Where clients read public images: Garage's website endpoint, which
+    # picks the bucket by Host, so the public bucket carries an alias for
+    # each host clients use. Empty means path-style on publicEndpoint.
+    publicBaseURL: ""
+  local:
+    directory: data/blob
+    # Where clients reach the store's handler, which the monolith mounts at
+    # /blob/ on its own port.
+    baseURL: http://localhost:8080/blob
+    secret: ""
+
+bus:
+  workers: 16
+  buffer: 4096
+  maxAttempts: 5
+
+valkey:
+  # host:port of the Valkey every replica shares, for state they must agree on
+  # faster than the database answers: playback's live sessions, with
+  # STREAMY_PLAYBACK_SESSIONS_STORE=valkey. Empty connects to none, which is
+  # right for a single process.
+  address: ""
+  password: ""
+  db: 0

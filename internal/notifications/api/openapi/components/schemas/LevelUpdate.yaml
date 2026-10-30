@@ -1,0 +1,6 @@
+type: object
+required:
+  - level
+properties:
+  level:
+    $ref: "./NotificationLevel.yaml"

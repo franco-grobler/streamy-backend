@@ -1,0 +1,190 @@
+// The published contract of the video module: video metadata and the
+// visibility decision, and the events that every module caching a video keys
+// its invalidation on.
+syntax = "proto3";
+
+package streamy.video;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/franco-grobler/streamy-backend/pkg/contracts/video;video";
+
+// VideoService is the most widely consumed port in the platform: seven modules
+// hydrate videos through it, and three ask it who may watch one.
+service VideoService {
+  // GetVideos hydrates a list of videos in one call, for the same reason
+  // users.GetChannels is batched.
+  rpc GetVideos(GetVideosRequest) returns (GetVideosResponse);
+
+  // IsVisibleTo answers whether a viewer may watch each of a set of videos.
+  // It is separate from GetVideos because visibility is an authorisation
+  // question, asked on the playback path, whose answer must never be served
+  // from a cache another module keeps. It is batched so that a feed page asks
+  // once rather than once per card.
+  rpc IsVisibleTo(IsVisibleToRequest) returns (IsVisibleToResponse);
+}
+
+// Visibility is who may see a video.
+enum Visibility {
+  VISIBILITY_UNSPECIFIED = 0;
+  // Listed and watchable by anyone.
+  VISIBILITY_PUBLIC = 1;
+  // Watchable by anyone holding the link, and listed nowhere.
+  VISIBILITY_UNLISTED = 2;
+  // Watchable only by the owning channel.
+  VISIBILITY_PRIVATE = 3;
+}
+
+// Status is where a video is in its lifecycle. The transitions are the
+// module's core invariant:
+//
+//   draft → uploading → uploaded → processing → ready → published
+//                          ↓           ↓
+//                       failed      failed
+//                                                published → deleted
+//
+// ready and published are separate states so that a video can be fully
+// encoded and still invisible, which is what makes scheduling possible.
+enum Status {
+  STATUS_UNSPECIFIED = 0;
+  STATUS_DRAFT = 1;
+  STATUS_UPLOADING = 2;
+  STATUS_UPLOADED = 3;
+  STATUS_PROCESSING = 4;
+  STATUS_READY = 5;
+  STATUS_PUBLISHED = 6;
+  STATUS_FAILED = 7;
+  STATUS_DELETED = 8;
+}
+
+// VideoField names a part of a video's metadata that an update can change.
+enum VideoField {
+  VIDEO_FIELD_UNSPECIFIED = 0;
+  VIDEO_FIELD_TITLE = 1;
+  VIDEO_FIELD_DESCRIPTION = 2;
+  VIDEO_FIELD_TAGS = 3;
+  VIDEO_FIELD_CATEGORY = 4;
+  VIDEO_FIELD_THUMBNAIL = 5;
+  VIDEO_FIELD_DURATION = 6;
+  VIDEO_FIELD_CAPTIONS = 7;
+}
+
+// Video is the published view of a video's record. It carries no counters:
+// views, likes and comment counts belong to the modules that own the
+// interactions behind them.
+message Video {
+  // The video's UUID.
+  string id = 1;
+  // The publishing channel, a bare UUID owned by users.
+  string channel_id = 2;
+  string title = 3;
+  string description = 4;
+  Status status = 5;
+  Visibility visibility = 6;
+  // Zero until the source has been probed.
+  int32 duration_seconds = 7;
+  // The category's UUID, empty when uncategorised.
+  string category_id = 8;
+  repeated string tags = 9;
+  string thumbnail_url = 10;
+  // Absent until the video has been published.
+  google.protobuf.Timestamp published_at = 11;
+  google.protobuf.Timestamp updated_at = 12;
+}
+
+// GetVideosRequest names the videos to hydrate.
+message GetVideosRequest {
+  // Video UUIDs. Duplicates are tolerated and collapse to one entry.
+  repeated string video_ids = 1;
+}
+
+// GetVideosResponse maps each found video by its identifier.
+message GetVideosResponse {
+  // Keyed by video UUID. A deleted or unknown video is absent rather than an
+  // error, so one missing video cannot fail a whole page. Presence says
+  // nothing about who may watch it: that is IsVisibleTo's question.
+  map<string, Video> videos = 1;
+}
+
+// IsVisibleToRequest asks about a viewer and a set of videos.
+message IsVisibleToRequest {
+  // The public UUID of the viewer, empty for an anonymous caller.
+  string viewer_id = 1;
+  repeated string video_ids = 2;
+}
+
+// IsVisibleToResponse carries one decision per video.
+message IsVisibleToResponse {
+  // Keyed by video UUID. A video absent from the map is not visible: a caller
+  // that cannot establish visibility drops the video rather than guessing,
+  // because guessing wrong exposes a private one.
+  map<string, bool> visible = 1;
+}
+
+// VideoUploadCompleted is published on streamy.video.upload.completed when the
+// source object is finalised in storage. transcode starts a job on it.
+message VideoUploadCompleted {
+  string video_id = 1;
+  string channel_id = 2;
+  // The object-storage key of the finalised source. transcode consumes no
+  // port, so this is how it finds the file.
+  string source_object_key = 3;
+  google.protobuf.Timestamp occurred_at = 4;
+}
+
+// VideoPublished is published on streamy.video.published when a video moves
+// to the published state, whether by request or by the scheduling sweep.
+message VideoPublished {
+  string video_id = 1;
+  string channel_id = 2;
+  // The fields below are the minimum a ranking needs. recommendations consumes
+  // no port, and without them it would have to call GetVideos on its ingest
+  // path, which is the single worst decision available in this design.
+  string category_id = 3;
+  int32 duration_seconds = 4;
+  google.protobuf.Timestamp published_at = 5;
+  // Visibility at publication. notifications fans out only for a public video,
+  // and an unlisted one enters no candidate pool.
+  Visibility visibility = 6;
+  google.protobuf.Timestamp occurred_at = 7;
+}
+
+// VideoUpdated is published on streamy.video.updated when indexed metadata
+// changes.
+message VideoUpdated {
+  string video_id = 1;
+  // What moved. A consumer that does not index a listed field ignores the
+  // event, and one that does calls GetVideos for the new values.
+  repeated VideoField changed_fields = 2;
+  // Current values of the ranking features, for recommendations, which calls
+  // no port. Set whether or not they are among the changed fields.
+  string category_id = 3;
+  int32 duration_seconds = 4;
+  // Ordering matters: search discards an update older than the one it last
+  // applied, or a redelivered message would revert a newer title.
+  google.protobuf.Timestamp occurred_at = 5;
+}
+
+// VideoVisibilityChanged is published on streamy.video.visibility.changed
+// whenever visibility moves, in either direction. It matters most when a video
+// is being hidden: one that stays in a feed or an index after being made
+// private is a privacy failure.
+message VideoVisibilityChanged {
+  string video_id = 1;
+  string channel_id = 2;
+  Visibility previous = 3;
+  Visibility current = 4;
+  // Ordering matters: a video made private and then public again must end up
+  // public in every consumer, whatever order the two messages arrive in.
+  google.protobuf.Timestamp occurred_at = 5;
+}
+
+// VideoDeleted is published on streamy.video.deleted when a video is removed.
+// Every module holding rows about it deletes them.
+message VideoDeleted {
+  string video_id = 1;
+  // Carried because some consumers key rows by channel, and the video can no
+  // longer be looked up.
+  string channel_id = 2;
+  google.protobuf.Timestamp occurred_at = 3;
+}

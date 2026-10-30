@@ -1,0 +1,22 @@
+{{- /* Renders nothing; fails the release on values that cannot work. */ -}}
+{{- if not (has .Values.mode (list "monolith" "microservices")) }}
+{{- fail (printf "mode must be monolith or microservices, not %q" .Values.mode) }}
+{{- end }}
+{{- if eq .Values.mode "microservices" }}
+{{- fail "mode: microservices is not implemented yet; only mode: monolith can be deployed" }}
+{{- end }}
+{{- if not (has .Values.storage.backend (list "s3" "local")) }}
+{{- fail (printf "storage.backend must be s3 or local, not %q" .Values.storage.backend) }}
+{{- end }}
+{{- if and (eq .Values.storage.backend "local") (gt (int .Values.monolith.replicaCount) 1) (not .Values.monolith.autoscaling.enabled) }}
+{{- fail "storage.backend local keeps media on one pod's disk; use s3 with more than one replica" }}
+{{- end }}
+{{- if not (has .Values.monolith.migrations.installHook (list "auto" "pre-install" "post-install")) }}
+{{- fail "monolith.migrations.installHook must be auto, pre-install or post-install" }}
+{{- end }}
+{{- if and .Values.postgresql.enabled (eq .Values.monolith.migrations.installHook "pre-install") }}
+{{- fail "monolith.migrations.installHook pre-install cannot work with the bundled PostgreSQL, which is created after pre-install hooks run; use auto" }}
+{{- end }}
+{{- if and (not .Values.valkey.enabled) (not .Values.valkey.address) (or .Values.monolith.autoscaling.enabled (gt (int .Values.monolith.replicaCount) 1)) }}
+{{- fail "more than one monolith replica needs a shared Valkey for playback's live sessions: enable valkey or set valkey.address" }}
+{{- end }}

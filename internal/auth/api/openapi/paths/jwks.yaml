@@ -1,0 +1,18 @@
+get:
+  summary: Public keys used to verify tokens issued by this service
+  operationId: getJwks
+  security: [] # Public keys are, by definition, public
+
+  responses:
+    "200":
+      description: The current key set.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/JsonWebKeySet.yaml
+    "500":
+      description: The key set could not be assembled.
+      content:
+        application/problem+json:
+          schema:
+            $ref: ../components/schemas/Problem.yaml

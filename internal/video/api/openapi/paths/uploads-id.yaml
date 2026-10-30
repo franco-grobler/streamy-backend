@@ -1,0 +1,60 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+get:
+  summary: Session state and which parts have landed
+  operationId: getUpload
+  responses:
+    "200":
+      description: The session.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/UploadSession.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller does not own this session.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such session.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+
+delete:
+  summary: Abandon a session and abort the multipart upload
+  operationId: abortUpload
+  responses:
+    "204":
+      description: The session was abandoned and the parts discarded.
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller does not own this session.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such session.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

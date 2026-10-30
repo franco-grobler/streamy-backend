@@ -1,0 +1,64 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+put:
+  summary: Like or dislike a comment
+  operationId: setCommentRating
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/CommentRatingUpdate.yaml
+  responses:
+    "200":
+      description: The comment, with its counters updated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Comment.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such comment.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+
+delete:
+  summary: Remove the caller's rating on a comment
+  operationId: deleteCommentRating
+  responses:
+    "200":
+      description: The comment, with its counters updated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Comment.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such comment.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

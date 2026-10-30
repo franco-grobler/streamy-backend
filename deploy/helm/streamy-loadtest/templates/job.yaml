@@ -1,0 +1,118 @@
+{{- $ns := include "loadtest.targetNamespace" . }}
+{{- $release := .Values.target.release }}
+{{- $baseURL := default (printf "http://%s-monolith.%s:8080" $release $ns) .Values.target.baseURL }}
+{{- $storage := default (printf "http://%s-garage.%s:3900" $release $ns) .Values.target.storageEndpoint }}
+{{- $promURL := default (printf "http://%s-prometheus.%s:9090/api/v1/write" $release $ns) .Values.prometheus.url }}
+{{- $image := ternary (printf "%s:%s@%s" .Values.image.repository .Values.image.tag .Values.image.digest) (printf "%s:%s" .Values.image.repository .Values.image.tag) (not (empty .Values.image.digest)) }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  # A new Job per release revision, because a Job's pod template is immutable:
+  # each helm upgrade is a new run, and earlier runs stay readable until their
+  # TTL expires.
+  name: {{ include "loadtest.fullname" . }}-{{ .Release.Revision }}
+  labels:
+    {{- include "loadtest.labels" . | nindent 4 }}
+    streamy.io/script: {{ .Values.script | trimSuffix ".js" }}
+    streamy.io/profile: {{ .Values.profile }}
+spec:
+  backoffLimit: {{ .Values.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.activeDeadlineSeconds }}
+  ttlSecondsAfterFinished: {{ .Values.ttlSecondsAfterFinished }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ .Chart.Name }}
+        app.kubernetes.io/instance: {{ .Release.Name }}
+      annotations:
+        checksum/scripts: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 12345
+        runAsGroup: 12345
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: k6
+          image: {{ $image }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          workingDir: /scripts
+          args:
+            - run
+            - --no-usage-report
+            {{- if .Values.quiet }}
+            - --quiet
+            {{- end }}
+            {{- if .Values.prometheus.remoteWrite }}
+            - --out
+            - experimental-prometheus-rw
+            {{- end }}
+            {{- range .Values.extraArgs }}
+            - {{ . | quote }}
+            {{- end }}
+            - {{ .Values.script | quote }}
+          env:
+            - name: BASE_URL
+              value: {{ $baseURL | quote }}
+            {{- if ne $storage "-" }}
+            - name: STORAGE_ENDPOINT_OVERRIDE
+              value: {{ $storage | quote }}
+            {{- end }}
+            - name: PROFILE
+              value: {{ .Values.profile | quote }}
+            {{- with .Values.scenarios }}
+            - name: SCENARIOS
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if .Values.prometheus.remoteWrite }}
+            - name: K6_PROMETHEUS_RW_SERVER_URL
+              value: {{ $promURL | quote }}
+            - name: K6_PROMETHEUS_RW_TREND_STATS
+              value: {{ .Values.prometheus.trendStats | quote }}
+            {{- end }}
+            {{- range $name, $value := .Values.env }}
+            - name: {{ $name }}
+              value: {{ toString $value | quote }}
+            {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: scripts
+          configMap:
+            name: {{ include "loadtest.fullname" . }}-scripts
+            items:
+              {{- range $path, $_ := .Files.Glob "scripts/**" }}
+              {{- $rel := trimPrefix "scripts/" $path }}
+              {{- if or (hasSuffix ".js" $rel) (hasPrefix "fixtures/" $rel) }}
+              - key: {{ include "loadtest.key" $rel }}
+                path: {{ $rel }}
+              {{- end }}
+              {{- end }}
+        - name: tmp
+          emptyDir: {}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

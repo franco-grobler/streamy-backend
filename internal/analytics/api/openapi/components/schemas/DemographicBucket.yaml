@@ -1,0 +1,15 @@
+type: object
+required:
+  - value
+  - views
+properties:
+  value:
+    type: string
+  views:
+    type: integer
+    format: int64
+  share:
+    type: number
+    format: double
+    minimum: 0
+    maximum: 1

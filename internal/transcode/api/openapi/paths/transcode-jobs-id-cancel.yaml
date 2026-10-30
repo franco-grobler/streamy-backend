@@ -1,0 +1,42 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+post:
+  summary: Cancel a queued or running job
+  description: Operator only.
+  operationId: cancelJob
+  responses:
+    "200":
+      description: The cancelled job.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Job.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller is not an operator.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such job.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "409":
+      description: The job has already completed or failed.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

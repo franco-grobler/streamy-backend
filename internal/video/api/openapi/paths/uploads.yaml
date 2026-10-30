@@ -1,0 +1,45 @@
+post:
+  summary: Begin a resumable upload session
+  description: |
+    Returns pre-signed part URLs. The client sends parts straight to object
+    storage — bytes never pass through this module. Proxying them would make
+    every upload experiment a measurement of Go's I/O rather than of the
+    architecture, and would put the same constant cost into both builds.
+  operationId: createUpload
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/UploadCreate.yaml
+  responses:
+    "201":
+      description: The session, with pre-signed part URLs.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/UploadSession.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller does not own the video the session is for.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

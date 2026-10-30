@@ -1,0 +1,20 @@
+# buf: https://buf.build/docs/configuration/v2/buf-gen-yaml
+#
+# Generated Go is committed next to each .proto, so that a build needs only Go.
+# Both plugins come from devbox at pinned versions, so a regeneration is
+# byte-for-byte reproducible; run it with `just gen-contracts`.
+version: v2
+
+# Never clean: the output directory also holds the hand-written port.go and
+# doc.go files, which buf would delete along with the stale generated code.
+clean: false
+
+plugins:
+  - local: protoc-gen-go
+    out: pkg/contracts
+    opt:
+      - paths=source_relative
+  - local: protoc-gen-go-grpc
+    out: pkg/contracts
+    opt:
+      - paths=source_relative

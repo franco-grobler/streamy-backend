@@ -1,0 +1,40 @@
+server:
+  # Address the HTTP server listens on.
+  host: ""
+  port: 8088
+
+database:
+  host: localhost
+  port: 5432
+  user: streamy
+  password: ""
+  name: streamy_search
+  sslmode: disable
+
+# local inside the monolith; remote (gRPC clients) in micro-services.
+transport: remote
+
+# Public user UUIDs allowed POST /search/reindex and GET /search/index/{id}.
+# Tokens carry no role claim, so operators are named here. Empty means nobody.
+operators: []
+
+pages:
+  # Results per page when a request names none; the API caps it at 50.
+  defaultLimit: 20
+
+suggest:
+  # Completions when a request names no limit; the API caps it at 20.
+  defaultLimit: 10
+  # Deadline on recommendations.RankSuggestions. Shorter than the endpoint's
+  # own budget: a late ranking serves the local order rather than a slow one.
+  rankTimeout: 80ms
+
+reindex:
+  # Entities fetched per port call during a rebuild.
+  batch: 100
+  # Pause between batches, so a rebuild cannot saturate the modules it reads.
+  interval: 200ms
+  # How often an idle worker looks for a queued rebuild.
+  poll: 5s
+  # A running rebuild with no progress for this long is presumed dead.
+  staleAfter: 5m

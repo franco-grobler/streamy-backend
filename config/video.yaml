@@ -1,0 +1,46 @@
+server:
+  # Address the HTTP server listens on.
+  host: ""
+  port: 8082
+
+database:
+  host: localhost
+  port: 5432
+  user: streamy
+  password: ""
+  name: streamy_video
+  sslmode: disable
+
+# local inside the monolith; remote (gRPC clients) in micro-services.
+transport: remote
+
+storage:
+  # s3 or local.
+  backend: s3
+
+upload:
+  # Target part size in bytes; at least 5 MiB, and grown so that no file
+  # needs more than 10,000 parts.
+  partSize: 16777216
+  # How many pre-signed part URLs one response carries at most.
+  presignBatch: 100
+  # How long a session stays open before the sweep aborts it.
+  sessionTTL: 24h
+
+captions:
+  # Lifetime of a pre-signed caption URL.
+  urlTTL: 1h
+
+media:
+  # Lifetime of a pre-signed thumbnail or caption upload URL.
+  uploadTTL: 15m
+
+sweeps:
+  # How often scheduled publications are looked for.
+  publish: 15s
+  # How often expired upload sessions are aborted.
+  abandoned: 10m
+  # How often queued object deletions are retried.
+  deletions: 1m
+  # Rows one sweep claims at most.
+  batch: 100

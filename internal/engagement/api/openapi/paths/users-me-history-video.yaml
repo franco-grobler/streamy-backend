@@ -1,0 +1,19 @@
+parameters:
+  - name: videoId
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+delete:
+  summary: Remove one entry from the caller's watch history
+  operationId: deleteHistoryEntry
+  responses:
+    "204":
+      description: The entry was removed, or there was none.
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

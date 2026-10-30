@@ -1,0 +1,64 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+put:
+  summary: Pin a comment to the top of its thread
+  operationId: pinComment
+  responses:
+    "200":
+      description: The pinned comment.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Comment.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller is not the video's creator.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such comment.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+
+delete:
+  summary: Unpin a comment
+  operationId: unpinComment
+  responses:
+    "200":
+      description: The unpinned comment.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Comment.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller is not the video's creator.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such comment.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

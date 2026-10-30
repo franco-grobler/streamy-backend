@@ -1,0 +1,29 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    description: The user's public identifier.
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+get:
+  summary: The public part of another user's profile
+  operationId: getProfile
+  # Anonymous viewing is the common case; a token only adds the caller's own
+  # relationship to what is returned.
+  security:
+    - {}
+    - bearerAuth: []
+  responses:
+    "200":
+      description: The public profile.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/PublicProfile.yaml
+    "404":
+      description: No such user.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

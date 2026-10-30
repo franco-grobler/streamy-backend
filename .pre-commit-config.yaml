@@ -1,0 +1,33 @@
+default_install_hook_types:
+  - pre-commit
+  - commit-msg
+
+repos:
+  # Configured in _typos.toml.
+  - repo: https://github.com/crate-ci/typos
+    rev: v1.46.3
+    hooks:
+      - id: typos
+
+  - repo: https://github.com/compilerla/conventional-pre-commit
+    rev: v4.2.0
+    hooks:
+      - id: conventional-pre-commit
+        stages: [commit-msg]
+        args: [
+            --scopes,
+            # The thirteen modules of the catalogue, then the shared packages.
+            # Extend this when a module lands; see docs/design/index.md.
+            # yamllint disable-line
+            "auth,users,video,transcode,playback,engagement,comments,playlists,search,feed,notifications,analytics,recommendations,config,fs,models,monolith,cache,key-replacer,jwt,schemas,telemetry,utils,bus,outbox,pg,blob,authn,migrate,contracts",
+            --strict,
+            --verbose,
+            build,
+            chore,
+            ci,
+            docs,
+            style,
+            refactor,
+            perf,
+            test,
+          ]

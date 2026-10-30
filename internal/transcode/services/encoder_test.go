@@ -1,0 +1,181 @@
+package services
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/franco-grobler/streamy-backend/internal/transcode"
+	"github.com/franco-grobler/streamy-backend/internal/transcode/models"
+)
+
+func TestSelectLadderNeverUpscales(t *testing.T) {
+	ladder := testConfig().Ladder
+	names := func(rungs []Rung) []string {
+		var out []string
+		for _, r := range rungs {
+			out = append(out, r.Name)
+		}
+		return out
+	}
+
+	assert.Equal(t, []string{"240p", "480p", "720p"},
+		names(SelectLadder(ladder, nil, models.MediaProbe{Width: 1920, Height: 1080})))
+	assert.Equal(t, []string{"240p", "480p"},
+		names(SelectLadder(ladder, nil, models.MediaProbe{Width: 854, Height: 480})))
+	// Portrait: the short side decides.
+	assert.Equal(t, []string{"240p", "480p", "720p"},
+		names(SelectLadder(ladder, nil, models.MediaProbe{Width: 720, Height: 1280})))
+	// Restricted to requested rungs.
+	assert.Equal(t, []string{"480p"},
+		names(SelectLadder(ladder, []string{"480p"}, models.MediaProbe{Width: 1920, Height: 1080})))
+
+	// Smaller than the lowest rung: that rung, at the source's size, evened.
+	small := SelectLadder(ladder, nil, models.MediaProbe{Width: 321, Height: 181})
+	require.Len(t, small, 1)
+	assert.Equal(t, "240p", small[0].Name)
+	assert.Equal(t, 180, small[0].ShortSide)
+
+	assert.Empty(t, SelectLadder(ladder, nil, models.MediaProbe{}))
+	assert.Empty(
+		t,
+		SelectLadder(ladder, []string{"9000p"}, models.MediaProbe{Width: 1920, Height: 1080}),
+	)
+}
+
+const probeJSON = `{
+  "streams": [
+    {"codec_type": "video", "codec_name": "mjpeg", "width": 100, "height": 100,
+     "disposition": {"attached_pic": 1}},
+    {"codec_type": "video", "codec_name": "h264", "width": 1920, "height": 1080,
+     "avg_frame_rate": "30000/1001", "mime_codec_string": "avc1.640028"},
+    {"codec_type": "audio", "codec_name": "aac", "mime_codec_string": "mp4a.40.2"}
+  ],
+  "format": {"duration": "12.500000", "bit_rate": "4000000", "size": "6250000"}
+}`
+
+func TestParseProbe(t *testing.T) {
+	p, err := ParseProbe([]byte(probeJSON))
+	require.NoError(t, err)
+	assert.Equal(t, models.MediaProbe{
+		DurationSeconds: 12.5, Width: 1920, Height: 1080, FrameRate: 30000.0 / 1001,
+		VideoCodec: "h264", AudioCodec: "aac", Codecs: "avc1.640028,mp4a.40.2",
+		BitrateBps: 4_000_000, SizeBytes: 6_250_000,
+	}, p)
+	assert.True(t, p.HasAudio())
+
+	for name, input := range map[string]string{
+		"not json":    "nope",
+		"no video":    `{"streams":[{"codec_type":"audio","codec_name":"aac"}],"format":{"duration":"3"}}`,
+		"no duration": `{"streams":[{"codec_type":"video","codec_name":"h264","width":2,"height":2}],"format":{}}`,
+	} {
+		_, err := ParseProbe([]byte(input))
+		assert.ErrorIs(t, err, ErrUnencodable, name)
+	}
+
+	assert.InDelta(t, 25.0, parseRate("25"), 0.001)
+	assert.Zero(t, parseRate("1/0"))
+	assert.Zero(t, parseRate("x/1"))
+	assert.Zero(t, parseRate("1/x"))
+}
+
+func TestEncodeArgs(t *testing.T) {
+	cfg := testConfig().Encoder
+	rung := Rung{Profile: testConfig().Ladder[1], ShortSide: 480}
+
+	args := strings.Join(
+		EncodeArgs(cfg, "/in", models.MediaProbe{Width: 1920, Height: 1080, AudioCodec: "aac"},
+			rung, "/out"),
+		" ",
+	)
+	assert.Contains(t, args, "-threads 1")
+	assert.Contains(t, args, "-vf scale=-2:480")
+	assert.Contains(t, args, "-preset veryfast")
+	assert.Contains(t, args, "-b:v 1000000 -maxrate 1100000 -bufsize 2000000")
+	assert.Contains(t, args, "-force_key_frames expr:gte(t,n_forced*4)")
+	assert.Contains(t, args, "-map 0:a:0")
+	assert.Contains(t, args, "-c:a aac -b:a 128000")
+	assert.Contains(t, args, "-hls_segment_type fmp4")
+	assert.Contains(t, args, "-hls_segment_filename /out/seg_%05d.m4s")
+	assert.True(t, strings.HasSuffix(args, "/out/manifest.m3u8"))
+
+	portrait := strings.Join(
+		EncodeArgs(cfg, "/in", models.MediaProbe{Width: 1080, Height: 1920}, rung, "/out"),
+		" ",
+	)
+	assert.Contains(t, portrait, "-vf scale=480:-2")
+	assert.NotContains(t, portrait, "-c:a", "a silent source gets no audio track")
+}
+
+func TestReadProgress(t *testing.T) {
+	var got []float64
+	ReadProgress(
+		strings.NewReader("frame=1\nout_time_us=1000000\nout_time_us=N/A\nout_time_us=-1\n"+
+			"out_time_us=5000000\nprogress=end\n"),
+		4,
+		func(f float64) { got = append(got, f) },
+	)
+	assert.Equal(t, []float64{0.25, 1}, got)
+
+	ReadProgress(
+		strings.NewReader("out_time_us=1\n"),
+		0,
+		func(float64) { t.Fatal("no duration, no progress") },
+	)
+}
+
+func TestStoryboardLayout(t *testing.T) {
+	cfg := transcode.StoryboardConfig{Columns: 10, MaxTiles: 100}
+
+	assert.Equal(
+		t,
+		Storyboard{IntervalSeconds: 1, Columns: 3, Rows: 1, Tiles: 3},
+		StoryboardLayout(cfg, 3.2),
+	)
+	assert.Equal(
+		t,
+		Storyboard{IntervalSeconds: 1, Columns: 10, Rows: 5, Tiles: 45},
+		StoryboardLayout(cfg, 45),
+	)
+	assert.Equal(
+		t,
+		Storyboard{IntervalSeconds: 36, Columns: 10, Rows: 10, Tiles: 100},
+		StoryboardLayout(cfg, 3600),
+	)
+	assert.Equal(
+		t,
+		Storyboard{IntervalSeconds: 1, Columns: 1, Rows: 1, Tiles: 1},
+		StoryboardLayout(cfg, 0.4),
+	)
+}
+
+func TestFFmpegReportsMissingBinaries(t *testing.T) {
+	enc := NewFFmpeg(
+		transcode.EncoderConfig{
+			FFmpeg:  "/nonexistent/ffmpeg",
+			FFprobe: "/nonexistent/ffprobe",
+			Threads: 1,
+		},
+	)
+	ctx := context.Background()
+
+	_, err := enc.Probe(ctx, "/x")
+	require.Error(t, err)
+	assert.NotErrorIs(t, err, ErrUnencodable, "a missing ffprobe is not the file's fault")
+	require.Error(t, enc.Encode(ctx, "/x", models.MediaProbe{}, Rung{}, t.TempDir(), nil))
+	require.Error(t, enc.Thumbnail(ctx, "/x", 1, "/y"))
+	_, err = enc.Storyboard(ctx, "/x", models.MediaProbe{DurationSeconds: 1}, "/y")
+	require.Error(t, err)
+}
+
+func TestContentTypes(t *testing.T) {
+	for name, want := range map[string]string{
+		"a.m3u8": "application/vnd.apple.mpegurl", "a.mpd": "application/dash+xml",
+		"a.m4s": "video/iso.segment", "a.mp4": "video/mp4", "a.jpg": "image/jpeg", "a": "application/octet-stream",
+	} {
+		assert.Equal(t, want, contentType(name), name)
+	}
+}

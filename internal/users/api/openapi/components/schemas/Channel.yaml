@@ -1,0 +1,42 @@
+type: object
+description: |
+  A publishing identity. One-to-one with a profile today and modelled apart
+  anyway, because one-to-many is where such systems end up.
+allOf:
+  - $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/TimeStampedModel"
+  - type: object
+    required:
+      - handle
+      - title
+    properties:
+      handle:
+        type: string
+        description: The claimed handle, including its leading `@`.
+        pattern: "^@[A-Za-z0-9._-]{3,30}$"
+      title:
+        type: string
+        maxLength: 100
+      description:
+        type: string
+        maxLength: 5000
+      country:
+        type: string
+        minLength: 2
+        maxLength: 2
+      avatarUrl:
+        type: string
+        format: uri
+      bannerUrl:
+        type: string
+        format: uri
+      keywords:
+        type: array
+        maxItems: 20
+        items:
+          type: string
+          maxLength: 50
+      links:
+        type: array
+        maxItems: 10
+        items:
+          $ref: "./ChannelLink.yaml"

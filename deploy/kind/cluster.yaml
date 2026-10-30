@@ -1,0 +1,36 @@
+# A single-node kind cluster for running Streamy locally.
+#
+# One node keeps the footprint small enough for a laptop, and means the
+# ReadWriteOnce signing key volume is reachable from every pod (see the chart
+# README). The host ports below reach the NodePorts set in
+# deploy/kind/values.yaml, so the API and the object store answer on the same
+# localhost addresses that presigned URLs are issued for.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: streamy
+nodes:
+  - role: control-plane
+    # The default image of kind v0.33.0, pinned so the cluster does not change
+    # under a kind upgrade. Bump together with kind in devbox.json.
+    image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
+    extraPortMappings:
+      # The monolith's HTTP API.
+      - containerPort: 30080
+        hostPort: 8080
+        listenAddress: "127.0.0.1"
+        protocol: TCP
+      # Garage's S3 API, the address presigned URLs point at.
+      - containerPort: 30900
+        hostPort: 9000
+        listenAddress: "127.0.0.1"
+        protocol: TCP
+      # Garage's website endpoint, serving the public images bucket.
+      - containerPort: 30902
+        hostPort: 9002
+        listenAddress: "127.0.0.1"
+        protocol: TCP
+      # Prometheus.
+      - containerPort: 30090
+        hostPort: 9090
+        listenAddress: "127.0.0.1"
+        protocol: TCP

@@ -1,0 +1,42 @@
+server:
+  # Address the HTTP server listens on.
+  host: ""
+  port: 8090
+
+database:
+  host: localhost
+  port: 5432
+  user: streamy
+  password: ""
+  name: streamy_notifications
+  sslmode: disable
+
+# local inside the monolith; remote (gRPC clients) in micro-services.
+transport: remote
+
+fanout:
+  # Subscribers asked of engagement.GetSubscriberIDs per page, and so the
+  # size of one batched inbox write.
+  pageSize: 1000
+  # Fan-out jobs one instance works at once.
+  workers: 2
+  # How long a claimed job stays a worker's without progress; a worker that
+  # dies loses its job, at its persisted cursor, after this long.
+  lease: 30s
+  # How often an idle worker looks for a job.
+  poll: 1s
+
+inbox:
+  # Rolling retention. The inbox is the largest table in the platform, so
+  # this is a capacity decision rather than a product one.
+  retention: 2160h
+  # How often expired notifications are pruned, and how many at a time.
+  prune: 1h
+  pruneBatch: 10000
+
+delivery:
+  # How often the push queue is drained, and how many attempts per drain.
+  poll: 2s
+  batch: 100
+  # Attempts before a push is given up.
+  maxAttempts: 5

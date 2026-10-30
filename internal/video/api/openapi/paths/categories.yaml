@@ -1,0 +1,17 @@
+get:
+  summary: The category list
+  operationId: listCategories
+  security: [] # A fixed, public list
+  responses:
+    "200":
+      description: Every category.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/CategoryList.yaml
+    "500":
+      description: The list could not be read.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

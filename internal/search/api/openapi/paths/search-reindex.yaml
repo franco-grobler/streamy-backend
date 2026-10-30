@@ -1,0 +1,44 @@
+post:
+  summary: Rebuild all or part of the index
+  description: |
+    Operator only. A projection that cannot be rebuilt cheaply is one whose
+    schema can never change, which over the life of a system is worse than any
+    query it fails to answer.
+  operationId: reindex
+  requestBody:
+    required: false
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/ReindexRequest.yaml
+  responses:
+    "202":
+      description: The rebuild was accepted and is running.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/ReindexJob.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller is not an operator.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "409":
+      description: A rebuild is already running.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

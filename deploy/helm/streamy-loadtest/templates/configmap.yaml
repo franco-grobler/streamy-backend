@@ -1,0 +1,19 @@
+{{- /*
+The scripts in loadtest/, reached through the scripts symlink. Keys flatten the
+directory structure, and the Job's volume puts each file back at its path.
+*/ -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "loadtest.fullname" . }}-scripts
+  labels:
+    {{- include "loadtest.labels" . | nindent 4 }}
+data:
+  {{- range $path, $_ := .Files.Glob "scripts/**.js" }}
+  {{ include "loadtest.key" (trimPrefix "scripts/" $path) }}: |
+    {{- $.Files.Get $path | nindent 4 }}
+  {{- end }}
+binaryData:
+  {{- range $path, $_ := .Files.Glob "scripts/fixtures/*" }}
+  {{ include "loadtest.key" (trimPrefix "scripts/" $path) }}: {{ $.Files.Get $path | b64enc }}
+  {{- end }}

@@ -1,0 +1,29 @@
+type: object
+description: |
+  Position, quality and buffering at a moment. The endpoint returns `202` and
+  writes nothing synchronously: a heartbeat that blocked on a database write
+  would make the platform's most frequent request also one of its most
+  expensive, and would put `analytics` on the critical path of watching a video.
+required:
+  - positionSeconds
+properties:
+  positionSeconds:
+    type: number
+    format: double
+    minimum: 0
+  playbackRate:
+    type: number
+    format: float
+    minimum: 0
+    maximum: 4
+  quality:
+    type: string
+    description: The rendition profile currently selected.
+  buffering:
+    type: boolean
+  paused:
+    type: boolean
+  droppedFrames:
+    type: integer
+    format: int32
+    minimum: 0

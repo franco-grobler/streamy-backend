@@ -1,0 +1,141 @@
+// The published contract of the users module: channel lookups for the seven
+// modules that display a channel, and the lifecycle events of profiles and
+// channels.
+syntax = "proto3";
+
+package streamy.users;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/franco-grobler/streamy-backend/pkg/contracts/users;users";
+
+// UsersService answers who published something. users consumes only auth,
+// so any module may call it without creating a cycle.
+service UsersService {
+  // GetChannels hydrates a list of channels in one call. Every consumer uses
+  // it on a list, and a per-item version would turn a thirty-item page into
+  // thirty round trips in one build and thirty function calls in the other.
+  rpc GetChannels(GetChannelsRequest) returns (GetChannelsResponse);
+
+  // GetChannelByHandle resolves a handle typed into a URL or a search box.
+  rpc GetChannelByHandle(GetChannelByHandleRequest) returns (GetChannelByHandleResponse);
+
+  // GetChannelForUser finds the channel a signed-in user publishes as, so that
+  // an upload or a report can be attributed to the caller.
+  rpc GetChannelForUser(GetChannelForUserRequest) returns (GetChannelForUserResponse);
+}
+
+// Channel is the published view of a channel: what another module needs to
+// display or index it. The banner, the about page and its links stay inside
+// the module, because no other module renders them.
+message Channel {
+  // The channel's UUID.
+  string id = 1;
+  // The public UUID of the user who owns the channel, as issued by auth.
+  string user_id = 2;
+  // The claimed handle, including its leading `@`.
+  string handle = 3;
+  string title = 4;
+  string description = 5;
+  // An ISO 3166-1 alpha-2 country code, empty when unset.
+  string country = 6;
+  string avatar_url = 7;
+  // Free-text keywords. Carried because search indexes them.
+  repeated string keywords = 8;
+  google.protobuf.Timestamp created_at = 9;
+}
+
+// GetChannelsRequest names the channels to hydrate.
+message GetChannelsRequest {
+  // Channel UUIDs. Duplicates are tolerated and collapse to one entry.
+  repeated string channel_ids = 1;
+}
+
+// GetChannelsResponse maps each found channel by its identifier.
+message GetChannelsResponse {
+  // Keyed by channel UUID. An identifier with no channel is absent rather than
+  // an error, so one deleted channel cannot fail a whole page.
+  map<string, Channel> channels = 1;
+}
+
+// GetChannelByHandleRequest names a handle.
+message GetChannelByHandleRequest {
+  // The handle, with or without its leading `@`; matching ignores case.
+  string handle = 1;
+}
+
+// GetChannelByHandleResponse carries the channel holding the handle.
+message GetChannelByHandleResponse {
+  // Absent when no channel holds the handle. A miss is an answer rather than
+  // an error, so it is not counted against the provider's circuit breaker.
+  Channel channel = 1;
+}
+
+// GetChannelForUserRequest names a user.
+message GetChannelForUserRequest {
+  // The public UUID of the user, as issued by auth.
+  string user_id = 1;
+}
+
+// GetChannelForUserResponse carries the user's channel.
+message GetChannelForUserResponse {
+  // Absent when the user has not created a channel yet.
+  Channel channel = 1;
+}
+
+// ChannelField names a part of a channel that an update can change.
+enum ChannelField {
+  CHANNEL_FIELD_UNSPECIFIED = 0;
+  CHANNEL_FIELD_HANDLE = 1;
+  CHANNEL_FIELD_TITLE = 2;
+  CHANNEL_FIELD_DESCRIPTION = 3;
+  CHANNEL_FIELD_COUNTRY = 4;
+  CHANNEL_FIELD_AVATAR = 5;
+  CHANNEL_FIELD_BANNER = 6;
+  CHANNEL_FIELD_KEYWORDS = 7;
+  CHANNEL_FIELD_LINKS = 8;
+}
+
+// UsersProfileCreated is published on streamy.users.profile.created when
+// registration completes: the credential exists in auth and the profile here.
+message UsersProfileCreated {
+  // The public UUID of the new user.
+  string user_id = 1;
+  // An ISO 3166-1 alpha-2 country code, empty when not given. analytics counts
+  // growth by country and calls no port on its ingest path.
+  string country = 2;
+  google.protobuf.Timestamp occurred_at = 3;
+}
+
+// UsersProfileDeleted is published on streamy.users.profile.deleted when an
+// account is deleted. Every module holding user-scoped rows cascades on it.
+message UsersProfileDeleted {
+  // The public UUID of the deleted user.
+  string user_id = 1;
+  // The channels the user owned. Carried because the cascade has to reach rows
+  // keyed by channel, and once the profile is gone there is nobody left to ask.
+  repeated string channel_ids = 2;
+  google.protobuf.Timestamp occurred_at = 3;
+}
+
+// UsersChannelCreated is published on streamy.users.channel.created.
+message UsersChannelCreated {
+  string channel_id = 1;
+  // The public UUID of the owning user.
+  string user_id = 2;
+  // The handle claimed at creation, including its leading `@`.
+  string handle = 3;
+  google.protobuf.Timestamp occurred_at = 4;
+}
+
+// UsersChannelUpdated is published on streamy.users.channel.updated when a
+// channel's title, handle or branding changes.
+message UsersChannelUpdated {
+  string channel_id = 1;
+  // What moved. search only reindexes when an indexed field is listed, and
+  // feed only refreshes cached cards when a displayed one is.
+  repeated ChannelField changed_fields = 2;
+  // Ordering matters: two quick edits may arrive in either order, and a
+  // consumer keeps the newer by comparing this against what it stored.
+  google.protobuf.Timestamp occurred_at = 3;
+}

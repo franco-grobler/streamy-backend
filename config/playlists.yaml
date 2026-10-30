@@ -1,0 +1,25 @@
+server:
+  # Address the HTTP server listens on.
+  host: ""
+  port: 8087
+
+database:
+  host: localhost
+  port: 5432
+  user: streamy
+  password: ""
+  name: streamy_playlists
+  sslmode: disable
+
+# local inside the monolith; remote (gRPC clients) in micro-services.
+transport: remote
+
+pages:
+  # Page size when a request names none; the API caps it at 100.
+  defaultLimit: 30
+
+ordering:
+  # Fractional digits a sparse position may carry. A move that would need more
+  # renumbers the playlist's items first, which streamy.playlists.rebalances
+  # counts.
+  maxScale: 32

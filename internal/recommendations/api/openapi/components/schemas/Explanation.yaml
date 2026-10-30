@@ -1,0 +1,40 @@
+type: object
+description: |
+  Why a video scores where it does for one viewer. The counterpart to `search`'s
+  `/search/index/{id}`: when a page comes out ranked oddly the question is always
+  which signal did it, and reconstructing that from logs after the fact is
+  guesswork.
+required:
+  - videoId
+  - score
+  - profile
+properties:
+  videoId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  viewerId:
+    allOf:
+      - $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+    description: Absent when the explanation was requested for a cold viewer.
+  score:
+    type: number
+    format: float
+  profile:
+    type: string
+    description: The ranking profile the score was computed under.
+  sources:
+    type: array
+    description: Which generators produced this candidate, if any.
+    items:
+      $ref: "./CandidateSource.yaml"
+  components:
+    type: array
+    items:
+      $ref: "./ScoreComponent.yaml"
+  suppressed:
+    type: boolean
+    description: Whether a not-interested signal would remove it from a page.
+  alreadyWatched:
+    type: boolean
+  cold:
+    type: boolean
+    description: Whether the viewer had no signals, making affinity contribute nothing.

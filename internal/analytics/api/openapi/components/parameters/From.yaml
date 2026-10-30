@@ -1,0 +1,10 @@
+name: from
+in: query
+required: true
+description: |
+  Start of the reporting period, inclusive. Reporting reads rollups only, never
+  raw events, so a query is bounded by the number of days in the period rather
+  than by the number of heartbeats the audience generated.
+schema:
+  type: string
+  format: date

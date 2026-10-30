@@ -1,0 +1,76 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+put:
+  summary: Select a custom thumbnail
+  operationId: setThumbnail
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/ThumbnailUpload.yaml
+  responses:
+    "200":
+      description: The selected thumbnail.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Thumbnail.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller does not own this video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+
+delete:
+  summary: Revert to a generated thumbnail
+  operationId: deleteThumbnail
+  responses:
+    "200":
+      description: The generated thumbnail now selected.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Thumbnail.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller does not own this video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

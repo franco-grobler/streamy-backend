@@ -1,0 +1,24 @@
+# SVN
+.git
+.gitignore
+.pre-commit-config.yaml
+LICENSE
+
+# Test files
+*_test.go
+
+# Deployment files
+/bin
+/deploy
+!/deploy/bin
+
+# Development files
+.direnv
+.envrc
+.golangci.yaml
+Makefile
+Justfile
+flake.lock
+flake.nix
+docker-compose.yaml
+Containerfile

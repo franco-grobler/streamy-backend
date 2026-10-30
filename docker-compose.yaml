@@ -1,0 +1,153 @@
+services:
+  # One Postgres container for local development, holding a separate database
+  # per application. Add a name to STREAMY_DATABASES to give a new application
+  # its own; the init script creates them on first start.
+  db:
+    image: postgres:17-alpine
+    hostname: db
+    restart: always
+    environment:
+      POSTGRES_USER: streamy
+      POSTGRES_PASSWORD: streamy
+      # The maintenance database. Applications use the ones below.
+      POSTGRES_DB: streamy
+      # One per module, because micro-services mode gives each its own
+      # database, plus the monolith's single database holding every schema.
+      # yamllint disable-line
+      STREAMY_DATABASES: "streamy_auth streamy_users streamy_video streamy_transcode streamy_playback streamy_engagement streamy_comments streamy_playlists streamy_search streamy_feed streamy_notifications streamy_analytics streamy_recommendations streamy_monolith"
+    ports:
+      # 5432 is left free for anything already running on the host.
+      - 15432:5432
+    healthcheck:
+      # The image runs the init scripts before it accepts connections, so
+      # readiness means every application database exists.
+      test: ["CMD-SHELL", "pg_isready -U streamy -d streamy"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./deploy/postgres:/docker-entrypoint-initdb.d:ro
+    networks:
+      streamy-network:
+
+  # Shared fast state for every replica of the monolith: playback's live
+  # sessions. Point a monolith at it with STREAMY_MONOLITH_VALKEY_ADDRESS=valkey:6379
+  # (localhost:16379 from the host) and STREAMY_PLAYBACK_SESSIONS_STORE=valkey.
+  # No persistence: everything in it is rebuilt from the database.
+  valkey:
+    image: valkey/valkey:8.1.4-alpine@sha256:e706d1213aaba6896c162bb6a3a9e1894e1a435f28f8f856d14fab2e10aa098b
+    hostname: valkey
+    restart: always
+    command: ["valkey-server", "--save", "", "--appendonly", "no", "--maxmemory-policy", "noeviction"]
+    ports:
+      # 6379 is left free for anything already running on the host.
+      - 16379:6379
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks:
+      streamy-network:
+
+  auth-migrator:
+    build:
+      args:
+        MODULE: "auth/migrator"
+      context: .
+      dockerfile: deploy/Containerfile
+      # The unreleased go-api-gen that go.mod's replace points at; drop this
+      # with the replace once v0.3.0 is tagged.
+      additional_contexts:
+        go-api-gen: ../../go-api-gen/date-params
+    depends_on:
+      db:
+        condition: service_healthy
+    environment: &auth-env
+      STREAMY_AUTH_DATABASE_HOST: db
+      STREAMY_AUTH_DATABASE_PORT: 5432
+      STREAMY_AUTH_DATABASE_USER: streamy
+      STREAMY_AUTH_DATABASE_PASSWORD: streamy
+      STREAMY_AUTH_DATABASE_NAME: streamy_auth
+    restart: on-failure
+    networks:
+      streamy-network:
+
+  auth:
+    build:
+      args:
+        MODULE: "auth"
+      context: .
+      dockerfile: deploy/Containerfile
+      # The unreleased go-api-gen that go.mod's replace points at; drop this
+      # with the replace once v0.3.0 is tagged.
+      additional_contexts:
+        go-api-gen: ../../go-api-gen/date-params
+    hostname: auth
+    depends_on:
+      db:
+        condition: service_healthy
+      auth-migrator:
+        condition: service_completed_successfully
+    environment: *auth-env
+    ports:
+      - 8080:8080
+    restart: always
+    volumes:
+      # The signing keys are written by the key replacer and read here.
+      - ./config/auth/secrets:/app/config/auth/secrets
+    networks:
+      streamy-network:
+
+  key-replacer:
+    build:
+      args:
+        MODULE: "key-replacer"
+      context: .
+      dockerfile: Containerfile
+    hostname: key-replacer
+    restart: always
+    volumes:
+      - ./:/app/
+    networks:
+      streamy-network:
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib
+    volumes:
+      - ./config/otel/collector-config.yaml:/etc/otelcol-contrib/config.yaml
+    ports:
+      - 1888:1888 # pprof extension
+      - 8888:8888 # Prometheus metrics exposed by the Collector
+      - 8889:8889 # Prometheus exporter metrics
+      - 13133:13133 # health_check extension
+      - 4317:4317 # OTLP gRPC receiver
+      - 4318:4318 # OTLP http receiver
+      - 55679:55679 # zpages extension
+    networks:
+      streamy-network:
+
+  prometheus:
+    image: prom/prometheus
+    volumes:
+      - ./config/otel/prometheus.yaml:/etc/prometheus/prometheus.yml
+      - prometheus-data:/prometheus
+    ports:
+      - 9090:9090
+    networks:
+      streamy-network:
+
+networks:
+  streamy-network:
+    name: streamy-network
+    driver: bridge
+    ipam:
+      driver: default
+      config:
+        - subnet: 172.16.238.0/24
+          gateway: 172.16.238.1
+
+volumes:
+  prometheus-data:
+  db-data:

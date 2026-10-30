@@ -1,0 +1,86 @@
+{{- if and .Values.garage.enabled .Values.garage.bootstrap.enabled (eq .Values.storage.backend "s3") }}
+{{- $g := .Values.garage }}
+{{- $name := include "streamy.garage.fullname" . }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}-bootstrap
+  labels:
+    {{- include "streamy.labels" (dict "root" . "component" "garage-bootstrap") | nindent 4 }}
+  annotations:
+    # Garage is an ordinary release resource, so it can only be set up once
+    # it is running. Every step is idempotent and runs on upgrades too.
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "-5"
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: 10
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        {{- include "streamy.selectorLabels" (dict "root" . "component" "garage-bootstrap") | nindent 8 }}
+    spec:
+      {{- include "streamy.imagePullSecrets" . | nindent 6 }}
+      restartPolicy: OnFailure
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: bootstrap
+          image: {{ include "streamy.image" (dict "root" . "image" $g.bootstrap.image) }}
+          imagePullPolicy: {{ $g.bootstrap.image.pullPolicy }}
+          command: ["/bin/sh", "/bootstrap/bootstrap.sh"]
+          env:
+            - name: ADMIN
+              value: {{ printf "http://%s-headless:%d" $name (int $g.service.adminPort) | quote }}
+            - name: ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "streamy.garage.secretName" . }}
+                  key: adminToken
+            - name: ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "streamy.storage.secretName" . }}
+                  key: {{ .Values.storage.credentials.accessKeyKey }}
+            - name: SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "streamy.storage.secretName" . }}
+                  key: {{ .Values.storage.credentials.secretKeyKey }}
+            - name: BUCKET
+              value: {{ .Values.storage.bucket | quote }}
+            - name: PUBLIC_BUCKET
+              value: {{ .Values.storage.publicBucket | quote }}
+            - name: PUBLIC_ALIASES
+              value: {{ include "streamy.garage.publicAliases" . | quote }}
+            - name: CAPACITY
+              value: {{ int64 $g.capacity | quote }}
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: bootstrap
+              mountPath: /bootstrap
+              readOnly: true
+      volumes:
+        - name: bootstrap
+          configMap:
+            name: {{ $name }}
+            items:
+              - key: bootstrap.sh
+                path: bootstrap.sh
+{{- end }}

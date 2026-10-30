@@ -1,0 +1,66 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+post:
+  summary: Finalise the object and hand off to encoding
+  description: |
+    Completes the multipart upload and publishes
+    `streamy.video.upload.completed`, which is what starts a transcode job.
+    The event is written to the outbox in the same transaction as the state
+    change, so a crash between the two cannot lose it.
+  operationId: completeUpload
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/UploadComplete.yaml
+  responses:
+    "200":
+      description: The completed session and the video it produced.
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - video
+              - upload
+            properties:
+              video:
+                $ref: ../components/schemas/Video.yaml
+              upload:
+                $ref: ../components/schemas/UploadSession.yaml
+    "400":
+      description: The request body failed validation, or a part is missing.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller does not own this session.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such session.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "409":
+      description: The session has expired or was already completed.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

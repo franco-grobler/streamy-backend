@@ -1,0 +1,70 @@
+server:
+  # Address the HTTP server listens on.
+  host: ""
+  port: 8091
+
+database:
+  host: localhost
+  port: 5432
+  user: streamy
+  password: ""
+  name: streamy_analytics
+  sslmode: disable
+
+# local inside the monolith; remote (gRPC clients) in micro-services.
+transport: remote
+
+ingest:
+  # Flush the ingest buffer once this many rows wait. Measured best at about
+  # 2000 (BenchmarkIngestHeartbeats); larger batches cost more per row.
+  maxRows: 2000
+  # How long to wait for more after the first event; 0 is pure group commit.
+  linger: 5ms
+  # Submissions that may wait for a flush before the bus is pushed back on.
+  queue: 4096
+
+heartbeat:
+  # The most time credited between two samples of one session.
+  maxGap: 30s
+  # Nominal time between samples, credited per playing sample in the
+  # realtime window.
+  interval: 10s
+
+rollup:
+  # How often dirty windows are looked for.
+  interval: 30s
+  # The least time between two recomputations of one hour, or one day.
+  hourlyEvery: 1m
+  dailyEvery: 15m
+  # Windows one pass claims, and how long a claim lasts.
+  batch: 16
+  lease: 5m
+  # Hourly rollups are kept this long; older periods are served daily.
+  hourlyRetention: 336h
+  # Position buckets in a retention curve.
+  retentionBuckets: 100
+  # A click this long before a view is where the view came from.
+  attributionWindow: 30m
+
+realtime:
+  # The near-real-time window, and its granularity.
+  window: 48h
+  bucket: 5m
+
+raw:
+  # Raw events are kept this long, dropped a day partition at a time.
+  retention: 4320h
+  # Future days with a partition ready.
+  partitionsAhead: 3
+  # How often partitions and windows are maintained.
+  maintenance: 1h
+
+beacons:
+  # Beacons one client may report per minute.
+  perMinute: 600
+  # How far a beacon's time may be from the server's.
+  maxSkew: 24h
+
+reporting:
+  # The longest period one report covers.
+  maxDays: 366

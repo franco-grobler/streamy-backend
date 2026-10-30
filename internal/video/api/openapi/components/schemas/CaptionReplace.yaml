@@ -1,0 +1,11 @@
+type: object
+description: Replaces the track for a language already present.
+required:
+  - objectKey
+properties:
+  label:
+    type: string
+    maxLength: 100
+  objectKey:
+    type: string
+    minLength: 1

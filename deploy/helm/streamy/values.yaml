@@ -1,0 +1,487 @@
+# Streamy Helm chart values.
+#
+# The values are split three ways, so that the micro-services build can be
+# added later without moving anything that already exists:
+#
+#   - `mode` picks the build. Only `monolith` is implemented.
+#   - `monolith` (and, later, `microservices`) hold what is specific to a build:
+#     its workloads, images, replicas, probes and scaling.
+#   - Everything else (`auth`, `database`, `storage`, `telemetry` and the
+#     bundled infrastructure) is shared by both builds, so that the two are
+#     measured against identical dependencies.
+
+# -- The build to deploy: `monolith`, or (not yet implemented) `microservices`.
+mode: monolith
+
+# -- Overrides for the generated resource names.
+nameOverride: ""
+fullnameOverride: ""
+
+global:
+  # -- Pull secrets added to every pod.
+  imagePullSecrets: []
+  # -- Labels added to every resource.
+  commonLabels: {}
+
+# =============================================================================
+# The monolith build: every module in one process.
+# =============================================================================
+monolith:
+  image:
+    repository: streamy-monolith
+    tag: dev
+    pullPolicy: IfNotPresent
+
+  # -- Arguments for `monolith serve`. The image defaults to `serve` already.
+  args: ["serve"]
+
+  # -- Ignored when autoscaling is enabled.
+  replicaCount: 2
+
+  # -- The port every module's HTTP API is served on (server.port).
+  port: 8080
+
+  service:
+    type: ClusterIP
+    port: 8080
+    # -- Only used when type is NodePort.
+    nodePort: null
+    annotations: {}
+
+  ingress:
+    enabled: false
+    className: ""
+    annotations: {}
+    hosts:
+      - host: streamy.local
+        paths:
+          - path: /
+            pathType: Prefix
+    tls: []
+
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+    # -- Set to add a memory target as well.
+    targetMemoryUtilizationPercentage: null
+
+  podDisruptionBudget:
+    enabled: true
+    # -- Set one of minAvailable or maxUnavailable.
+    minAvailable: 1
+    maxUnavailable: null
+
+  # -- Sized for a laptop kind cluster; transcoding is CPU bound, so raise the
+  # limit for real experiments.
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: "2"
+      memory: 1Gi
+
+  # -- GOMEMLIMIT for the monolith: the heap size at which Go collects
+  # aggressively rather than growing past the container's memory limit and
+  # being OOM-killed. Keep it below resources.limits.memory, with headroom
+  # for memory Go does not manage (ffmpeg runs as a child process and is not
+  # counted). Empty leaves Go's default, which ignores the limit.
+  goMemLimit: 850MiB
+
+  probes:
+    # -- Liveness checks the process only, never its dependencies, so that a
+    # database outage does not restart every replica at once.
+    liveness:
+      httpGet:
+        path: /healthz
+        port: http
+      periodSeconds: 10
+      timeoutSeconds: 2
+      failureThreshold: 3
+    # -- Readiness includes the database, so a replica that cannot reach it
+    # is taken out of the Service.
+    readiness:
+      httpGet:
+        path: /readyz
+        port: http
+      periodSeconds: 5
+      timeoutSeconds: 2
+      failureThreshold: 3
+    startup:
+      httpGet:
+        path: /healthz
+        port: http
+      periodSeconds: 2
+      failureThreshold: 30
+
+  # -- Runs `monolith migrate` to completion before the release is rolled
+  # out. See the chart README for when it is a pre- or post-install hook.
+  migrations:
+    enabled: true
+    args: ["migrate"]
+    # -- `auto`, `pre-install` or `post-install`. `auto` picks pre-install,
+    # except with the bundled PostgreSQL, which does not exist until the
+    # release is installed and so needs post-install on the first install.
+    # Upgrades always migrate before rolling out (pre-upgrade).
+    installHook: auto
+    backoffLimit: 6
+    activeDeadlineSeconds: 600
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        memory: 512Mi
+
+  # -- Extra environment variables, as a name to value map.
+  env: {}
+  # -- Extra environment variables, in the container `env` format.
+  extraEnv: []
+  # -- Extra sources, in the container `envFrom` format.
+  extraEnvFrom: []
+
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  # -- Longer than the monolith's own 15s shutdown plus the preStop pause.
+  terminationGracePeriodSeconds: 30
+  # -- Seconds to keep serving after the pod is marked terminating, while
+  # endpoints and kube-proxy catch up, so a rollout drops no requests.
+  preStopSleepSeconds: 5
+
+  # -- In-memory event bus settings (bus.*), as STREAMY_MONOLITH_BUS_*.
+  bus:
+    workers: 16
+    buffer: 4096
+    maxAttempts: 5
+
+  podSecurityContext:
+    runAsNonRoot: true
+    runAsUser: 65532
+    runAsGroup: 65532
+    fsGroup: 65532
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    allowPrivilegeEscalation: false
+    readOnlyRootFilesystem: true
+    capabilities:
+      drop: ["ALL"]
+
+  # -- Scratch space mounted at /tmp, which ffmpeg writes to.
+  tmpSizeLimit: 2Gi
+
+  serviceAccount:
+    create: true
+    name: ""
+    annotations: {}
+
+# =============================================================================
+# The micro-services build. Reserved: setting mode to microservices fails until
+# it is implemented. The intended shape, so that nothing above has to move:
+#
+#   microservices:
+#     defaults: {image: {}, resources: {}, probes: {}}   # merged into each
+#     modules:
+#       auth:  {enabled: true, replicaCount: 2, image: {repository: streamy-auth}}
+#       users: {...}                                       # one per module
+#     gateway: {...}                                       # path-prefix router
+#   nats:
+#     enabled: true                                        # JetStream bus
+#
+# Each module gets its own Deployment, migration hook and database (named by
+# database.perModule below), and reuses auth, storage and telemetry as is.
+# =============================================================================
+microservices: {}
+
+nats:
+  enabled: false
+
+# =============================================================================
+# Shared by both builds.
+# =============================================================================
+
+auth:
+  # -- The JWT signing keys, written by the key replacer and read by every
+  # replica that signs or verifies tokens. See the chart README.
+  keys:
+    # -- Where the keys are mounted (STREAMY_AUTH_JWT_SECRETS_DIRECTORY).
+    mountPath: /var/run/streamy/keys
+    persistence:
+      # -- Use an existing claim instead of creating one.
+      existingClaim: ""
+      # -- ReadWriteOnce is enough on one node. Use ReadWriteMany (NFS,
+      # CephFS, EFS, ...) when replicas are spread over several nodes.
+      accessModes: ["ReadWriteOnce"]
+      size: 16Mi
+      # -- Empty uses the cluster default.
+      storageClass: ""
+    # -- How long a pod waits at start-up for the first key to appear.
+    waitTimeoutSeconds: 180
+
+  keyReplacer:
+    enabled: true
+    image:
+      repository: streamy-key-replacer
+      tag: dev
+      pullPolicy: IfNotPresent
+    resources:
+      requests:
+        cpu: 10m
+        memory: 32Mi
+      limits:
+        memory: 128Mi
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+
+database:
+  # -- The monolith's database. Every module's schema lives in it.
+  name: streamy_monolith
+  # -- Reserved for micro-services mode: the database each module gets.
+  perModule: {}
+  user: streamy
+  # -- Used when postgresql.enabled is false.
+  host: ""
+  port: 5432
+  sslmode: disable
+  # -- The connection pool, shared by every module in the monolith. Keep
+  # maxOpenConns x replicas below postgresql.config.max_connections.
+  maxOpenConns: 50
+  maxIdleConns: 25
+  auth:
+    # -- Read the password from this secret instead of creating one.
+    existingSecret: ""
+    passwordKey: password
+    # -- Empty generates one, kept across upgrades.
+    password: ""
+
+storage:
+  # -- `s3` or `local`. The monolith's own default is local; the chart
+  # defaults to s3, the backend the experiments use.
+  backend: s3
+  # -- The private bucket: everything but images.
+  bucket: streamy
+  # -- The public bucket: everything under images/, readable by anyone.
+  publicBucket: streamy-public
+  region: us-east-1
+  # -- The address the application talks to the store on. Empty uses the
+  # bundled Garage's Service.
+  endpoint: ""
+  useSSL: false
+  # -- The address presigned URLs are issued for; it must be reachable by
+  # every client that uses them, in and out of the cluster. Empty uses the
+  # bundled Garage's in-cluster Service address. See the chart README.
+  publicEndpoint: ""
+  publicUseSSL: false
+  # -- Where clients read public images, e.g. http://localhost:9002. Empty
+  # uses the bundled Garage's website Service.
+  publicBaseURL: ""
+  # -- More hosts the public bucket answers to on the website endpoint,
+  # which picks the bucket by Host. publicBaseURL's host and the in-cluster
+  # Service are always included.
+  publicHosts: []
+  # -- The local backend: files on the pod's disk (an emptyDir), served by the
+  # monolith at /blob/. One replica only; for trying the chart without S3.
+  local:
+    directory: /var/lib/streamy/blob
+    # -- Where clients reach /blob/. Empty uses the monolith Service.
+    baseURL: ""
+    sizeLimit: 5Gi
+    # -- Signs local URLs. Empty generates one, kept across upgrades.
+    secret: ""
+  credentials:
+    # -- Read the keys from this secret instead of creating one. It needs
+    # the two keys named below.
+    existingSecret: ""
+    accessKeyKey: accessKey
+    secretKeyKey: secretKey
+    # -- Empty generates them, kept across upgrades. Garage needs an access
+    # key of GK and 24 hex digits, and a secret of 64 hex digits.
+    accessKey: ""
+    secretKey: ""
+
+telemetry:
+  # -- The OTLP endpoint. Empty uses the bundled collector when enabled, and
+  # stdout otherwise.
+  otlpEndpoint: ""
+  # -- grpc or http/protobuf.
+  otlpProtocol: grpc
+  # -- OTEL_LOGS_EXPORTER. The monolith already writes JSON logs to stderr, so
+  # its OTel logs need only go to the collector. The key replacer logs through
+  # OTel alone, so it always adds console, keeping kubectl logs useful.
+  logsExporter: otlp
+  # -- OTEL_METRIC_EXPORT_INTERVAL, in milliseconds.
+  metricExportInterval: 10000
+  # -- Resource attributes that the thesis groups results by.
+  environment: local
+  # -- A label for this experiment run (streamy.run_id).
+  runId: ""
+  # -- Extra OTEL_RESOURCE_ATTRIBUTES entries.
+  extraResourceAttributes: {}
+
+# =============================================================================
+# Bundled infrastructure. Disable any of it to use your own.
+# =============================================================================
+
+postgresql:
+  enabled: true
+  image:
+    # -- The official image, PostgreSQL 17.
+    repository: postgres
+    tag: "17.11"
+    pullPolicy: IfNotPresent
+  persistence:
+    size: 2Gi
+    storageClass: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+  # -- Passed to postgres as -c flags.
+  config:
+    max_connections: "200"
+    shared_buffers: 128MB
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+garage:
+  # -- Bundle a single-node Garage as the S3 store. It holds two buckets,
+  # storage.bucket (private: uploads, renditions, captions, read through
+  # presigned URLs) and storage.publicBucket (images, served unsigned by its
+  # website endpoint), since Garage can make a whole bucket public but not a
+  # prefix of one.
+  enabled: true
+  image:
+    repository: docker.io/dxflrs/garage
+    tag: v2.4.1
+    digest: sha256:9c96caa2612d3411acc5b0e6701fb238dbfba33e533a6d7d3d811a4b12d0d020
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    # -- The S3 API.
+    s3Port: 3900
+    # -- The website endpoint, serving storage.publicBucket.
+    webPort: 3902
+    # -- The admin API, for the bootstrap Job. Never exposed outside the
+    # cluster.
+    adminPort: 3903
+    # -- Only used when type is NodePort.
+    s3NodePort: null
+    webNodePort: null
+  persistence:
+    size: 10Gi
+    storageClass: ""
+  # -- The node's capacity in the cluster layout, in bytes. Garage spreads
+  # data by it; with one node it only needs to be non-zero.
+  capacity: 10000000000
+  # -- Garage's metadata engine.
+  dbEngine: lmdb
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+  # -- Assigns the node its layout, imports the access key, creates both
+  # buckets and opens the public one to the web, after every install and
+  # upgrade. Every step is idempotent.
+  bootstrap:
+    enabled: true
+    image:
+      # -- curl and a shell, for the admin API.
+      repository: docker.io/curlimages/curl
+      tag: 8.22.0
+      digest: sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777
+      pullPolicy: IfNotPresent
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+valkey:
+  # -- Bundle a Valkey for the state the monolith's replicas share: playback's
+  # live sessions (sessions.store valkey). Without it, and without an
+  # address below, each replica keeps its own sessions, which miscounts watch
+  # time with more than one replica.
+  enabled: true
+  # -- An external Valkey's host:port. Set it to use your own; it takes
+  # precedence over the bundled one, which you can then disable.
+  address: ""
+  # -- The database number.
+  db: 0
+  auth:
+    # -- A secret holding the password, for an external Valkey that needs
+    # one. The bundled Valkey is reachable only in-cluster and has none.
+    existingSecret: ""
+    passwordKey: password
+  image:
+    # -- The official image, 8.1.4 on Alpine, pinned by digest.
+    repository: valkey/valkey
+    tag: 8.1.4-alpine
+    digest: sha256:e706d1213aaba6896c162bb6a3a9e1894e1a435f28f8f856d14fab2e10aa098b
+    pullPolicy: IfNotPresent
+  service:
+    port: 6379
+  # -- Valkey's own memory cap, below the container limit. A live session is
+  # well under 1 KiB, so this holds hundreds of thousands. When full, writes
+  # fail rather than evict (maxmemory-policy noeviction).
+  maxmemory: 192mb
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+otelCollector:
+  enabled: true
+  image:
+    repository: otel/opentelemetry-collector-contrib
+    tag: "0.138.0"
+    pullPolicy: IfNotPresent
+  # -- Empty uses config/otel/collector-config.yaml from the repository.
+  config: {}
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+
+prometheus:
+  enabled: true
+  image:
+    repository: prom/prometheus
+    tag: v3.7.3
+    pullPolicy: IfNotPresent
+  retention: 7d
+  # -- Accept k6 results over remote write (k6 -o experimental-prometheus-rw).
+  remoteWriteReceiver: true
+  service:
+    type: ClusterIP
+    port: 9090
+    nodePort: null
+  persistence:
+    # -- Without it, metrics are lost when the pod restarts.
+    enabled: true
+    size: 4Gi
+    storageClass: ""
+  # -- Extra scrape configs, appended to the chart's.
+  extraScrapeConfigs: []
+  resources:
+    requests:
+      cpu: 50m
+      memory: 256Mi
+    limits:
+      memory: 1Gi

@@ -1,0 +1,18 @@
+{{- if not .Values.auth.keys.persistence.existingClaim }}
+{{- $p := .Values.auth.keys.persistence }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "streamy.keys.claimName" . }}
+  labels:
+    {{- include "streamy.labels" (dict "root" . "component" "auth-keys") | nindent 4 }}
+spec:
+  accessModes:
+    {{- toYaml $p.accessModes | nindent 4 }}
+  {{- with $p.storageClass }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ $p.size }}
+{{- end }}

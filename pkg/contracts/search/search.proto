@@ -1,0 +1,55 @@
+// The published contract of the search module. It publishes nothing: an index
+// is derived, and nothing downstream depends on it.
+syntax = "proto3";
+
+package streamy.search;
+
+option go_package = "github.com/franco-grobler/streamy-backend/pkg/contracts/search;search";
+
+// SearchService is provided and, today, unconsumed. feed used it for
+// related-video candidates until ranking moved to recommendations, which
+// cannot call it: search calls recommendations on the suggest path, and the
+// port graph must stay acyclic. It is kept rather than deleted, because the
+// cheapest moment to define a port is before something needs it.
+service SearchService {
+  // Query returns text-similar candidates as identifiers and scores, never as
+  // hydrated results, so that a caller hydrates through the owning modules.
+  rpc Query(QueryRequest) returns (QueryResponse);
+}
+
+// EntityType is the kind of document a hit refers to.
+enum EntityType {
+  ENTITY_TYPE_UNSPECIFIED = 0;
+  ENTITY_TYPE_VIDEO = 1;
+  ENTITY_TYPE_CHANNEL = 2;
+  ENTITY_TYPE_PLAYLIST = 3;
+}
+
+// Hit is one ranked match.
+message Hit {
+  EntityType type = 1;
+  // The UUID of the video, channel or playlist, per type.
+  string id = 2;
+  // Relevance, comparable only within one response.
+  float score = 3;
+}
+
+// QueryRequest is a full-text query.
+message QueryRequest {
+  // The query text.
+  string text = 1;
+  // The entity types to search. Empty means all of them.
+  repeated EntityType types = 2;
+  // Opaque; empty for the first page, then the previous page's next_cursor.
+  string cursor = 3;
+  // Page size. The provider caps it, and zero means its default.
+  int32 limit = 4;
+}
+
+// QueryResponse is one page of hits, best first. Only publicly visible
+// documents are indexed, so every hit is one an anonymous caller may see.
+message QueryResponse {
+  repeated Hit hits = 1;
+  // Empty on the last page.
+  string next_cursor = 2;
+}

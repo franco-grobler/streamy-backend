@@ -1,0 +1,53 @@
+get:
+  summary: The Liked Videos system playlist
+  description: |
+    A projection maintained from `streamy.engagement.rating.changed`, not a
+    view over `engagement`'s ratings. Modelling it as a playlist means every
+    list in the product is the same thing, with one implementation of ordering,
+    visibility and pagination.
+
+    It is also the most likely place in the platform for a user to notice
+    eventual consistency: a viewer likes a video and opens this list inside the
+    window the projection has not yet closed. The gap is measured as
+    `streamy.playlists.projection.lag` rather than hidden.
+  operationId: getLikedVideos
+  parameters:
+    - name: cursor
+      in: query
+      schema:
+        type: string
+    - name: limit
+      in: query
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        maximum: 100
+        default: 30
+  responses:
+    "200":
+      description: The playlist and a page of its items.
+      content:
+        application/json:
+          schema:
+            type: object
+            required:
+              - playlist
+              - items
+            properties:
+              playlist:
+                $ref: ../components/schemas/Playlist.yaml
+              items:
+                $ref: ../components/schemas/PlaylistItemPage.yaml
+    "400":
+      description: A query parameter failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

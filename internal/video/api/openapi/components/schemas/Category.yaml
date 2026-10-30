@@ -1,0 +1,13 @@
+type: object
+description: A rung of the fixed category list.
+allOf:
+  - $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/Model"
+  - type: object
+    required:
+      - name
+      - slug
+    properties:
+      name:
+        type: string
+      slug:
+        type: string

@@ -1,0 +1,18 @@
+{{- if and (eq .Values.mode "monolith") .Values.monolith.podDisruptionBudget.enabled }}
+{{- $pdb := .Values.monolith.podDisruptionBudget }}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "streamy.monolith.fullname" . }}
+  labels:
+    {{- include "streamy.labels" (dict "root" . "component" "monolith") | nindent 4 }}
+spec:
+  {{- if not (kindIs "invalid" $pdb.maxUnavailable) }}
+  maxUnavailable: {{ $pdb.maxUnavailable }}
+  {{- else }}
+  minAvailable: {{ $pdb.minAvailable }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "streamy.selectorLabels" (dict "root" . "component" "monolith") | nindent 6 }}
+{{- end }}

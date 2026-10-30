@@ -1,0 +1,56 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+post:
+  summary: Request more pre-signed part URLs
+  description: |
+    Pre-signed URLs expire. A long upload, or one resumed on a later connection,
+    asks for fresh URLs for the parts it has not yet sent.
+  operationId: createUploadParts
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/UploadPartsRequest.yaml
+  responses:
+    "200":
+      description: Fresh pre-signed URLs.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/UploadPartsResponse.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller does not own this session.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such session.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "409":
+      description: The session is no longer open.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

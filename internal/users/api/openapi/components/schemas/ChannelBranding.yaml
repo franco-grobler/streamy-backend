@@ -1,0 +1,16 @@
+type: object
+description: |
+  Avatar and banner, replaced together. The images themselves are uploaded to
+  object storage; this carries the resulting keys. See docs/design/storage.md.
+required:
+  - avatarKey
+  - bannerKey
+properties:
+  avatarKey:
+    type: string
+    description: Object key of the avatar image.
+    minLength: 1
+  bannerKey:
+    type: string
+    description: Object key of the banner image.
+    minLength: 1

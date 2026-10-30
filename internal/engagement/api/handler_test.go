@@ -1,0 +1,517 @@
+package api_test
+
+import (
+	"bytes"
+	"database/sql"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+	"uuid"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/franco-grobler/streamy-backend/internal/engagement/api"
+	"github.com/franco-grobler/streamy-backend/internal/engagement/engagementtest"
+	"github.com/franco-grobler/streamy-backend/internal/engagement/models"
+	"github.com/franco-grobler/streamy-backend/internal/engagement/services"
+	videocontract "github.com/franco-grobler/streamy-backend/pkg/contracts/video"
+	"github.com/franco-grobler/streamy-backend/pkg/outbox"
+	"github.com/franco-grobler/streamy-backend/pkg/pg"
+	"github.com/franco-grobler/streamy-backend/pkg/pg/pgtest"
+)
+
+type env struct {
+	db     *pgtest.DB
+	store  *services.Store
+	video  *engagementtest.Video
+	server http.Handler
+}
+
+func newEnv(t *testing.T, opts api.Options) *env {
+	t.Helper()
+
+	db := engagementtest.NewDB(t)
+	ob, err := outbox.New("engagement")
+	require.NoError(t, err)
+	store := services.NewStore(db.DB, ob)
+	video := engagementtest.NewVideo()
+
+	return &env{
+		db: db, store: store, video: video,
+		server: api.NewServer(api.NewService(store, store, store, video, opts),
+			engagementtest.Authenticator{}),
+	}
+}
+
+func (e *env) do(t *testing.T, method, path string, body any, token string) (int, map[string]any) {
+	t.Helper()
+
+	var data []byte
+	if body != nil {
+		var err error
+		data, err = json.Marshal(body)
+		require.NoError(t, err)
+	}
+
+	req := httptest.NewRequestWithContext(t.Context(), method, path, bytes.NewReader(data))
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+
+	rec := httptest.NewRecorder()
+	e.server.ServeHTTP(rec, req)
+
+	var out map[string]any
+	if rec.Body.Len() > 0 {
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out), rec.Body.String())
+	}
+
+	return rec.Code, out
+}
+
+func (e *env) view(t *testing.T, viewer, video uuid.UUID, at time.Time) {
+	t.Helper()
+	require.NoError(t, pg.InTx(t.Context(), e.db.DB, func(tx *sql.Tx) error {
+		return e.store.RecordView(t.Context(), tx, models.View{
+			VideoID: video, ViewerID: &viewer, RecordHistory: true, OccurredAt: at,
+		})
+	}))
+}
+
+func TestRatingAVideo(t *testing.T) {
+	e := newEnv(t, api.Options{})
+	viewer := uuid.NewV7().String()
+	video := e.video.Add(uuid.NewV7()).String()
+
+	code, body := e.do(
+		t,
+		http.MethodPut,
+		"/videos/"+video+"/rating",
+		map[string]any{"rating": "like"},
+		viewer,
+	)
+	require.Equal(t, http.StatusOK, code, body)
+	assert.Equal(t, video, body["videoId"])
+	assert.EqualValues(t, 1, body["likes"])
+	assert.Equal(t, "like", body["viewerRating"])
+
+	code, body = e.do(
+		t,
+		http.MethodPut,
+		"/videos/"+video+"/rating",
+		map[string]any{"rating": "dislike"},
+		viewer,
+	)
+	require.Equal(t, http.StatusOK, code, body)
+	assert.EqualValues(t, 0, body["likes"])
+	assert.EqualValues(t, 1, body["dislikes"])
+
+	// Anonymous stats have no viewer rating; the viewer's own do.
+	code, body = e.do(t, http.MethodGet, "/videos/"+video+"/stats", nil, "")
+	require.Equal(t, http.StatusOK, code, body)
+	assert.NotContains(t, body, "viewerRating")
+	assert.EqualValues(t, 1, body["dislikes"])
+
+	code, body = e.do(t, http.MethodGet, "/videos/"+video+"/stats", nil, viewer)
+	require.Equal(t, http.StatusOK, code)
+	assert.Equal(t, "dislike", body["viewerRating"])
+
+	code, body = e.do(t, http.MethodDelete, "/videos/"+video+"/rating", nil, viewer)
+	require.Equal(t, http.StatusOK, code, body)
+	assert.EqualValues(t, 0, body["dislikes"])
+	assert.NotContains(t, body, "viewerRating")
+}
+
+func TestRatingIsRefusedForWhatTheViewerCannotWatch(t *testing.T) {
+	e := newEnv(t, api.Options{})
+	owner, viewer := uuid.NewV7(), uuid.NewV7().String()
+	private := e.video.AddWith(uuid.NewV7(), owner, videocontract.Visibility_VISIBILITY_PRIVATE).
+		String()
+
+	code, _ := e.do(
+		t,
+		http.MethodPut,
+		"/videos/"+private+"/rating",
+		map[string]any{"rating": "like"},
+		viewer,
+	)
+	assert.Equal(t, http.StatusNotFound, code, "a private video is not rateable by others")
+
+	code, _ = e.do(
+		t,
+		http.MethodPut,
+		"/videos/"+private+"/rating",
+		map[string]any{"rating": "like"},
+		owner.String(),
+	)
+	assert.Equal(t, http.StatusOK, code, "its owner can")
+
+	missing := uuid.NewV7().String()
+	code, _ = e.do(
+		t,
+		http.MethodPut,
+		"/videos/"+missing+"/rating",
+		map[string]any{"rating": "like"},
+		viewer,
+	)
+	assert.Equal(t, http.StatusNotFound, code)
+	code, _ = e.do(t, http.MethodDelete, "/videos/"+missing+"/rating", nil, viewer)
+	assert.Equal(t, http.StatusNotFound, code)
+	code, _ = e.do(t, http.MethodGet, "/videos/"+missing+"/stats", nil, "")
+	assert.Equal(t, http.StatusNotFound, code)
+
+	// The owner may still remove a rating from a video they can no longer
+	// see; existence is all that is checked.
+	code, _ = e.do(t, http.MethodDelete, "/videos/"+private+"/rating", nil, viewer)
+	assert.Equal(t, http.StatusOK, code)
+}
+
+func TestRatingValidationAndAuthentication(t *testing.T) {
+	e := newEnv(t, api.Options{})
+	video := e.video.Add(uuid.NewV7()).String()
+	viewer := uuid.NewV7().String()
+
+	code, _ := e.do(
+		t,
+		http.MethodPut,
+		"/videos/"+video+"/rating",
+		map[string]any{"rating": "like"},
+		"",
+	)
+	assert.Equal(t, http.StatusUnauthorized, code)
+	code, _ = e.do(
+		t,
+		http.MethodPut,
+		"/videos/"+video+"/rating",
+		map[string]any{"rating": "love"},
+		viewer,
+	)
+	assert.GreaterOrEqual(t, code, 400)
+	assert.Less(t, code, 500)
+	code, _ = e.do(
+		t,
+		http.MethodPut,
+		"/videos/not-a-uuid/rating",
+		map[string]any{"rating": "like"},
+		viewer,
+	)
+	assert.GreaterOrEqual(t, code, 400)
+	assert.Less(t, code, 500)
+}
+
+// When video cannot be reached, a write that needs its answer fails with a
+// 503 rather than guessing, and a read degrades to serving engagement's own
+// data unchecked.
+func TestVideoOutagesDegradeReadsAndRefuseWrites(t *testing.T) {
+	e := newEnv(t, api.Options{})
+	viewer := uuid.NewV7()
+	video := e.video.Add(uuid.NewV7())
+	_, err := e.store.SetRating(t.Context(), viewer, video, models.RatingLike)
+	require.NoError(t, err)
+	e.view(t, viewer, video, time.Now())
+
+	e.video.SetErrs(engagementtest.Unavailable, engagementtest.Unavailable)
+
+	code, _ := e.do(t, http.MethodPut, "/videos/"+video.String()+"/rating",
+		map[string]any{"rating": "dislike"}, viewer.String())
+	assert.Equal(t, http.StatusServiceUnavailable, code)
+	code, _ = e.do(t, http.MethodDelete, "/videos/"+video.String()+"/rating", nil, viewer.String())
+	assert.Equal(t, http.StatusServiceUnavailable, code)
+
+	code, body := e.do(t, http.MethodGet, "/videos/"+video.String()+"/stats", nil, viewer.String())
+	require.Equal(t, http.StatusOK, code, body)
+	assert.EqualValues(t, 1, body["likes"])
+	assert.EqualValues(t, 1, body["views"])
+
+	code, body = e.do(t, http.MethodGet, "/users/me/history", nil, viewer.String())
+	require.Equal(t, http.StatusOK, code, body)
+	assert.Len(t, body["items"], 1, "history is served unhydrated")
+}
+
+func TestSubscriptions(t *testing.T) {
+	e := newEnv(t, api.Options{})
+	viewer := uuid.NewV7().String()
+	channels := []string{uuid.NewV7().String(), uuid.NewV7().String(), uuid.NewV7().String()}
+
+	for _, c := range channels {
+		code, body := e.do(t, http.MethodPut, "/channels/"+c+"/subscription", nil, viewer)
+		require.Equal(t, http.StatusOK, code, body)
+		assert.Equal(t, c, body["channelId"])
+		assert.NotEmpty(t, body["id"])
+		assert.NotEmpty(t, body["subscribedAt"])
+	}
+	code, again := e.do(t, http.MethodPut, "/channels/"+channels[0]+"/subscription", nil, viewer)
+	require.Equal(t, http.StatusOK, code)
+
+	code, page := e.do(t, http.MethodGet, "/users/me/subscriptions?limit=2", nil, viewer)
+	require.Equal(t, http.StatusOK, code, page)
+	require.Len(t, page["items"], 2)
+	assert.Equal(t, channels[2], page["items"].([]any)[0].(map[string]any)["channelId"])
+	code, rest := e.do(
+		t,
+		http.MethodGet,
+		"/users/me/subscriptions?cursor="+page["nextCursor"].(string),
+		nil,
+		viewer,
+	)
+	require.Equal(t, http.StatusOK, code)
+	require.Len(t, rest["items"], 1)
+	assert.Equal(t, again["id"], rest["items"].([]any)[0].(map[string]any)["id"])
+	assert.NotContains(t, rest, "nextCursor")
+
+	code, _ = e.do(t, http.MethodGet, "/users/me/subscriptions?cursor=junk!", nil, viewer)
+	assert.GreaterOrEqual(t, code, 400)
+	assert.Less(t, code, 500)
+
+	code, counted := e.do(t, http.MethodGet, "/channels/"+channels[0]+"/subscribers", nil, "")
+	require.Equal(t, http.StatusOK, code)
+	assert.EqualValues(t, 1, counted["count"])
+	assert.Equal(t, false, counted["public"])
+	assert.NotContains(t, counted, "items", "the list is private by default")
+
+	code, _ = e.do(t, http.MethodDelete, "/channels/"+channels[0]+"/subscription", nil, viewer)
+	assert.Equal(t, http.StatusNoContent, code)
+	code, _ = e.do(t, http.MethodDelete, "/channels/"+channels[0]+"/subscription", nil, viewer)
+	assert.Equal(t, http.StatusNoContent, code, "unsubscribing twice is fine")
+
+	code, counted = e.do(t, http.MethodGet, "/channels/"+channels[0]+"/subscribers", nil, "")
+	require.Equal(t, http.StatusOK, code)
+	assert.EqualValues(t, 0, counted["count"])
+
+	code, _ = e.do(t, http.MethodPut, "/channels/"+channels[0]+"/subscription", nil, "")
+	assert.Equal(t, http.StatusUnauthorized, code)
+	code, _ = e.do(t, http.MethodGet, "/users/me/subscriptions", nil, "")
+	assert.Equal(t, http.StatusUnauthorized, code)
+}
+
+func TestPublicSubscriberLists(t *testing.T) {
+	e := newEnv(t, api.Options{PublicSubscriberLists: true})
+	channel := uuid.NewV7().String()
+	for range 3 {
+		code, _ := e.do(
+			t,
+			http.MethodPut,
+			"/channels/"+channel+"/subscription",
+			nil,
+			uuid.NewV7().String(),
+		)
+		require.Equal(t, http.StatusOK, code)
+	}
+
+	code, page := e.do(t, http.MethodGet, "/channels/"+channel+"/subscribers?limit=2", nil, "")
+	require.Equal(t, http.StatusOK, code, page)
+	assert.Equal(t, true, page["public"])
+	assert.EqualValues(t, 3, page["count"])
+	require.Len(t, page["items"], 2)
+
+	code, rest := e.do(t, http.MethodGet,
+		"/channels/"+channel+"/subscribers?cursor="+page["nextCursor"].(string), nil, "")
+	require.Equal(t, http.StatusOK, code)
+	assert.Len(t, rest["items"], 1)
+
+	code, _ = e.do(t, http.MethodGet, "/channels/"+channel+"/subscribers?cursor=%25", nil, "")
+	assert.GreaterOrEqual(t, code, 400)
+	assert.Less(t, code, 500)
+	code, _ = e.do(t, http.MethodGet, "/channels/"+channel+"/subscribers?limit=5000", nil, "")
+	assert.GreaterOrEqual(t, code, 400)
+	assert.Less(t, code, 500)
+}
+
+func TestHistoryEndpoints(t *testing.T) {
+	e := newEnv(t, api.Options{})
+	viewer := uuid.NewV7()
+	token := viewer.String()
+	kept, deleted, removed := e.video.Add(
+		uuid.NewV7(),
+	), e.video.Add(
+		uuid.NewV7(),
+	), e.video.Add(
+		uuid.NewV7(),
+	)
+	now := time.Now()
+	e.view(t, viewer, kept, now.Add(-3*time.Minute))
+	e.view(t, viewer, deleted, now.Add(-2*time.Minute))
+	e.view(t, viewer, removed, now.Add(-time.Minute))
+
+	// A video deleted whose video.deleted has not arrived yet is dropped by
+	// the hydration.
+	e.video.Remove(deleted)
+
+	code, page := e.do(t, http.MethodGet, "/users/me/history", nil, token)
+	require.Equal(t, http.StatusOK, code, page)
+	items := page["items"].([]any)
+	require.Len(t, items, 2)
+	assert.Equal(t, removed.String(), items[0].(map[string]any)["videoId"])
+	assert.Equal(t, kept.String(), items[1].(map[string]any)["videoId"])
+
+	code, _ = e.do(t, http.MethodDelete, "/users/me/history/"+removed.String(), nil, token)
+	assert.Equal(t, http.StatusNoContent, code)
+	// The first page of one is the deleted video, hydrated away; the cursor
+	// still carries on past it.
+	code, page = e.do(t, http.MethodGet, "/users/me/history?limit=1", nil, token)
+	require.Equal(t, http.StatusOK, code)
+	assert.Empty(t, page["items"])
+	code, page = e.do(
+		t,
+		http.MethodGet,
+		"/users/me/history?limit=1&cursor="+page["nextCursor"].(string),
+		nil,
+		token,
+	)
+	require.Equal(t, http.StatusOK, code)
+	require.Len(t, page["items"], 1)
+	assert.Equal(t, kept.String(), page["items"].([]any)[0].(map[string]any)["videoId"])
+
+	code, _ = e.do(t, http.MethodGet, "/users/me/history?cursor=bad!", nil, token)
+	assert.GreaterOrEqual(t, code, 400)
+	assert.Less(t, code, 500)
+
+	code, settings := e.do(
+		t,
+		http.MethodPut,
+		"/users/me/history/pause",
+		map[string]any{"paused": true},
+		token,
+	)
+	require.Equal(t, http.StatusOK, code, settings)
+	assert.Equal(t, true, settings["paused"])
+	code, _ = e.do(t, http.MethodPut, "/users/me/history/pause", map[string]any{}, token)
+	assert.GreaterOrEqual(t, code, 400, "paused is required")
+
+	code, _ = e.do(t, http.MethodDelete, "/users/me/history", nil, token)
+	assert.Equal(t, http.StatusNoContent, code)
+	code, page = e.do(t, http.MethodGet, "/users/me/history", nil, token)
+	require.Equal(t, http.StatusOK, code)
+	assert.Empty(t, page["items"])
+
+	for _, req := range []struct{ method, path string }{
+		{http.MethodGet, "/users/me/history"},
+		{http.MethodDelete, "/users/me/history"},
+		{http.MethodDelete, "/users/me/history/" + kept.String()},
+	} {
+		code, _ := e.do(t, req.method, req.path, nil, "")
+		assert.Equal(t, http.StatusUnauthorized, code, req.path)
+	}
+}
+
+func TestErasedAccountsAreForbidden(t *testing.T) {
+	e := newEnv(t, api.Options{})
+	user := uuid.NewV7()
+	video := e.video.Add(uuid.NewV7()).String()
+	require.NoError(t, pg.InTx(t.Context(), e.db.DB, func(tx *sql.Tx) error {
+		return e.store.DeleteProfile(t.Context(), tx, models.ProfileDeletion{UserID: user})
+	}))
+
+	code, _ := e.do(
+		t,
+		http.MethodPut,
+		"/videos/"+video+"/rating",
+		map[string]any{"rating": "like"},
+		user.String(),
+	)
+	assert.Equal(t, http.StatusForbidden, code)
+	code, _ = e.do(
+		t,
+		http.MethodPut,
+		"/channels/"+uuid.NewV7().String()+"/subscription",
+		nil,
+		user.String(),
+	)
+	assert.Equal(t, http.StatusForbidden, code)
+}
+
+// A database failure is a 500 with its detail withheld, on every endpoint.
+func TestStoreFailuresAreInternalErrors(t *testing.T) {
+	e := newEnv(t, api.Options{PublicSubscriberLists: true})
+	viewer := uuid.NewV7().String()
+	video := e.video.Add(uuid.NewV7()).String()
+	channel := uuid.NewV7().String()
+	require.NoError(t, e.db.Close())
+
+	for _, req := range []struct {
+		method, path string
+		body         any
+	}{
+		{http.MethodPut, "/videos/" + video + "/rating", map[string]any{"rating": "like"}},
+		{http.MethodDelete, "/videos/" + video + "/rating", nil},
+		{http.MethodGet, "/videos/" + video + "/stats", nil},
+		{http.MethodPut, "/channels/" + channel + "/subscription", nil},
+		{http.MethodDelete, "/channels/" + channel + "/subscription", nil},
+		{http.MethodGet, "/channels/" + channel + "/subscribers", nil},
+		{http.MethodGet, "/users/me/subscriptions", nil},
+		{http.MethodGet, "/users/me/history", nil},
+		{http.MethodDelete, "/users/me/history", nil},
+		{http.MethodDelete, "/users/me/history/" + video, nil},
+		{http.MethodPut, "/users/me/history/pause", map[string]any{"paused": true}},
+	} {
+		code, _ := e.do(t, req.method, req.path, req.body, viewer)
+		assert.Equal(t, http.StatusInternalServerError, code, req.method+" "+req.path)
+	}
+}
+
+func TestStatsViewerRatingFailureIsAnInternalError(t *testing.T) {
+	e := newEnv(t, api.Options{})
+	video := e.video.Add(uuid.NewV7()).String()
+	// Only the second query, the viewer's own rating, can fail this way.
+	e.db.MustExec(t, `alter table engagement.ratings rename to ratings_gone`)
+
+	code, _ := e.do(t, http.MethodGet, "/videos/"+video+"/stats", nil, uuid.NewV7().String())
+	assert.Equal(t, http.StatusInternalServerError, code)
+	code, _ = e.do(t, http.MethodGet, "/videos/"+video+"/stats", nil, "")
+	assert.Equal(t, http.StatusOK, code, "an anonymous viewer never reads ratings")
+}
+
+// The generated server refuses anonymous calls to these before they reach the
+// handler; called directly, the handler still refuses them itself.
+func TestHandlersRequireACallerWhenCalledDirectly(t *testing.T) {
+	s := api.NewService(nil, nil, nil, nil, api.Options{})
+	ctx := t.Context()
+
+	calls := map[string]func() error{
+		"SetVideoRating": func() error {
+			_, err := s.SetVideoRating(ctx, api.SetVideoRatingRequest{})
+			return err
+		},
+		"DeleteVideoRating": func() error {
+			_, err := s.DeleteVideoRating(ctx, api.DeleteVideoRatingRequest{})
+			return err
+		},
+		"Subscribe": func() error {
+			_, err := s.Subscribe(ctx, api.SubscribeRequest{})
+			return err
+		},
+		"Unsubscribe": func() error {
+			_, err := s.Unsubscribe(ctx, api.UnsubscribeRequest{})
+			return err
+		},
+		"ListSubscriptions": func() error {
+			_, err := s.ListSubscriptions(ctx, api.ListSubscriptionsRequest{})
+			return err
+		},
+		"ListHistory": func() error {
+			_, err := s.ListHistory(ctx, api.ListHistoryRequest{})
+			return err
+		},
+		"ClearHistory": func() error {
+			_, err := s.ClearHistory(ctx, api.ClearHistoryRequest{})
+			return err
+		},
+		"DeleteHistoryEntry": func() error {
+			_, err := s.DeleteHistoryEntry(ctx, api.DeleteHistoryEntryRequest{})
+			return err
+		},
+		"SetHistoryPaused": func() error {
+			_, err := s.SetHistoryPaused(ctx, api.SetHistoryPausedRequest{})
+			return err
+		},
+	}
+	for name, call := range calls {
+		var problem interface{ StatusCode() int }
+		require.ErrorAs(t, call(), &problem, name)
+		assert.Equal(t, http.StatusUnauthorized, problem.StatusCode(), name)
+	}
+}

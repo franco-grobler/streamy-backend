@@ -1,0 +1,15 @@
+apiVersion: v2
+name: streamy
+description: >-
+  Streamy, the video platform of a thesis comparing a modular monolith with
+  micro-services, with the PostgreSQL, Garage and telemetry it runs against.
+type: application
+version: 0.2.0
+appVersion: "dev"
+home: https://github.com/franco-grobler/streamy-backend
+keywords:
+  - video
+  - monolith
+  - microservices
+maintainers:
+  - name: Franco Grobler

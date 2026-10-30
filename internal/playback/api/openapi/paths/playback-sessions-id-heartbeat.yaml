@@ -1,0 +1,43 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+post:
+  summary: Report position, quality and buffering
+  description: |
+    Returns `202` and writes nothing synchronously. The heartbeat is appended
+    to the session's in-memory state and published — batched, several per
+    message — as `streamy.playback.heartbeat.recorded`, the highest-rate
+    subject in the system by a wide margin.
+
+    A session crossing the view threshold here is what produces
+    `streamy.playback.view.recorded`. The threshold lives in this module so
+    the platform never has two different view counts to reconcile.
+  operationId: recordHeartbeat
+  security:
+    - {}
+    - bearerAuth: []
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/Heartbeat.yaml
+  responses:
+    "202":
+      description: The heartbeat was accepted.
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such session, or it has already ended.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

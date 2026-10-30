@@ -1,0 +1,19 @@
+type: object
+description: A partial update. An omitted property is left alone.
+minProperties: 1
+properties:
+  title:
+    type: string
+    minLength: 1
+    maxLength: 100
+  description:
+    type: string
+    maxLength: 5000
+  categoryId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  tags:
+    type: array
+    maxItems: 30
+    items:
+      type: string
+      maxLength: 50

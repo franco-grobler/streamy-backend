@@ -1,0 +1,37 @@
+post:
+  summary: Exchange a refresh token for a new token pair
+  operationId: refreshToken
+  security: [] # The refresh token itself is the credential
+
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/Refresh.yaml
+
+  responses:
+    "200":
+      description: A freshly issued token pair.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/TokenPair.yaml
+    "401":
+      description: The refresh token is expired, malformed, or not a refresh token.
+      content:
+        application/problem+json:
+          schema:
+            $ref: ../components/schemas/Problem.yaml
+    "422":
+      description: The request body is not valid JSON, or failed validation.
+      content:
+        application/problem+json:
+          schema:
+            $ref: ../components/schemas/Problem.yaml
+    "500":
+      description: The token pair could not be issued.
+      content:
+        application/problem+json:
+          schema:
+            $ref: ../components/schemas/Problem.yaml

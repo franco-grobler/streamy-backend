@@ -1,0 +1,23 @@
+get:
+  summary: The ranking profiles, and which one is active
+  description: Operator only.
+  operationId: listRankingProfiles
+  responses:
+    "200":
+      description: Every profile.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/RankingProfileList.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller is not an operator.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

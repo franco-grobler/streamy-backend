@@ -1,0 +1,67 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+put:
+  summary: Like or dislike a video
+  description: |
+    `PUT` rather than `POST`, because a rating is an idempotent statement of
+    a desired state rather than an action.
+  operationId: setVideoRating
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/RatingUpdate.yaml
+  responses:
+    "200":
+      description: The video's counters after the rating was applied.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/VideoStats.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such video, or the caller cannot see it.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+
+delete:
+  summary: Remove the caller's rating
+  operationId: deleteVideoRating
+  responses:
+    "200":
+      description: The video's counters after the rating was cleared.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/VideoStats.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

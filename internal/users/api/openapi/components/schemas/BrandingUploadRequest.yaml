@@ -1,0 +1,27 @@
+type: object
+description: |
+  Asks for a pre-signed URL to upload a channel's avatar or banner to. The key
+  is derived from the channel, never chosen by the client. `sizeBytes` is
+  advisory: object storage cannot enforce it on a pre-signed PUT, so
+  `PUT /channels/{id}/branding` checks the stored object against the same
+  limits — 6 MiB for an avatar, 10 MiB for a banner — and rejects one over.
+required:
+  - kind
+  - contentType
+  - sizeBytes
+properties:
+  kind:
+    type: string
+    enum: [avatar, banner]
+  contentType:
+    type: string
+    description: |
+      The type the client will send. It is signed into the URL, so the store
+      refuses an upload with any other `Content-Type`.
+    enum: [image/jpeg, image/png, image/webp]
+  sizeBytes:
+    type: integer
+    format: int64
+    description: Size of the image. At most 6 MiB for an avatar, 10 MiB for a banner.
+    minimum: 1
+    maximum: 10485760

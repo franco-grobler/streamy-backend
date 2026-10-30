@@ -1,0 +1,53 @@
+parameters:
+  - name: videoId
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+get:
+  summary: Everything a player needs to start
+  description: |
+    One round trip: rendition set, caption tracks, duration, signed manifest
+    URLs and the caller's resume position.
+  operationId: getPlayback
+  security:
+    - {}
+    - bearerAuth: []
+  responses:
+    "200":
+      description: The playback descriptor.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/PlaybackInfo.yaml
+    "403":
+      description: |
+        The video exists but this caller may not watch it. Distinct from
+        `404`, because an unlisted video shared with the caller is a different
+        case from one that was deleted.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such video, or it is private.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "409":
+      description: The video exists but has no renditions yet.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "503":
+      description: |
+        Visibility could not be established. The request is refused rather than
+        guessed at, because the failure mode of guessing wrong is exposing a
+        private video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

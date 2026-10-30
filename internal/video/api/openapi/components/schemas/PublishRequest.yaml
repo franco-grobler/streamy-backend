@@ -1,0 +1,11 @@
+type: object
+description: |
+  Publish now, or schedule for a future time. A video that is not yet `ready` is
+  marked awaiting publication and published when encoding completes.
+properties:
+  scheduledAt:
+    type: string
+    format: date-time
+    description: Omit to publish as soon as the video is ready.
+  visibility:
+    $ref: "./Visibility.yaml"

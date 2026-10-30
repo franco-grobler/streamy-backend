@@ -1,0 +1,15 @@
+type: object
+description: A cursor-paginated, sortable table of per-video performance.
+required:
+  - period
+  - items
+properties:
+  period:
+    $ref: "./Period.yaml"
+  items:
+    type: array
+    items:
+      $ref: "./VideoPerformance.yaml"
+  nextCursor:
+    type: string
+    description: Absent on the last page.

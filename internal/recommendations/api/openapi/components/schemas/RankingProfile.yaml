@@ -1,0 +1,30 @@
+type: object
+description: A named set of weights, one of which is active at a time.
+allOf:
+  - $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/TimeStampedModel"
+  - type: object
+    required:
+      - name
+      - active
+      - weights
+    properties:
+      name:
+        type: string
+        minLength: 1
+        maxLength: 100
+      description:
+        type: string
+        maxLength: 1000
+      active:
+        type: boolean
+      weights:
+        $ref: "./RankingWeights.yaml"
+      candidatePoolSize:
+        type: integer
+        format: int32
+        minimum: 1
+        description: |
+          How many candidates are generated before scoring. The pool is
+          over-generated against the page size so that removing suppressions
+          and already-watched videos at the end cannot shrink a page below what
+          was asked for.

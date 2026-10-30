@@ -1,0 +1,50 @@
+server:
+  # Address the HTTP server listens on.
+  host: ""
+  port: 8080
+
+database:
+  host: localhost
+  port: 5432
+  user: streamy
+  password: ""
+  name: streamy_users
+  sslmode: disable
+
+registration:
+  # How long a credential left without a profile by a failed compensation is
+  # kept, so that its owner can sign in and retry registration with the token
+  # to reconnect to it. After this the cleanup sweep deletes it.
+  orphanGrace: 24h
+
+cleanup:
+  # How often the sweep retries credential deletions auth did not accept.
+  interval: 1m
+  # How many cleanups one sweep attempts.
+  batch: 100
+
+handles:
+  # How long a released handle is held against reuse, so that a channel with
+  # an audience cannot have its handle taken the moment it is freed.
+  releaseRetention: 2160h
+  # Handles nobody may claim. Matched ignoring case.
+  reserved:
+    - "@streamy"
+    - "@admin"
+    - "@administrator"
+    - "@support"
+    - "@help"
+    - "@official"
+    - "@moderator"
+    - "@system"
+
+branding:
+  # How long a pre-signed avatar or banner upload URL is valid for.
+  uploadTTL: 15m
+
+preferences:
+  # What a viewer who has never saved preferences gets.
+  language: en
+  region: US
+  restrictedMode: false
+  autoplay: true

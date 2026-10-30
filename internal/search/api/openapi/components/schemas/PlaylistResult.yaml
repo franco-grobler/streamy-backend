@@ -1,0 +1,21 @@
+type: object
+required:
+  - id
+  - title
+properties:
+  id:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  title:
+    type: string
+  description:
+    type: string
+  channelId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  channelTitle:
+    type: string
+  itemCount:
+    type: integer
+    format: int64
+  thumbnailUrl:
+    type: string
+    format: uri

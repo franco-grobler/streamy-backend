@@ -1,0 +1,90 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    description: The top-level comment the replies hang from.
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+get:
+  summary: Replies to a comment
+  operationId: listReplies
+  security:
+    - {}
+    - bearerAuth: []
+  parameters:
+    - name: cursor
+      in: query
+      schema:
+        type: string
+    - name: limit
+      in: query
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        maximum: 100
+        default: 20
+  responses:
+    "200":
+      description: A page of replies.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/CommentPage.yaml
+    "400":
+      description: A query parameter failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such comment.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+
+post:
+  summary: Reply to a comment
+  description: |
+    A reply to a reply attaches to the same top-level parent and records who it
+    answers in `replyToChannelId`. The tree never gets a third level.
+  operationId: createReply
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/CommentCreate.yaml
+  responses:
+    "201":
+      description: The reply, published or held.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Comment.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: Comments are disabled on this channel, or the author is blocked.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such comment.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

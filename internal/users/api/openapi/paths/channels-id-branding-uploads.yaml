@@ -1,0 +1,58 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    description: The channel's identifier.
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+post:
+  summary: Get a pre-signed URL to upload a channel's avatar or banner to
+  description: |
+    The client PUTs the image to the returned URL, then passes the key to
+    `PUT /channels/{id}/branding`. The key is the channel's own
+    (`images/channels/{id}/{avatar|banner}.jpg`), whatever the image type.
+  operationId: createBrandingUpload
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/BrandingUploadRequest.yaml
+  responses:
+    "201":
+      description: Where to upload the image.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/PresignedUpload.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller does not own this channel.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such channel.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "422":
+      description: The body failed validation, or the image is larger than its kind allows.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

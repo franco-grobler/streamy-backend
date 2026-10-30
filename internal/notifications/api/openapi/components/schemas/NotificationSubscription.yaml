@@ -1,0 +1,12 @@
+type: object
+description: |
+  A viewer's bell level for one channel. This module holds the level; the
+  subscription relationship itself belongs to `engagement`.
+required:
+  - channelId
+  - level
+properties:
+  channelId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  level:
+    $ref: "./NotificationLevel.yaml"

@@ -1,0 +1,38 @@
+{{- if .Values.garage.enabled }}
+{{- $g := .Values.garage }}
+{{- $name := include "streamy.garage.fullname" . }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "streamy.labels" (dict "root" . "component" "garage") | nindent 4 }}
+data:
+  # The secrets come from GARAGE_RPC_SECRET and GARAGE_ADMIN_TOKEN.
+  garage.toml: |
+    metadata_dir = "/var/lib/garage/meta"
+    data_dir = "/var/lib/garage/data"
+    db_engine = {{ $g.dbEngine | quote }}
+    # One node holds one copy.
+    replication_factor = 1
+
+    rpc_bind_addr = "[::]:3901"
+    rpc_public_addr = "127.0.0.1:3901"
+
+    [s3_api]
+    s3_region = {{ .Values.storage.region | quote }}
+    api_bind_addr = "[::]:3900"
+
+    # Serves buckets with website access, here only the public one, chosen
+    # by the request's Host. root_domain is required but unused: the public
+    # bucket answers to its aliases instead (storage.publicHosts).
+    [s3_web]
+    bind_addr = "[::]:3902"
+    root_domain = ".web.garage.invalid"
+
+    [admin]
+    api_bind_addr = "[::]:3903"
+  # Run by the bootstrap Job against the admin API.
+  bootstrap.sh: |
+    {{- .Files.Get "files/garage-bootstrap.sh" | nindent 4 }}
+{{- end }}

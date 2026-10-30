@@ -1,0 +1,63 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  - $ref: ../components/parameters/From.yaml
+  - $ref: ../components/parameters/To.yaml
+  - $ref: ../components/parameters/Granularity.yaml
+
+get:
+  summary: Per-video performance for a channel
+  operationId: getChannelVideos
+  parameters:
+    - name: sort
+      in: query
+      schema:
+        type: string
+        enum: [views, watch-time, published, engagement]
+        default: views
+    - name: cursor
+      in: query
+      schema:
+        type: string
+    - name: limit
+      in: query
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        maximum: 100
+        default: 25
+  responses:
+    "200":
+      description: A page of the performance table.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/VideoPerformancePage.yaml
+    "400":
+      description: A query parameter failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller does not own this channel.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such channel.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

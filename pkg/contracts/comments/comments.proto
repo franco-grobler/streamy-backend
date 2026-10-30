@@ -1,0 +1,91 @@
+// The published contract of the comments module: comment counts for cards,
+// and the comment lifecycle events.
+syntax = "proto3";
+
+package streamy.comments;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/franco-grobler/streamy-backend/pkg/contracts/comments;comments";
+
+// CommentsService exposes counts only. Threads are read through the module's
+// own API, never through another module.
+service CommentsService {
+  // GetCommentCounts hydrates the comment counts for a set of videos in one
+  // call.
+  rpc GetCommentCounts(GetCommentCountsRequest) returns (GetCommentCountsResponse);
+}
+
+// FlagCause is why a comment was flagged for moderation.
+enum FlagCause {
+  FLAG_CAUSE_UNSPECIFIED = 0;
+  // The channel's policy holds every comment for review.
+  FLAG_CAUSE_POLICY = 1;
+  // The text matched one of the channel's blocked words.
+  FLAG_CAUSE_BLOCKED_WORD = 2;
+  // The author is blocked by the channel.
+  FLAG_CAUSE_BLOCKED_AUTHOR = 3;
+  // A viewer reported a published comment.
+  FLAG_CAUSE_REPORTED = 4;
+}
+
+// CommentCounts are the counts shown for one video. A message rather than a
+// bare integer, so that a further count can be added without a new method.
+message CommentCounts {
+  // Published comments, including replies. Held, rejected and deleted
+  // comments are not counted.
+  int64 total = 1;
+}
+
+// GetCommentCountsRequest names the videos to hydrate.
+message GetCommentCountsRequest {
+  repeated string video_ids = 1;
+}
+
+// GetCommentCountsResponse maps counts by video.
+message GetCommentCountsResponse {
+  // Keyed by video UUID. A video with no comments is present with a zero
+  // count; absence means the count could not be read.
+  map<string, CommentCounts> counts = 1;
+}
+
+// CommentsCommentCreated is published on streamy.comments.comment.created when
+// a comment is published — not when it is written. A comment held for review
+// has not happened as far as the rest of the platform is concerned.
+message CommentsCommentCreated {
+  string comment_id = 1;
+  string video_id = 2;
+  // The channel that owns the video, so notifications can tell the creator
+  // without first looking the video up.
+  string video_channel_id = 3;
+  // The commenting channel.
+  string author_channel_id = 4;
+  // The top-level comment this replies to, empty for a top-level comment.
+  string parent_id = 5;
+  // The author of the parent, so notifications can tell them of the reply.
+  // Empty for a top-level comment.
+  string parent_author_channel_id = 6;
+  google.protobuf.Timestamp occurred_at = 7;
+}
+
+// CommentsCommentDeleted is published on streamy.comments.comment.deleted when
+// a published comment is removed. Deletion is a state change in this module,
+// but to every consumer the comment is gone.
+message CommentsCommentDeleted {
+  string comment_id = 1;
+  string video_id = 2;
+  string video_channel_id = 3;
+  google.protobuf.Timestamp occurred_at = 4;
+}
+
+// CommentsCommentFlagged is published on streamy.comments.comment.flagged when
+// a comment is held on arrival or reported after publication. Its only
+// consumer is notifications, which tells the creator moderation is waiting.
+message CommentsCommentFlagged {
+  string comment_id = 1;
+  string video_id = 2;
+  // The channel whose moderation queue now holds the comment.
+  string video_channel_id = 3;
+  FlagCause cause = 4;
+  google.protobuf.Timestamp occurred_at = 5;
+}

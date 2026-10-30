@@ -1,0 +1,79 @@
+# The modular monolith: every module in one process, serving every HTTP API on
+# one port. Build from the repository root:
+#
+#   docker build -f deploy/monolith/Containerfile \
+#     --build-context go-api-gen=../../go-api-gen/date-params \
+#     -t streamy-monolith .
+#
+# Unlike deploy/Containerfile, which builds the per-module services onto
+# distroless, the runtime here is debian-slim: the transcode module shells out
+# to ffmpeg and ffprobe, which need a full userland and their shared libraries.
+ARG GO_VERSION=1.27.1
+ARG DEBIAN_RELEASE=trixie
+
+# go.mod may replace go-api-gen with a local checkout at
+# ../../go-api-gen/date-params (an unreleased generator fix). Pass it as a named
+# build context:
+#
+#   docker build --build-context go-api-gen=../../go-api-gen/date-params ...
+#
+# Without one, this empty stage stands in, which is all a build needs once the
+# replace is gone. GO_API_GEN_PATH is where the checkout lands; the default is
+# what ../../go-api-gen/date-params resolves to from a WORKDIR one level below /.
+FROM scratch AS go-api-gen
+
+FROM public.ecr.aws/docker/library/golang:${GO_VERSION}-${DEBIAN_RELEASE} AS builder
+
+ARG GO_API_GEN_PATH=/go-api-gen/date-params
+COPY --from=go-api-gen . ${GO_API_GEN_PATH}
+
+WORKDIR /src
+
+# cmd/monolith is part of the root module, so its go.mod and go.sum are all the
+# dependency download needs. They are copied first so that layer is only rebuilt
+# when they change. The build ignores go.work (GOWORK=off): the workspace only
+# adds cmd/key-replacer, which the monolith does not import.
+ENV GOWORK=off
+COPY go.mod go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod \
+  go mod download
+
+COPY . ./
+
+RUN --mount=type=cache,target=/go/pkg/mod \
+  --mount=type=cache,target=/root/.cache/go-build \
+  CGO_ENABLED=0 go build \
+  -trimpath \
+  -ldflags="-s -w" \
+  -o /out/monolith \
+  ./cmd/monolith
+
+FROM public.ecr.aws/docker/library/debian:${DEBIAN_RELEASE}-slim AS final
+
+# ffmpeg brings ffprobe with it. ca-certificates lets the S3 client talk TLS to
+# a real object store.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+
+# The same uid and gid as distroless' nonroot user, which the key replacer runs
+# as, so both can share the signing key volume without a chown.
+RUN groupadd --system --gid 65532 nonroot \
+  && useradd --system --uid 65532 --gid 65532 --home-dir /app \
+  --shell /usr/sbin/nologin nonroot
+
+WORKDIR /app
+
+COPY --from=builder /out/monolith /app/monolith
+COPY ./config /app/config
+# The default signing key directory, for running the image outside Kubernetes
+# with a volume mounted over it.
+RUN mkdir -p /app/config/auth/secrets \
+  && chown -R 65532:65532 /app/config/auth/secrets
+
+USER 65532:65532
+
+EXPOSE 8080
+
+ENTRYPOINT ["/app/monolith"]
+CMD ["serve"]

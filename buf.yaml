@@ -1,0 +1,39 @@
+# buf: https://buf.build/docs/configuration/v2/buf-yaml
+#
+# One module: the cross-module contracts, each in pkg/contracts/<module>/ next
+# to the hand-written port it is the wire form of. See pkg/contracts/doc.go and
+# docs/design/inter-module-communication.md.
+version: v2
+
+modules:
+  - path: pkg/contracts
+
+lint:
+  use:
+    - STANDARD
+    # The contracts are read by people deciding whether they may rely on them,
+    # so every service, RPC, message and enum must say what it is for. Fields
+    # and enum values are left to judgement: many are self-explanatory, and a
+    # rule demanding a comment on each would be met with restatements.
+    - COMMENT_SERVICE
+    - COMMENT_RPC
+    - COMMENT_MESSAGE
+    - COMMENT_ENUM
+  except:
+    # STANDARD wants package streamy.video in a directory streamy/video. The
+    # layout is fixed by docs/design/index.md instead — pkg/contracts/<module>,
+    # one Go package per module — and a streamy/ level would exist only to
+    # satisfy the rule, while making every Go import path say it twice.
+    - PACKAGE_DIRECTORY_MATCH
+    # STANDARD wants a version suffix (streamy.video.v1) on every package. The
+    # versioning rules put the version on a subject or method only once a
+    # change cannot be made additively, so that the common case stays
+    # readable; a v1 that never changes would carry no information.
+    - PACKAGE_VERSION_SUFFIX
+
+breaking:
+  use:
+    # Contracts evolve additively, so nothing that a generated client or a
+    # stored payload relies on may change. WIRE_JSON allows renames that keep
+    # numbers and JSON names, and forbids everything else.
+    - WIRE_JSON

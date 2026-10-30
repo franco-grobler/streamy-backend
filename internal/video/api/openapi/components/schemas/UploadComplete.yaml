@@ -1,0 +1,12 @@
+type: object
+description: |
+  Finalises the object and hands off to encoding by publishing
+  `streamy.video.upload.completed`.
+required:
+  - parts
+properties:
+  parts:
+    type: array
+    minItems: 1
+    items:
+      $ref: "./CompletedPart.yaml"

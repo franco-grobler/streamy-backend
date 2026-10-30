@@ -1,0 +1,42 @@
+// The published contract of the analytics module. It publishes nothing, and
+// nothing on its ingest path calls a port, which is what lets ingest keep up
+// with the heartbeat firehose.
+syntax = "proto3";
+
+package streamy.analytics;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/franco-grobler/streamy-backend/pkg/contracts/analytics;analytics";
+
+// AnalyticsService serves the one figure another module shows a viewer.
+service AnalyticsService {
+  // GetRealtimeViews returns recent view counts for a set of videos, from the
+  // near-real-time window rather than the scheduled rollups, so a video's
+  // first hours are not empty.
+  rpc GetRealtimeViews(GetRealtimeViewsRequest) returns (GetRealtimeViewsResponse);
+}
+
+// RealtimeViews is the near-real-time view count of one video. It is
+// approximate, and two figures for the same period — this and a rollup — may
+// disagree slightly.
+message RealtimeViews {
+  // Views counted in the window.
+  int64 views = 1;
+  // How far back the window reaches, at most 48 hours.
+  int32 window_hours = 2;
+  // When the window was last updated.
+  google.protobuf.Timestamp as_of = 3;
+}
+
+// GetRealtimeViewsRequest names the videos.
+message GetRealtimeViewsRequest {
+  repeated string video_ids = 1;
+}
+
+// GetRealtimeViewsResponse maps recent views by video.
+message GetRealtimeViewsResponse {
+  // Keyed by video UUID. A video with no recent views is present with a zero
+  // count; absence means the window could not be read.
+  map<string, RealtimeViews> views = 1;
+}

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "enabledPlugins": {
+    "gopls-lsp@claude-plugins-official": true
+  },
+  "permissions": {
+    "allow": [
+      "Bash(devbox run:*)",
+      "Bash(devbox install:*)",
+      "Bash(just:*)",
+      "Bash(docker compose:*)",
+      "Bash(docker build:*)",
+      "Bash(kind get:*)",
+      "Bash(kubectl get:*)",
+      "Bash(kubectl describe:*)",
+      "Bash(kubectl logs:*)",
+      "Bash(helm lint:*)",
+      "Bash(helm template:*)",
+      "Bash(kind load:*)",
+      "Bash(kubectl wait:*)",
+      "Bash(kubectl port-forward:*)",
+      "Bash(kubeconform:*)",
+      "Bash(k6 run:*)",
+      "Bash(k6 inspect:*)",
+      "Bash(./deploy/kind/up.sh:*)",
+      "Bash(deploy/kind/up.sh:*)"
+    ]
+  }
+}

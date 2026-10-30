@@ -1,0 +1,51 @@
+get:
+  summary: The current trending snapshot
+  description: |
+    Operator only. `feed` serves trending to viewers at `/feed/trending` by
+    hydrating what this returns; this endpoint exists to inspect the ranking
+    itself, without the content wrapped around it.
+  operationId: getTrendingSnapshot
+  parameters:
+    - name: region
+      in: query
+      required: true
+      schema:
+        type: string
+        minLength: 2
+        maxLength: 2
+    - name: categoryId
+      in: query
+      description: Omit for the all-category snapshot.
+      schema:
+        $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  responses:
+    "200":
+      description: The snapshot, and when it was computed.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/TrendingSnapshot.yaml
+    "400":
+      description: A query parameter failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller is not an operator.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No snapshot has been computed for that region and category yet.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

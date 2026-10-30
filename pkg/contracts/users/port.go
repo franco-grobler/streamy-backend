@@ -1,0 +1,37 @@
+// Package users is the published contract of the users module: channel
+// lookups for the modules that display a channel, and the lifecycle events of
+// profiles and channels.
+//
+// users is a source of identity rather than a follower of it. It consumes no
+// event, and calls only auth, so any module may depend on it without creating
+// a cycle in the port graph.
+package users
+
+import "context"
+
+// Port is the interface other modules hold for users. GetChannels is batched:
+// every consumer uses it to hydrate a list, and a per-item call would turn a
+// page into one round trip per card in the micro-services build.
+type Port interface {
+	GetChannels(ctx context.Context, req *GetChannelsRequest) (*GetChannelsResponse, error)
+	GetChannelByHandle(
+		ctx context.Context,
+		req *GetChannelByHandleRequest,
+	) (*GetChannelByHandleResponse, error)
+	GetChannelForUser(
+		ctx context.Context,
+		req *GetChannelForUserRequest,
+	) (*GetChannelForUserResponse, error)
+}
+
+// Subjects users publishes on, each carrying the payload named after it.
+const (
+	// SubjectProfileCreated carries a UsersProfileCreated.
+	SubjectProfileCreated = "streamy.users.profile.created"
+	// SubjectProfileDeleted carries a UsersProfileDeleted.
+	SubjectProfileDeleted = "streamy.users.profile.deleted"
+	// SubjectChannelCreated carries a UsersChannelCreated.
+	SubjectChannelCreated = "streamy.users.channel.created"
+	// SubjectChannelUpdated carries a UsersChannelUpdated.
+	SubjectChannelUpdated = "streamy.users.channel.updated"
+)

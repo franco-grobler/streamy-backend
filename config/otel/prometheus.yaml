@@ -1,0 +1,20 @@
+# Prometheus configuration for docker-compose.yaml. The Helm chart reuses the
+# global block and supplies its own, in-cluster, scrape targets.
+global:
+  scrape_interval: 10s
+  evaluation_interval: 10s
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets:
+          - prometheus:9090
+  # Application metrics, as exported by the collector.
+  - job_name: otel-collector
+    static_configs:
+      - targets:
+          - otel-collector:8889
+  # The collector's own health.
+  - job_name: otel-collector-internal
+    static_configs:
+      - targets:
+          - otel-collector:8888

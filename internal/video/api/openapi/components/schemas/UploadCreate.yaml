@@ -1,0 +1,21 @@
+type: object
+description: Begins a resumable session against an existing draft.
+required:
+  - videoId
+  - sizeBytes
+properties:
+  videoId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  sizeBytes:
+    type: integer
+    format: int64
+    minimum: 1
+  contentType:
+    type: string
+    maxLength: 255
+  partCount:
+    type: integer
+    format: int32
+    minimum: 1
+    maximum: 10000
+    description: How many pre-signed URLs to issue up front.

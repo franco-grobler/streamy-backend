@@ -1,0 +1,169 @@
+{{- if eq .Values.mode "monolith" }}
+{{- $m := .Values.monolith }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "streamy.monolith.fullname" . }}
+  labels:
+    {{- include "streamy.labels" (dict "root" . "component" "monolith") | nindent 4 }}
+spec:
+  {{- if not $m.autoscaling.enabled }}
+  replicas: {{ $m.replicaCount }}
+  {{- end }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      {{- include "streamy.selectorLabels" (dict "root" . "component" "monolith") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "streamy.selectorLabels" (dict "root" . "component" "monolith") | nindent 8 }}
+        streamy.io/architecture: {{ .Values.mode }}
+        {{- with $m.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        {{- with $m.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- include "streamy.imagePullSecrets" . | nindent 6 }}
+      serviceAccountName: {{ include "streamy.monolith.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ $m.terminationGracePeriodSeconds }}
+      securityContext:
+        {{- toYaml $m.podSecurityContext | nindent 8 }}
+      initContainers:
+        {{- include "streamy.waitForDatabase" . | nindent 8 }}
+        # The key replacer is the only writer of the signing keys. A replica
+        # that started before the first key existed could neither sign nor
+        # verify, so it waits for one here instead.
+        - name: wait-for-signing-key
+          image: {{ include "streamy.image" (dict "root" . "image" $m.image) }}
+          imagePullPolicy: {{ $m.image.pullPolicy }}
+          command:
+            - sh
+            - -c
+            - |
+              deadline=$(( $(date +%s) + {{ int .Values.auth.keys.waitTimeoutSeconds }} ))
+              until ls "$KEY_DIR"/*-private-key.pem >/dev/null 2>&1; do
+                if [ "$(date +%s)" -ge "$deadline" ]; then
+                  echo "no signing key appeared in $KEY_DIR; is the key replacer running?" >&2
+                  exit 1
+                fi
+                echo "waiting for a signing key in $KEY_DIR"
+                sleep 2
+              done
+              ls -l "$KEY_DIR"
+          env:
+            - name: KEY_DIR
+              value: {{ .Values.auth.keys.mountPath | quote }}
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            {{- toYaml $m.securityContext | nindent 12 }}
+          volumeMounts:
+            - name: auth-keys
+              mountPath: {{ .Values.auth.keys.mountPath }}
+              readOnly: true
+      containers:
+        - name: monolith
+          image: {{ include "streamy.image" (dict "root" . "image" $m.image) }}
+          imagePullPolicy: {{ $m.image.pullPolicy }}
+          {{- with $m.args }}
+          args:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: {{ $m.port }}
+              protocol: TCP
+          env:
+            {{- include "streamy.monolith.env" . | nindent 12 }}
+          {{- with $m.extraEnvFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $m.probes.startup }}
+          startupProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $m.probes.liveness }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $m.probes.readiness }}
+          readinessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $m.preStopSleepSeconds }}
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "{{ . }}"]
+          {{- end }}
+          resources:
+            {{- toYaml $m.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml $m.securityContext | nindent 12 }}
+          volumeMounts:
+            - name: auth-keys
+              mountPath: {{ .Values.auth.keys.mountPath }}
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            {{- if eq .Values.storage.backend "local" }}
+            - name: blob
+              mountPath: {{ .Values.storage.local.directory }}
+            {{- end }}
+      volumes:
+        - name: auth-keys
+          persistentVolumeClaim:
+            claimName: {{ include "streamy.keys.claimName" . }}
+            readOnly: true
+        - name: tmp
+          emptyDir:
+            sizeLimit: {{ $m.tmpSizeLimit }}
+        {{- if eq .Values.storage.backend "local" }}
+        - name: blob
+          emptyDir:
+            sizeLimit: {{ .Values.storage.local.sizeLimit }}
+        {{- end }}
+      {{- with $m.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $m.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if $m.affinity }}
+      affinity:
+        {{- toYaml $m.affinity | nindent 8 }}
+      {{- else }}
+      # Spread replicas over nodes where possible, so one node failing does
+      # not take every replica with it.
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    {{- include "streamy.selectorLabels" (dict "root" . "component" "monolith") | nindent 20 }}
+      {{- end }}
+      {{- with $m.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

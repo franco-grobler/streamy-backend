@@ -1,0 +1,150 @@
+# The recommendations module. Override any key with
+# STREAMY_RECOMMENDATIONS_<KEY>, e.g. STREAMY_RECOMMENDATIONS_JOBS_CONCURRENCY.
+# See docs/design/recommendations.md.
+
+# User UUIDs allowed on the operator endpoints (trending, profiles, recompute,
+# explain). Comma-separated in the environment.
+operators: []
+
+# The profile made active on a fresh database. Afterwards the active profile
+# is switched with PUT /recommendations/profiles/active and kept in the
+# database, so every replica ranks with the same one.
+activeProfile: default
+
+# Named weight sets: the arms of an experiment. Every term is in [0, 1]
+# before its weight; diversityPenalty is subtracted once per earlier item
+# from the same channel. candidatePoolSize bounds each candidate source and
+# is over-generated against the page size, so the final filter cannot
+# shrink a page below what was asked for.
+profiles:
+  - name: default
+    description: Balanced recency, popularity and affinity.
+    weights:
+      recency: 1
+      popularity: 1
+      affinity: 2
+      covisitation: 3
+      diversityPenalty: 0.3
+    candidatePoolSize: 200
+  - name: popular
+    description: Popularity first; the personalisation-free control arm.
+    weights:
+      recency: 0.5
+      popularity: 2
+      affinity: 0
+      covisitation: 1
+      diversityPenalty: 0.3
+    candidatePoolSize: 200
+
+ranking:
+  defaultLimit: 30
+  maxLimit: 100
+  # The age at which the recency term halves.
+  recencyHalfLife: 48h
+  # Engagement at which popularity saturates, on a log scale.
+  popularityCeiling: 1000000
+  # How far back the home sources reach.
+  freshWindow: 720h
+  # How many of a viewer's strongest categories and channels the affinity
+  # source queries.
+  affinityTopK: 5
+
+signals:
+  # A year-old interest stops outranking last week's.
+  halfLife: 336h
+  # The model is bounded per viewer, because it is read on every page.
+  maxCategories: 20
+  maxChannels: 50
+  viewWeight: 1
+  likeWeight: 2
+  dislikeWeight: -1
+  subscribeWeight: 3
+  # The decay job forgets an interest that has faded below this.
+  minWeight: 0.01
+  # Views are kept this long for the watched filter, trending and
+  # co-visitation.
+  viewRetention: 720h
+
+trending:
+  window: 48h
+  halfLife: 12h
+  # A like counts as this many views.
+  likeWeight: 2
+  size: 200
+  # The platform-wide snapshot. No consumed event carries a viewer's region
+  # yet, so it is the one every request falls back to.
+  globalRegion: ZZ
+
+covisitation:
+  lookback: 168h
+  # Two views by one viewer this close together count as one session.
+  window: 1h
+  # Related videos kept per video; the rest are dropped at rebuild.
+  topK: 20
+
+jobs:
+  trendingInterval: 5m
+  covisitationInterval: 15m
+  decayInterval: 1h
+  # Rebuilds run at once by this process; replicas share the queue.
+  concurrency: 1
+  pollInterval: 2s
+  # A worker that dies is noticed this long after it took a job.
+  leaseDuration: 5m
+  # Finished jobs are kept this long for inspection.
+  retention: 24h
+
+suggest:
+  # The most RankSuggestions spends reading signals before it returns the
+  # local order. search calls it on a shorter deadline still.
+  budget: 50ms
+
+# video's fixed categories (constants in migrations/video), with the words
+# that tie a search completion to one. They label affinities and order
+# suggestions; this module holds no other text.
+categories:
+  - id: 01928000-0000-7000-8000-000000000001
+    label: Film & Animation
+    keywords: [film, movie, animation, cartoon, trailer, cinema]
+  - id: 01928000-0000-7000-8000-000000000002
+    label: Autos & Vehicles
+    keywords: [car, auto, vehicle, motorcycle, truck, review]
+  - id: 01928000-0000-7000-8000-000000000003
+    label: Music
+    keywords: [music, song, album, concert, lyrics, band, remix]
+  - id: 01928000-0000-7000-8000-000000000004
+    label: Pets & Animals
+    keywords: [pet, dog, cat, animal, puppy, kitten, wildlife]
+  - id: 01928000-0000-7000-8000-000000000005
+    label: Sports
+    keywords: [sport, football, soccer, rugby, cricket, tennis, highlights]
+  - id: 01928000-0000-7000-8000-000000000006
+    label: Travel & Events
+    keywords: [travel, trip, tour, vlog, festival, event]
+  - id: 01928000-0000-7000-8000-000000000007
+    label: Gaming
+    keywords: [game, gaming, minecraft, speedrun, walkthrough, esports]
+  - id: 01928000-0000-7000-8000-000000000008
+    label: People & Blogs
+    keywords: [vlog, blog, life, day, story]
+  - id: 01928000-0000-7000-8000-000000000009
+    label: Comedy
+    keywords: [comedy, funny, standup, prank, sketch]
+  - id: 01928000-0000-7000-8000-00000000000a
+    label: Entertainment
+    keywords: [entertainment, show, celebrity, tv, series]
+  - id: 01928000-0000-7000-8000-00000000000b
+    label: News & Politics
+    keywords: [news, politics, election, debate, report]
+  - id: 01928000-0000-7000-8000-00000000000c
+    label: Howto & Style
+    keywords: [howto, tutorial, diy, makeup, fashion, recipe, cooking]
+  - id: 01928000-0000-7000-8000-00000000000d
+    label: Education
+    keywords: [education, lecture, course, lesson, learn, math, history]
+  - id: 01928000-0000-7000-8000-00000000000e
+    label: Science & Technology
+    keywords: [science, technology, tech, programming, golang, physics, space]
+  - id: 01928000-0000-7000-8000-00000000000f
+    label: Nonprofits & Activism
+    keywords: [nonprofit, charity, activism, volunteer, climate]

@@ -1,0 +1,27 @@
+type: object
+description: |
+  A new account. The credential half is created in `auth`; the profile half is
+  created here. See the registration flow in docs/design/users.md.
+required:
+  - username
+  - password
+  - displayName
+properties:
+  username:
+    type: string
+    minLength: 1
+    maxLength: 150
+  password:
+    type: string
+    format: password
+    minLength: 12
+    maxLength: 256
+  displayName:
+    type: string
+    minLength: 1
+    maxLength: 100
+  country:
+    type: string
+    description: ISO 3166-1 alpha-2 country code.
+    minLength: 2
+    maxLength: 2

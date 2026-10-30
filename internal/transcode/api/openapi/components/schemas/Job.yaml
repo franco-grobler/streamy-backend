@@ -1,0 +1,56 @@
+type: object
+description: One video's encoding work.
+allOf:
+  - $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/TimeStampedModel"
+  - type: object
+    required:
+      - videoId
+      - state
+      - attempts
+    properties:
+      videoId:
+        allOf:
+          - $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+        description: |
+          A bare UUID. `video` owns that table, and in micro-services mode it
+          is in a different database.
+      state:
+        $ref: "./JobState.yaml"
+      progress:
+        type: number
+        format: float
+        minimum: 0
+        maximum: 1
+      attempts:
+        type: integer
+        format: int32
+        description: |
+          Bounded. A job exhausting its attempts is `failed`, not requeued, so
+          a file that crashes the encoder cannot consume the queue indefinitely.
+      leaseExpiresAt:
+        type: string
+        format: date-time
+        description: |
+          Renewed while the job progresses, so a slow job is not mistaken for a
+          dead one.
+      workerId:
+        type: string
+        description: The worker currently holding the lease.
+      failureReason:
+        type: string
+      probe:
+        $ref: "./MediaProbe.yaml"
+      tasks:
+        type: array
+        items:
+          $ref: "./Task.yaml"
+      renditions:
+        type: array
+        items:
+          $ref: "./Rendition.yaml"
+      startedAt:
+        type: string
+        format: date-time
+      completedAt:
+        type: string
+        format: date-time

@@ -1,0 +1,114 @@
+{{- if .Values.valkey.enabled }}
+{{- $v := .Values.valkey }}
+{{- $name := include "streamy.valkey.fullname" . }}
+# Shared fast state for the monolith's replicas: playback's live sessions.
+# A Deployment, not a StatefulSet: Valkey holds nothing the database cannot
+# rebuild (a session it loses is reseeded from PostgreSQL on its next
+# heartbeat), so it needs no volume and no stable identity. One replica,
+# recreated rather than rolled, so two never serve at once.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "streamy.labels" (dict "root" . "component" "valkey") | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "streamy.selectorLabels" (dict "root" . "component" "valkey") | nindent 4 }}
+  ports:
+    - name: valkey
+      port: {{ $v.service.port }}
+      targetPort: valkey
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "streamy.labels" (dict "root" . "component" "valkey") | nindent 4 }}
+spec:
+  replicas: 1
+  revisionHistoryLimit: 5
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "streamy.selectorLabels" (dict "root" . "component" "valkey") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "streamy.selectorLabels" (dict "root" . "component" "valkey") | nindent 8 }}
+    spec:
+      {{- include "streamy.imagePullSecrets" . | nindent 6 }}
+      automountServiceAccountToken: false
+      # The image's valkey user.
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: valkey
+          image: {{ include "streamy.image" (dict "root" . "image" $v.image) }}
+          imagePullPolicy: {{ $v.image.pullPolicy }}
+          args:
+            - valkey-server
+            - --port
+            - "6379"
+            # No persistence: see above.
+            - --save
+            - ""
+            - --appendonly
+            - "no"
+            - --maxmemory
+            - {{ $v.maxmemory | quote }}
+            # Refuse writes when full rather than evict: evicting the dirty
+            # set would silently drop writes the database is owed.
+            - --maxmemory-policy
+            - noeviction
+          ports:
+            - name: valkey
+              containerPort: 6379
+          readinessProbe:
+            exec:
+              command: ["valkey-cli", "ping"]
+            periodSeconds: 5
+            timeoutSeconds: 2
+            failureThreshold: 3
+          livenessProbe:
+            exec:
+              command: ["valkey-cli", "ping"]
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          resources:
+            {{- toYaml $v.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: data
+          emptyDir:
+            sizeLimit: 64Mi
+      {{- with $v.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $v.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $v.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

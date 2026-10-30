@@ -1,0 +1,46 @@
+parameters:
+  - name: videoId
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+put:
+  summary: Save a video for later
+  description: |
+    Idempotent, and reachable without first discovering the playlist's
+    identifier — which is the whole reason this path exists alongside
+    `/playlists/{id}/items`.
+  operationId: addToWatchLater
+  responses:
+    "200":
+      description: The item, whether it was just added or already present.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/PlaylistItem.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such video, or the caller cannot see it.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+
+delete:
+  summary: Remove a video from Watch Later
+  operationId: removeFromWatchLater
+  responses:
+    "204":
+      description: The video was removed, or was not there.
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

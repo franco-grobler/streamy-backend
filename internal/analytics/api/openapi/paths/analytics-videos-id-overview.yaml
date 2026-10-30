@@ -1,0 +1,48 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  - $ref: ../components/parameters/From.yaml
+  - $ref: ../components/parameters/To.yaml
+  - $ref: ../components/parameters/Granularity.yaml
+
+get:
+  summary: One video's headline figures
+  description: |
+    Views, watch time, average view duration and average percentage viewed.
+  operationId: getVideoOverview
+  responses:
+    "200":
+      description: One video's headline figures, over the period.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/VideoOverview.yaml
+    "400":
+      description: A query parameter failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: |
+        The caller does not own the channel this video belongs to. A creator
+        sees their own figures and nobody else's.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

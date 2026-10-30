@@ -1,0 +1,28 @@
+put:
+  summary: Stop or resume recording watch history
+  operationId: setHistoryPaused
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/HistorySettings.yaml
+  responses:
+    "200":
+      description: The stored setting.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/HistorySettings.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

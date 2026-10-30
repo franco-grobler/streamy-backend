@@ -1,0 +1,23 @@
+get:
+  summary: Queue depth and in-flight jobs
+  description: Operator only.
+  operationId: getQueue
+  responses:
+    "200":
+      description: The state of the queue.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/QueueStatus.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller is not an operator.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

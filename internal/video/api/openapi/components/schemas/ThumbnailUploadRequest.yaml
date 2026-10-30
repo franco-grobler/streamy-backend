@@ -1,0 +1,22 @@
+type: object
+description: |
+  Asks for a pre-signed URL to upload a custom thumbnail to. The key is derived
+  from the video, never chosen by the client. `sizeBytes` is advisory: object
+  storage cannot enforce it on a pre-signed PUT, so `PUT /videos/{id}/thumbnail`
+  checks the stored object against the same 2 MiB limit and rejects one over.
+required:
+  - contentType
+  - sizeBytes
+properties:
+  contentType:
+    type: string
+    description: |
+      The type the client will send. It is signed into the URL, so the store
+      refuses an upload with any other `Content-Type`.
+    enum: [image/jpeg]
+  sizeBytes:
+    type: integer
+    format: int64
+    description: Size of the image; at most 2 MiB.
+    minimum: 1
+    maximum: 2097152

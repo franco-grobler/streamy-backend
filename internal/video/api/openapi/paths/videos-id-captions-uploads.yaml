@@ -1,0 +1,58 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+post:
+  summary: Get a pre-signed URL to upload a caption track to
+  description: |
+    The client PUTs the WebVTT file to the returned URL, then passes the key to
+    `POST /videos/{id}/captions` to add the track, or to
+    `PUT /videos/{id}/captions/{lang}` to replace one. The key is the track's
+    own, `captions/{id}/{lang}.vtt`, so uploading replaces the file in place.
+  operationId: createCaptionUpload
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/CaptionUploadRequest.yaml
+  responses:
+    "201":
+      description: Where to upload the track.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/PresignedUpload.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller does not own this video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such video; a deleted video is gone.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "422":
+      description: The request body failed validation, or the language is not a BCP 47 tag.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

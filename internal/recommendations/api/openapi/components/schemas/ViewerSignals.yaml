@@ -1,0 +1,42 @@
+type: object
+description: |
+  What the platform thinks a viewer is interested in. Deliberately small — a
+  bounded number of categories and channels, weighted and decayed — because it
+  is read on every feed request, and a model that grew with watch history would
+  make the hot path scale with how long someone has been on the platform.
+
+  It is a summary of behaviour, not a copy of it. `engagement` owns watch
+  history; duplicating it here would mean two modules disagreeing about what
+  someone watched.
+required:
+  - cold
+properties:
+  cold:
+    type: boolean
+    description: |
+      True when there are no signals to rank on — a new viewer, an anonymous
+      one, or one who has just reset. A cold viewer is ranked on popularity,
+      freshness and region alone, which is the anonymous ranking, and saying so
+      is better than inventing an affinity out of nothing.
+  categories:
+    type: array
+    items:
+      $ref: "./Affinity.yaml"
+  channels:
+    type: array
+    items:
+      $ref: "./Affinity.yaml"
+  region:
+    type: string
+    minLength: 2
+    maxLength: 2
+  updatedAt:
+    type: string
+    format: date-time
+  stalestEventAt:
+    type: string
+    format: date-time
+    description: |
+      The oldest event not yet applied to this model, or absent when it is
+      current. This is the viewer-visible face of
+      `streamy.recommendations.signals.staleness`.

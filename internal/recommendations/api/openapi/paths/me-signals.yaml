@@ -1,0 +1,46 @@
+get:
+  summary: The caller's own preference model
+  description: |
+    A preference model a viewer cannot see is one they cannot correct. This
+    returns the same signals the ranking reads — nothing is held back for
+    ranking that is hidden here.
+  operationId: getOwnSignals
+  responses:
+    "200":
+      description: |
+        The caller's signals. A viewer with no history gets `cold: true` and
+        empty affinities rather than an invented model.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/ViewerSignals.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+
+delete:
+  summary: Reset the caller's preference model
+  description: |
+    Erases the signals and returns the viewer to cold. It takes effect on the
+    next request rather than eventually: this is the one write here a viewer
+    watches for, and an asynchronous reset would be a race they can see.
+
+    Suppressions are not cleared. A viewer resetting what the platform thinks
+    they like has not asked to be shown things they explicitly rejected.
+  operationId: resetOwnSignals
+  responses:
+    "200":
+      description: The reset model, which is cold.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/ViewerSignals.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

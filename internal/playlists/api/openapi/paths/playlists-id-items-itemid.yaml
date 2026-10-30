@@ -1,0 +1,81 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  - name: itemId
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+patch:
+  summary: Move an item to a position
+  description: |
+    A single row update. The sparse ordering means a move does not scale with
+    list size — on a list of a few thousand videos a dense scheme would turn one
+    move into thousands of writes.
+  operationId: movePlaylistItem
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/PlaylistItemMove.yaml
+  responses:
+    "200":
+      description: The item in its new position.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/PlaylistItem.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller does not own this playlist.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such playlist or item.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+
+delete:
+  summary: Remove an item from a playlist
+  operationId: deletePlaylistItem
+  responses:
+    "204":
+      description: The item was removed.
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller does not own this playlist.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such playlist or item.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

@@ -1,0 +1,159 @@
+# Load tests
+
+[k6](https://grafana.com/docs/k6/) scripts that drive Streamy through its
+public HTTP API, as a population of viewers and creators would. The same
+scripts run against both builds, so a run against the monolith and a run
+against the micro-services build differ only in the architecture
+(`docs/design/telemetry.md`, "The measurement plan").
+
+They live at the repository root rather than under `deploy/`, because they
+belong to the API rather than to any one deployment: they run from a laptop
+against Compose or a port-forward, and from inside a cluster through
+`deploy/helm/streamy-loadtest`, which mounts this directory into a k6 Job.
+
+```text
+loadtest/
+  main.js            entry point: every scenario, selected and shaped by env
+  seed.js            creates the accounts, channels and videos the rest use
+  profiles.js        smoke, load and stress: executors, VUs and thresholds
+  scenarios/         one file per behaviour
+  lib/               config, HTTP and auth helpers, presigned URL handling
+  fixtures/          sample.mp4, a real 4 s H.264/AAC clip for uploads
+```
+
+## Scenarios
+
+Select with `SCENARIOS` (comma separated; all by default).
+
+| Scenario     | What a VU does                                                                                          | Thesis profile |
+| ------------ | ------------------------------------------------------------------------------------------------------- | -------------- |
+| `auth`       | Registers (`POST /users`), logs in (`POST /auth/token`), refreshes, reads the JWKS and its own profile  | -              |
+| `browse`     | Home, trending and subscription feeds, `/videos`, `/categories`, search and suggest, a video page (stats, comments, related), a channel page | Browse |
+| `watch`      | `GET /playback/{id}`, the signed HLS manifest, opens a session, heartbeats every few seconds for `WATCH_SECONDS`, saves the resume position, ends the session | Watch |
+| `heartbeats` | The firehose alone: `HEARTBEAT_RATE` heartbeats per second at a constant arrival rate, over long-lived anonymous sessions | Watch |
+| `engage`     | Rates a video, comments and likes a comment, subscribes (and sometimes undoes each)                       | Engage         |
+| `upload`     | Claims its channel once, `POST /videos`, `PUT`s each part to its presigned URL, completes, publishes      | Publish        |
+
+`heartbeats` is the one that matters most for the comparison: every heartbeat
+is a `202` that becomes a `streamy.playback.heartbeat.recorded` event, the
+highest-volume subject in the system, and it is driven by arrival rate so the
+offered load stays fixed however slowly the server answers. `watch` produces
+heartbeats too, as a side effect of realistic viewing (about `VUs / interval`
+per second).
+
+Signed-in VUs log in once and keep their token pair, refreshing it before it
+expires; logins are deliberately slow (Argon2id), and re-logging in every
+iteration would measure the password hasher. About half of browse and watch
+traffic is anonymous.
+
+## Profiles
+
+Select with `PROFILE`.
+
+| Profile | Shape                                                                                                     |
+| ------- | --------------------------------------------------------------------------------------------------------- |
+| `smoke` | 1 VU, 1 iteration per scenario (heartbeats: 2/s for 15 s). Proves every path works; fails on any failed check |
+| `load`  | Ramp over `RAMP` to `VUS` split 40/30/15/10/5 across browse/watch/engage/auth/upload, hold for `DURATION`; heartbeats ramp to `HEARTBEAT_RATE`/s |
+| `stress`| The load targets stepped up 1x, 2x, 3x, 4x, each held for `DURATION`, to find where thresholds break   |
+
+Thresholds (`profiles.js`): under 1% failed requests and 99% passing checks
+for load and stress, plus per-endpoint latency budgets by route template, the
+tightest on the heartbeat (`p(95)<50ms`, `p(99)<150ms`), since it must answer
+without touching the database (`docs/design/playback.md`). Set
+`ABORT_ON_FAIL=true` to stop a stress run at the first crossing.
+
+### The live session store's share
+
+Opening a session, a heartbeat and ending a session each wait on the live
+session store: with `sessions.store: valkey`, one network round trip per
+operation, about 0.2–0.7 ms. That cost is the same in the monolith and the
+micro-services builds, so on the heartbeat path it can hide the difference
+the comparison is after. It is reported apart, never subtracted silently:
+the API sends each of those requests' store time as
+`Server-Timing: live;dur=<ms>;desc="<store> <n> op(s)"`, and `lib/http.js`
+records two trends per route next to `http_req_duration`:
+
+| Metric                                | Holds                                         |
+| ------------------------------------- | --------------------------------------------- |
+| `streamy_live_store_duration`         | The request's time in the live store          |
+| `streamy_req_duration_excluding_live` | `http_req_duration` minus that time            |
+
+Both appear in the summary for the three routes, as average, median, p95 and
+p99 (their thresholds are always true; they only make k6 print them). Report the heartbeat as the pair:
+the architecture is responsible for the second, Valkey for the first. The
+server measures the same share as `streamy.playback.live.duration` (by `op`);
+for a baseline without Valkey at all, run one replica with
+`sessions.store: memory`.
+
+The thresholds judge `http_req_duration`, Valkey included, since that is what
+a player sees.
+
+Every request is tagged `name: "<METHOD> <route template>"`, so results group
+by endpoint, not by URL. Requests to routes the build does not serve yet are
+counted in `streamy_unimplemented_endpoints`, so a run against a partly
+implemented build says what is missing.
+
+## Settings
+
+All are environment variables (`k6 run -e NAME=value`, or `env:` in the
+in-cluster chart).
+
+| Variable                    | Default                  | Meaning                                                             |
+| --------------------------- | ------------------------ | ------------------------------------------------------------------- |
+| `BASE_URL`                  | `http://localhost:8080`  | The API                                                             |
+| `PROFILE`                   | `smoke`                  | `smoke`, `load`, `stress`                                           |
+| `SCENARIOS`                 | all                      | Comma separated subset                                              |
+| `VUS`                       | 50                       | Peak VUs across the VU-based scenarios (load; stress multiplies it) |
+| `DURATION`, `RAMP`          | `10m`, `2m`              | Hold and ramp time per stage                                        |
+| `HEARTBEAT_RATE`            | 200                      | Heartbeats per second in `heartbeats`                               |
+| `WATCH_SECONDS`             | 12 (smoke), 120          | How long a `watch` viewer watches                                   |
+| `HEARTBEAT_INTERVAL`        | server's suggestion      | Seconds between a viewer's heartbeats                               |
+| `THINK_TIME`                | 0.2 (smoke), 1           | Mean pause between actions; 0 for raw throughput                    |
+| `USERNAME`, `PASSWORD`      | unset                    | One existing account for every VU, instead of the seeded ones       |
+| `SEED_USERS`, `SEED_PREFIX`, `SEED_PASSWORD` | 20, `seed`, `streamy-seed-password` | The seeded accounts VUs log in as   |
+| `SEED_VIDEOS_PER_USER`, `SEED_CONCURRENCY`, `SEED_PUBLISH_WAIT` | 3, 4, 120 | seed.js only                      |
+| `STORAGE_ENDPOINT_OVERRIDE` | unset                    | Send presigned requests here, keeping the signed `Host` header      |
+| `UPLOAD_FILE`               | `fixtures/sample.mp4`    | The file uploaded (path relative to `lib/`)                         |
+| `ARCHITECTURE`, `RUN_ID`    | `monolith`, empty        | Tags on every metric, to group and separate runs                    |
+
+### Presigned URLs from inside the cluster
+
+Upload parts and HLS manifests go to presigned object-store URLs, signed for
+the store's public endpoint (`storage.publicEndpoint` in the chart:
+`localhost:9000` on kind). That works from the host. Inside the cluster
+`localhost` is the k6 pod, so `STORAGE_ENDPOINT_OVERRIDE` (set by the
+in-cluster chart to the Garage Service) makes `lib/storage.js` send each
+presigned request there with `Host: localhost:9000`, which is what the
+signature covers. Garage accepts it; without the Host header it refuses it.
+
+## Running
+
+Commands assume the kind setup in `deploy/README.md` (API on
+`localhost:8080`); run them through devbox, which pins k6.
+
+```sh
+# Seed: 20 accounts with a channel and 3 published videos each.
+devbox run -- just seed
+
+# Smoke, from the host.
+devbox run -- just loadtest smoke
+
+# A load run of watch and heartbeats only.
+devbox run -- k6 run -e PROFILE=load -e SCENARIOS=watch,heartbeats \
+  -e VUS=100 -e HEARTBEAT_RATE=500 -e DURATION=15m -e RUN_ID=m-watch-1 loadtest/main.js
+```
+
+In the cluster, results go to the Job log and, over remote write, to the
+release's Prometheus (`k6_*` series, labelled with `name`, `scenario`,
+`profile`, `architecture` and `run_id`):
+
+```sh
+devbox run -- just loadtest-cluster smoke                  # PROFILE=smoke
+devbox run -- just loadtest-cluster load main.js \
+  --set env.VUS=200 --set env.HEARTBEAT_RATE=1000 --set env.RUN_ID=m-load-1
+devbox run -- just loadtest-cluster smoke seed.js          # seed in-cluster
+```
+
+k6 exits non-zero when a threshold is crossed, so the Job is marked Failed:
+that is the run's verdict, not a crash. Read the summary with
+`kubectl -n streamy logs job/<name>`.

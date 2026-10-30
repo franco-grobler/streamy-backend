@@ -1,0 +1,7 @@
+name: to
+in: query
+required: true
+description: End of the reporting period, inclusive.
+schema:
+  type: string
+  format: date

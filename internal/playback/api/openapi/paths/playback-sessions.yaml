@@ -1,0 +1,37 @@
+post:
+  summary: Open a playback session
+  operationId: createSession
+  security:
+    - {}
+    - bearerAuth: []
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/SessionCreate.yaml
+  responses:
+    "201":
+      description: The session, and how often to report progress.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Session.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The video exists but this caller may not watch it.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such video, or it is private.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

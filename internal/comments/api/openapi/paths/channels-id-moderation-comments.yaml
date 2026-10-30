@@ -1,0 +1,54 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+get:
+  summary: The moderation queue for a channel
+  description: Held and reported comments awaiting a decision.
+  operationId: listModerationQueue
+  parameters:
+    - name: reason
+      in: query
+      schema:
+        type: string
+        enum: [policy, blocked-word, blocked-author, reported]
+    - name: cursor
+      in: query
+      schema:
+        type: string
+    - name: limit
+      in: query
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        maximum: 100
+        default: 20
+  responses:
+    "200":
+      description: A page of the queue, oldest first.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/ModerationPage.yaml
+    "400":
+      description: A query parameter failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller does not own this channel.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

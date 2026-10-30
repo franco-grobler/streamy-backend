@@ -1,0 +1,17 @@
+type: object
+description: |
+  The part of another user's profile anyone may see. Deliberately narrower than
+  `Profile`: no timestamps, no country, nothing the owner did not publish.
+allOf:
+  - $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/Model"
+  - type: object
+    required:
+      - displayName
+    properties:
+      displayName:
+        type: string
+      description:
+        type: string
+      avatarUrl:
+        type: string
+        format: uri

@@ -1,0 +1,15 @@
+type: object
+description: |
+  The last position a viewer reached in a video. Upserted on session end and on
+  a coarse interval rather than on every heartbeat, because it is the only part
+  of this data a viewer would notice being a few seconds stale.
+required:
+  - positionSeconds
+properties:
+  positionSeconds:
+    type: number
+    format: double
+    minimum: 0
+  updatedAt:
+    type: string
+    format: date-time

@@ -1,0 +1,58 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+post:
+  summary: Get a pre-signed URL to upload a custom thumbnail to
+  description: |
+    The client PUTs the JPEG to the returned URL, then selects it by passing the
+    key to `PUT /videos/{id}/thumbnail`. Each call issues a fresh key,
+    `images/videos/{id}/thumbnails/custom-<uuid>.jpg`, so an upload never
+    overwrites another candidate.
+  operationId: createThumbnailUpload
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/ThumbnailUploadRequest.yaml
+  responses:
+    "201":
+      description: Where to upload the image.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/PresignedUpload.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller does not own this video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such video; a deleted video is gone.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "422":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

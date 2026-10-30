@@ -1,0 +1,48 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+get:
+  summary: Videos to watch next
+  description: |
+    Candidates alongside the video being watched, built from the current
+    video's terms through `search.Query`.
+  operationId: getRelated
+  security:
+    - {}
+    - bearerAuth: []
+  parameters:
+    - name: cursor
+      in: query
+      schema:
+        type: string
+    - name: limit
+      in: query
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        maximum: 50
+        default: 20
+  responses:
+    "200":
+      description: A page of related videos, possibly degraded.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/FeedPage.yaml
+    "400":
+      description: A query parameter failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such video, or the caller cannot see it.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

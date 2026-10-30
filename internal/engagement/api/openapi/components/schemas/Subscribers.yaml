@@ -1,0 +1,25 @@
+type: object
+description: |
+  A channel's subscriber count, and the list itself only when the channel has
+  made it public. The count is a counter row, not a count over the
+  subscriptions table.
+required:
+  - channelId
+  - count
+properties:
+  channelId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  count:
+    type: integer
+    format: int64
+    minimum: 0
+  public:
+    type: boolean
+    description: Whether the channel publishes its subscriber list.
+  items:
+    type: array
+    description: Present only when `public` is true.
+    items:
+      $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  nextCursor:
+    type: string

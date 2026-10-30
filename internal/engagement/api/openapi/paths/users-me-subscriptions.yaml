@@ -1,0 +1,35 @@
+get:
+  summary: Channels the caller subscribes to
+  operationId: listSubscriptions
+  parameters:
+    - name: cursor
+      in: query
+      schema:
+        type: string
+    - name: limit
+      in: query
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        maximum: 100
+        default: 30
+  responses:
+    "200":
+      description: A page of subscriptions.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/SubscriptionPage.yaml
+    "400":
+      description: A query parameter failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

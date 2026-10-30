@@ -1,0 +1,48 @@
+# The playback module. Override any key with STREAMY_PLAYBACK_<KEY>, e.g.
+# STREAMY_PLAYBACK_HEARTBEAT_FLUSHINTERVAL. See docs/design/playback.md.
+
+# Where clients reach this module's API; the manifest URLs in
+# GET /playback/{videoId} are built on it.
+publicBaseUrl: http://localhost:8080
+
+heartbeat:
+  # How often players are told to report.
+  intervalSeconds: 10
+  # The batching window. Heartbeats are buffered in memory and published
+  # several per message, and sessions and resume positions are written, once
+  # per window; shutdown flushes what is left.
+  flushInterval: 1s
+  # Heartbeats per published message; a full buffer flushes early.
+  maxBatch: 500
+
+sessions:
+  # A session nobody ended is closed after this much silence.
+  timeout: 2m
+  # A playing session's resume position is written this often, and on end.
+  resumeInterval: 30s
+  sweepInterval: 30s
+  # Where sessions' live state is kept: valkey, shared by every replica (the
+  # monolith's valkey.address must be set), or memory, for one process. With
+  # two or more replicas it must be valkey, or each replica counts its own
+  # share of a session. See docs/design/playback.md.
+  store: memory
+
+views:
+  # Seconds of actual playback that make a view, or the whole video if
+  # shorter.
+  thresholdSeconds: 30
+  # Repeated views by one viewer of one video within this window count once.
+  dedupeWindow: 30m
+
+cache:
+  # Renditions, manifests and metadata. Invalidated by events, and bounded by
+  # this TTL on replicas the invalidating event did not reach. Visibility is
+  # never cached.
+  ttl: 60s
+  maxEntries: 10000
+
+signing:
+  # Segment URLs last the video's duration plus ttl, capped at maxTtl: a VOD
+  # playlist is fetched once, so its URLs must outlive the playback.
+  ttl: 2m
+  maxTtl: 6h

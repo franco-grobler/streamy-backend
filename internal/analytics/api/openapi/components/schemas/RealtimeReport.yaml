@@ -1,0 +1,34 @@
+type: object
+description: |
+  The last 48 hours at fine granularity, served from a coarse aggregate
+  maintained on ingest and discarded once the daily rollup covers the same
+  period. Rollups run on a schedule, so the first hours of a publication would
+  otherwise be empty — exactly the window a creator watches most closely.
+
+  It is explicitly approximate, and says so.
+required:
+  - channelId
+  - approximate
+properties:
+  channelId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  approximate:
+    type: boolean
+    description: Always true. Kept explicit rather than implied.
+  windowHours:
+    type: integer
+    format: int32
+  views:
+    type: integer
+    format: int64
+  watchTimeSeconds:
+    type: integer
+    format: int64
+  series:
+    type: array
+    items:
+      $ref: "./TimeSeriesPoint.yaml"
+  topVideos:
+    type: array
+    items:
+      $ref: "./VideoPerformance.yaml"

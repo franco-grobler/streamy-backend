@@ -1,0 +1,48 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  - $ref: ../components/parameters/From.yaml
+  - $ref: ../components/parameters/To.yaml
+  - $ref: ../components/parameters/Granularity.yaml
+
+get:
+  summary: The audience retention curve
+  description: |
+    Share of views still playing at each position bucket, derived from heartbeats.
+  operationId: getVideoRetention
+  responses:
+    "200":
+      description: The audience retention curve, over the period.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/RetentionCurve.yaml
+    "400":
+      description: A query parameter failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: |
+        The caller does not own the channel this video belongs to. A creator
+        sees their own figures and nobody else's.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

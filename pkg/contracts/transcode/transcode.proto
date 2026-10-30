@@ -1,0 +1,148 @@
+// The published contract of the transcode module: job status for the studio,
+// the rendition set for playback, and the job lifecycle events.
+syntax = "proto3";
+
+package streamy.transcode;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/franco-grobler/streamy-backend/pkg/contracts/transcode;transcode";
+
+// TranscodeService consumes no port: everything the module needs arrives in an
+// event or in object storage, which is what lets it scale independently.
+service TranscodeService {
+  // GetJobStatus reports where a video's encode is, for the creator's studio.
+  // video proxies it, so the studio talks to one module about a video.
+  rpc GetJobStatus(GetJobStatusRequest) returns (GetJobStatusResponse);
+
+  // GetRenditions lists the variants a player may adapt between, and where
+  // they are. playback caches the answer until the next job.completed.
+  rpc GetRenditions(GetRenditionsRequest) returns (GetRenditionsResponse);
+}
+
+// JobState is where a job is in its lifecycle:
+//
+//   queued → leased → probing → encoding → packaging → completed
+//               ↓                  ↓           ↓
+//            expired            failed      failed
+//               ↓
+//            queued (re-leased, attempt + 1)
+//
+// An expired lease returns the job to queued, so expired is a transition
+// rather than a state a caller can observe.
+enum JobState {
+  JOB_STATE_UNSPECIFIED = 0;
+  JOB_STATE_QUEUED = 1;
+  JOB_STATE_LEASED = 2;
+  JOB_STATE_PROBING = 3;
+  JOB_STATE_ENCODING = 4;
+  JOB_STATE_PACKAGING = 5;
+  JOB_STATE_COMPLETED = 6;
+  JOB_STATE_FAILED = 7;
+}
+
+// JobStatus is the published view of a job: its progress, not its worker
+// lease or task breakdown, which are the module's own business.
+message JobStatus {
+  string job_id = 1;
+  string video_id = 2;
+  JobState state = 3;
+  // Fraction complete, from 0 to 1.
+  float progress = 4;
+  // Attempts so far. Bounded, so a file that crashes the encoder cannot
+  // consume the queue indefinitely.
+  int32 attempts = 5;
+  // Set when the state is failed.
+  string failure_reason = 6;
+  google.protobuf.Timestamp started_at = 7;
+  google.protobuf.Timestamp completed_at = 8;
+}
+
+// Rendition is one finished variant on the ladder.
+message Rendition {
+  // The ladder rung that produced it, such as "720p".
+  string profile = 1;
+  int32 width = 2;
+  int32 height = 3;
+  int64 bitrate_bps = 4;
+  string video_codec = 5;
+  string audio_codec = 6;
+  // Where the variant's segments are in object storage.
+  string object_key = 7;
+  double duration_seconds = 8;
+}
+
+// GetJobStatusRequest names a video. A video has at most one live job, so the
+// video is the natural key for a caller that does not know the job.
+message GetJobStatusRequest {
+  string video_id = 1;
+}
+
+// GetJobStatusResponse carries the video's most recent job.
+message GetJobStatusResponse {
+  // Absent when no job has ever been created for the video.
+  JobStatus job = 1;
+}
+
+// GetRenditionsRequest names a video.
+message GetRenditionsRequest {
+  string video_id = 1;
+}
+
+// GetRenditionsResponse is the rendition set of the video's completed job.
+message GetRenditionsResponse {
+  // The job that produced this set. It changes exactly when the set does, so
+  // playback keys its manifest cache on it.
+  string job_id = 1;
+  // Ordered from the lowest rung to the highest. Empty until a job completes.
+  repeated Rendition renditions = 2;
+  // Object keys of the packaged master manifests.
+  string hls_manifest_key = 3;
+  string dash_manifest_key = 4;
+}
+
+// TranscodeJobStarted is published on streamy.transcode.job.started when a
+// worker leases a job. video moves the video from uploaded to processing.
+message TranscodeJobStarted {
+  string job_id = 1;
+  string video_id = 2;
+  // One-based; greater than one when a lease expired and the job was retried.
+  int32 attempt = 3;
+  google.protobuf.Timestamp occurred_at = 4;
+}
+
+// TranscodeJobProgressed is published on streamy.transcode.job.progressed, at
+// most once per job every few seconds. An unthrottled encoder reports per
+// frame, and nothing downstream reads progress at that resolution.
+message TranscodeJobProgressed {
+  string job_id = 1;
+  string video_id = 2;
+  JobState state = 3;
+  // Fraction complete, from 0 to 1.
+  float progress = 4;
+  // Ordering matters: progress must not appear to move backwards when two
+  // updates arrive out of order.
+  google.protobuf.Timestamp occurred_at = 5;
+}
+
+// TranscodeJobCompleted is published on streamy.transcode.job.completed when
+// every task of a job has succeeded.
+message TranscodeJobCompleted {
+  string job_id = 1;
+  string video_id = 2;
+  // The probed duration of the source. video records it here rather than
+  // calling back for it.
+  int32 duration_seconds = 3;
+  google.protobuf.Timestamp occurred_at = 4;
+}
+
+// TranscodeJobFailed is published on streamy.transcode.job.failed when a job
+// exhausts its attempts.
+message TranscodeJobFailed {
+  string job_id = 1;
+  string video_id = 2;
+  // A human-readable reason, shown to the creator.
+  string reason = 3;
+  int32 attempts = 4;
+  google.protobuf.Timestamp occurred_at = 5;
+}

@@ -1,0 +1,158 @@
+{{- if .Values.garage.enabled }}
+{{- $g := .Values.garage }}
+{{- $name := include "streamy.garage.fullname" . }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "streamy.labels" (dict "root" . "component" "garage") | nindent 4 }}
+spec:
+  type: {{ $g.service.type }}
+  selector:
+    {{- include "streamy.selectorLabels" (dict "root" . "component" "garage") | nindent 4 }}
+  ports:
+    - name: s3
+      port: {{ $g.service.s3Port }}
+      targetPort: s3
+      {{- if and (eq $g.service.type "NodePort") $g.service.s3NodePort }}
+      nodePort: {{ $g.service.s3NodePort }}
+      {{- end }}
+    - name: web
+      port: {{ $g.service.webPort }}
+      targetPort: web
+      {{- if and (eq $g.service.type "NodePort") $g.service.webNodePort }}
+      nodePort: {{ $g.service.webNodePort }}
+      {{- end }}
+---
+# The admin API, for the bootstrap Job; it stays off the client-facing
+# Service.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-headless
+  labels:
+    {{- include "streamy.labels" (dict "root" . "component" "garage") | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  selector:
+    {{- include "streamy.selectorLabels" (dict "root" . "component" "garage") | nindent 4 }}
+  ports:
+    - name: admin
+      port: {{ $g.service.adminPort }}
+      targetPort: admin
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "streamy.labels" (dict "root" . "component" "garage") | nindent 4 }}
+spec:
+  serviceName: {{ $name }}-headless
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "streamy.selectorLabels" (dict "root" . "component" "garage") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "streamy.selectorLabels" (dict "root" . "component" "garage") | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/garage/configmap.yaml") . | sha256sum }}
+    spec:
+      {{- include "streamy.imagePullSecrets" . | nindent 6 }}
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: garage
+          image: {{ include "streamy.image" (dict "root" . "image" $g.image) }}
+          imagePullPolicy: {{ $g.image.pullPolicy }}
+          command: ["/garage"]
+          args: ["-c", "/etc/garage/garage.toml", "server"]
+          ports:
+            - name: s3
+              containerPort: 3900
+            - name: rpc
+              containerPort: 3901
+            - name: web
+              containerPort: 3902
+            - name: admin
+              containerPort: 3903
+          env:
+            - name: GARAGE_RPC_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "streamy.garage.secretName" . }}
+                  key: rpcSecret
+            - name: GARAGE_ADMIN_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "streamy.garage.secretName" . }}
+                  key: adminToken
+          # Ready once it listens, not once /health passes: a node has no
+          # layout until the bootstrap Job, a post-install hook, gives it one,
+          # and helm --wait holds hooks until the release is ready.
+          readinessProbe:
+            tcpSocket:
+              port: s3
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            tcpSocket:
+              port: admin
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 3
+          resources:
+            {{- toYaml $g.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/garage
+            - name: config
+              mountPath: /etc/garage/garage.toml
+              subPath: garage.toml
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: {{ $name }}
+      {{- with $g.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $g.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $g.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          {{- include "streamy.selectorLabels" (dict "root" . "component" "garage") | nindent 10 }}
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        {{- with $g.persistence.storageClass }}
+        storageClassName: {{ . | quote }}
+        {{- end }}
+        resources:
+          requests:
+            storage: {{ $g.persistence.size }}
+{{- end }}

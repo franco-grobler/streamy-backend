@@ -1,0 +1,50 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+get:
+  summary: A channel's subscriber count, and the list if made public
+  description: |
+    The list is cursor-paginated. A channel with a million subscribers cannot be
+    enumerated in a response, which is also why the `GetSubscriberIDs` port
+    behind it is paginated — the one port in the platform with an unbounded
+    result set.
+  operationId: getSubscribers
+  security:
+    - {}
+    - bearerAuth: []
+  parameters:
+    - name: cursor
+      in: query
+      schema:
+        type: string
+    - name: limit
+      in: query
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+        maximum: 1000
+        default: 100
+  responses:
+    "200":
+      description: The count, and a page of the list when it is public.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Subscribers.yaml
+    "400":
+      description: A query parameter failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such channel.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

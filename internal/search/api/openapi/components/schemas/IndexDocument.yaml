@@ -1,0 +1,32 @@
+type: object
+description: |
+  One indexed document, for debugging staleness. `lastEventAt` is the
+  `occurred_at` of the last event applied: events arrive unordered, so an update
+  carrying an older timestamp than this is discarded rather than applied —
+  otherwise a redelivered `video.updated` from before a title change would
+  silently revert it.
+required:
+  - id
+  - type
+properties:
+  id:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  type:
+    $ref: "./EntityType.yaml"
+  text:
+    type: string
+    description: The indexed text, as it was tokenised.
+  signals:
+    type: object
+    description: Ranking signals held against the document.
+    additionalProperties:
+      type: number
+      format: double
+  lastEventId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  lastEventAt:
+    type: string
+    format: date-time
+  indexedAt:
+    type: string
+    format: date-time

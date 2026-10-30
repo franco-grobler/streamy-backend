@@ -1,0 +1,16 @@
+post:
+  summary: Mark everything as read
+  operationId: markAllRead
+  responses:
+    "200":
+      description: The badge count afterwards, which is zero.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/UnreadCount.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

@@ -1,0 +1,43 @@
+openapi: "3.0.6"
+info:
+  version: 1.0.0
+  title: Search service
+  description: |
+    The search module answers queries over everything the platform publishes:
+    videos, channels and playlists. It owns an index built entirely from other
+    modules' events and owns no authoritative data of its own.
+
+    The index is PostgreSQL full-text search, not a separate engine. A second
+    datastore would rank better and would also introduce its own consistency
+    model and operational profile into only one of the two builds, confounding
+    the very thing being measured. The point of this module in the study is the
+    projection, not the retrieval quality.
+
+    Recommendations are not this module's: a query is a stated intent and a feed
+    is an inferred one, and conflating them produces a module good at neither.
+    `/search/suggest` is the one place the two meet — the prefix is matched here
+    and the order comes from `recommendations`, on a deadline, with the local
+    order as the fallback.
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        An access token issued by `auth`, verified offline against the published
+        key set. Operator endpoints additionally require an operator claim.
+
+security:
+  - bearerAuth: []
+
+paths:
+  /search:
+    $ref: "../../internal/search/api/openapi/paths/search.yaml"
+  /search/suggest:
+    $ref: "../../internal/search/api/openapi/paths/search-suggest.yaml"
+  /search/reindex:
+    $ref: "../../internal/search/api/openapi/paths/search-reindex.yaml"
+  /search/index/{id}:
+    $ref: "../../internal/search/api/openapi/paths/search-index-id.yaml"

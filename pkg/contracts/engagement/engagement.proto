@@ -1,0 +1,131 @@
+// The published contract of the engagement module: counters and a viewer's own
+// interactions for hydrating a page, the paginated subscriber walk behind
+// notification fan-out, and the rating and subscription events.
+syntax = "proto3";
+
+package streamy.engagement;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/franco-grobler/streamy-backend/pkg/contracts/engagement;engagement";
+
+// EngagementService owns interactions, not the things interacted with: it
+// keys everything on bare video and channel UUIDs.
+service EngagementService {
+  // GetVideoStats hydrates the counters for a set of videos in one call.
+  rpc GetVideoStats(GetVideoStatsRequest) returns (GetVideoStatsResponse);
+
+  // GetViewerState answers, in one round trip, which of a set of videos a
+  // viewer has rated and which of a set of channels they subscribe to. It is
+  // the reason a feed page is not two dozen calls.
+  rpc GetViewerState(GetViewerStateRequest) returns (GetViewerStateResponse);
+
+  // GetSubscriberIDs walks a channel's subscribers a page at a time. It is the
+  // one port whose result set is unbounded — a channel may have a million
+  // subscribers — so it is cursor-paginated rather than batched.
+  rpc GetSubscriberIDs(GetSubscriberIDsRequest) returns (GetSubscriberIDsResponse);
+}
+
+// Rating is a viewer's rating of a video. NONE is an explicit absence, so that
+// a cleared rating is distinguishable from a sender that forgot the field.
+enum Rating {
+  RATING_UNSPECIFIED = 0;
+  RATING_NONE = 1;
+  RATING_LIKE = 2;
+  RATING_DISLIKE = 3;
+}
+
+// VideoStats are the aggregate counters for one video.
+message VideoStats {
+  // Counted from streamy.playback.view.recorded, so the threshold that decides
+  // what a view is belongs to playback.
+  int64 views = 1;
+  int64 likes = 2;
+  int64 dislikes = 3;
+}
+
+// GetVideoStatsRequest names the videos to hydrate.
+message GetVideoStatsRequest {
+  repeated string video_ids = 1;
+}
+
+// GetVideoStatsResponse maps counters by video.
+message GetVideoStatsResponse {
+  // Keyed by video UUID. A video nobody has interacted with is present with
+  // zero counters; absence means the counters could not be read.
+  map<string, VideoStats> stats = 1;
+}
+
+// GetViewerStateRequest asks about one viewer against a page's videos and
+// channels.
+message GetViewerStateRequest {
+  // The public UUID of the viewer. An anonymous caller has no state, and
+  // should not make the call at all.
+  string viewer_id = 1;
+  repeated string video_ids = 2;
+  repeated string channel_ids = 3;
+}
+
+// GetViewerStateResponse carries the viewer's own interactions.
+message GetViewerStateResponse {
+  // Keyed by video UUID, holding only the videos the viewer has rated.
+  map<string, Rating> ratings = 1;
+  // Keyed by channel UUID, for every requested channel: true when the viewer
+  // subscribes to it.
+  map<string, bool> subscribed = 2;
+}
+
+// GetSubscriberIDsRequest asks for one page of a channel's subscribers.
+message GetSubscriberIDsRequest {
+  string channel_id = 1;
+  // Opaque; empty for the first page, then the previous page's next_cursor.
+  // notifications persists it on the fan-out job, so it must stay valid across
+  // a restart of either module.
+  string cursor = 2;
+  // Page size. The provider caps it, and zero means its default.
+  int32 limit = 3;
+}
+
+// GetSubscriberIDsResponse is one page of subscribers.
+message GetSubscriberIDsResponse {
+  // The public UUIDs of the subscribing users, in a stable order.
+  repeated string subscriber_ids = 1;
+  // Empty on the last page.
+  string next_cursor = 2;
+}
+
+// EngagementRatingChanged is published on streamy.engagement.rating.changed
+// when a rating is set, changed or cleared.
+message EngagementRatingChanged {
+  string video_id = 1;
+  // The public UUID of the viewer who rated.
+  string viewer_id = 2;
+  // Both sides of the change, so analytics can apply a like-to-dislike swap
+  // as two deltas without reading anything back.
+  Rating previous = 3;
+  Rating current = 4;
+  // Ordering matters: playlists keeps Liked Videos by the latest rating, and a
+  // like and an unlike may arrive in either order.
+  google.protobuf.Timestamp occurred_at = 5;
+}
+
+// EngagementSubscriptionCreated is published on
+// streamy.engagement.subscription.created when a viewer subscribes to a
+// channel.
+message EngagementSubscriptionCreated {
+  string channel_id = 1;
+  // The public UUID of the subscribing user.
+  string subscriber_id = 2;
+  // Ordering matters: a subscribe and an unsubscribe of the same pair may
+  // arrive in either order.
+  google.protobuf.Timestamp occurred_at = 3;
+}
+
+// EngagementSubscriptionDeleted is published on
+// streamy.engagement.subscription.deleted when a viewer unsubscribes.
+message EngagementSubscriptionDeleted {
+  string channel_id = 1;
+  // The public UUID of the user who unsubscribed.
+  string subscriber_id = 2;
+  google.protobuf.Timestamp occurred_at = 3;
+}

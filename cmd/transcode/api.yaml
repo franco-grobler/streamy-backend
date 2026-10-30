@@ -1,0 +1,39 @@
+openapi: "3.0.6"
+info:
+  version: 1.0.0
+  title: Transcode service
+  description: |
+    The transcode module turns one uploaded file into the set of renditions a
+    player can adapt between. It is the only module whose work is measured in
+    minutes rather than milliseconds, and the only one that is primarily a
+    worker rather than a server.
+
+    This HTTP surface exists for status and operator intervention, not for doing
+    the work. The work arrives as `streamy.video.upload.completed` and leaves as
+    progress and completion events. Creators see processing status through
+    `/videos/{id}/transcode` on `video`, not through this service.
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        An access token issued by `auth`, verified offline against the published
+        key set. Operator endpoints additionally require an operator claim,
+        which each module decides for itself — `auth` mints claims, it does not
+        interpret them.
+
+security:
+  - bearerAuth: []
+
+paths:
+  /transcode/jobs:
+    $ref: "../../internal/transcode/api/openapi/paths/transcode-jobs.yaml"
+  /transcode/jobs/{id}:
+    $ref: "../../internal/transcode/api/openapi/paths/transcode-jobs-id.yaml"
+  /transcode/jobs/{id}/cancel:
+    $ref: "../../internal/transcode/api/openapi/paths/transcode-jobs-id-cancel.yaml"
+  /transcode/queue:
+    $ref: "../../internal/transcode/api/openapi/paths/transcode-queue.yaml"

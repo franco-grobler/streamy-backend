@@ -1,0 +1,8 @@
+type: object
+required:
+  - parts
+properties:
+  parts:
+    type: array
+    items:
+      $ref: "./UploadPart.yaml"

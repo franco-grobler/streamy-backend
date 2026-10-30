@@ -1,0 +1,12 @@
+type: object
+description: A cursor-paginated page of the moderation queue.
+required:
+  - items
+properties:
+  items:
+    type: array
+    items:
+      $ref: "./ModerationItem.yaml"
+  nextCursor:
+    type: string
+    description: Absent on the last page.

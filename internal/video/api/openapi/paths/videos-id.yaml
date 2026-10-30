@@ -1,0 +1,99 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+get:
+  summary: A single video
+  operationId: getVideo
+  security:
+    - {}
+    - bearerAuth: []
+  responses:
+    "200":
+      description: The video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Video.yaml
+    "404":
+      description: |
+        No such video, or the caller may not see it. A private video is reported
+        as absent rather than forbidden, so the response does not confirm it
+        exists.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+
+patch:
+  summary: Update a video's metadata
+  operationId: updateVideo
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/VideoUpdate.yaml
+  responses:
+    "200":
+      description: The updated video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Video.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller does not own this video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+
+delete:
+  summary: Delete a video
+  description: |
+    Returns `202`. Removing the record is immediate; removing everything
+    derived from it across the platform is a cascade driven by
+    `streamy.video.deleted`.
+  operationId: deleteVideo
+  responses:
+    "202":
+      description: The deletion was accepted and is cascading.
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller does not own this video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

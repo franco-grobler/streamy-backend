@@ -1,0 +1,30 @@
+type: object
+description: |
+  Where to send one file. The client sends `method` to `url` with exactly
+  `headers`, straight to object storage, before `expiresAt`; the bytes never
+  pass through this module. It then confirms the upload by passing `key` to the
+  endpoint that uses it. See docs/design/storage.md.
+required:
+  - key
+  - url
+  - method
+  - headers
+  - expiresAt
+properties:
+  key:
+    type: string
+    description: The object key, to pass to the confirming endpoint.
+  url:
+    type: string
+    format: uri
+  method:
+    type: string
+    enum: [PUT]
+  headers:
+    type: object
+    description: Headers the request must carry. `Content-Type` is signed into the URL.
+    additionalProperties:
+      type: string
+  expiresAt:
+    type: string
+    format: date-time

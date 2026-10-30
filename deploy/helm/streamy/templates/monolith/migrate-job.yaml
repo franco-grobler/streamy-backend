@@ -1,0 +1,66 @@
+{{- if and (eq .Values.mode "monolith") .Values.monolith.migrations.enabled }}
+{{- $m := .Values.monolith }}
+{{- $installHook := $m.migrations.installHook }}
+{{- if eq $installHook "auto" }}
+{{- $installHook = ternary "post-install" "pre-install" .Values.postgresql.enabled }}
+{{- end }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "streamy.monolith.fullname" . }}-migrate
+  labels:
+    {{- include "streamy.labels" (dict "root" . "component" "migrate") | nindent 4 }}
+  annotations:
+    # Upgrades always migrate before the new pods roll out. On the first
+    # install the bundled PostgreSQL does not exist until the release does, so
+    # the migration runs straight after it instead; see the chart README.
+    helm.sh/hook: {{ $installHook }},pre-upgrade
+    helm.sh/hook-weight: "0"
+    # The finished Job is kept until the next release, so its logs can be read.
+    helm.sh/hook-delete-policy: before-hook-creation
+spec:
+  backoffLimit: {{ $m.migrations.backoffLimit }}
+  activeDeadlineSeconds: {{ $m.migrations.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "streamy.selectorLabels" (dict "root" . "component" "migrate") | nindent 8 }}
+    spec:
+      {{- include "streamy.imagePullSecrets" . | nindent 6 }}
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml $m.podSecurityContext | nindent 8 }}
+      initContainers:
+        {{- include "streamy.waitForDatabase" . | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "streamy.image" (dict "root" . "image" $m.image) }}
+          imagePullPolicy: {{ $m.image.pullPolicy }}
+          args:
+            {{- toYaml $m.migrations.args | nindent 12 }}
+          env:
+            {{- include "streamy.monolith.env" . | nindent 12 }}
+          {{- with $m.extraEnvFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          resources:
+            {{- toYaml $m.migrations.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml $m.securityContext | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+      {{- with $m.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $m.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

@@ -1,0 +1,35 @@
+type: object
+description: |
+  Creates a draft and opens an upload session in one request. A video exists
+  here before a byte has been uploaded.
+required:
+  - title
+  - filename
+  - sizeBytes
+properties:
+  title:
+    type: string
+    minLength: 1
+    maxLength: 100
+  description:
+    type: string
+    maxLength: 5000
+  categoryId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  tags:
+    type: array
+    maxItems: 30
+    items:
+      type: string
+      maxLength: 50
+  filename:
+    type: string
+    minLength: 1
+    maxLength: 255
+  sizeBytes:
+    type: integer
+    format: int64
+    minimum: 1
+  contentType:
+    type: string
+    maxLength: 255

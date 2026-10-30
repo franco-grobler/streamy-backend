@@ -1,0 +1,23 @@
+type: object
+description: |
+  Engagement at one position in a video. Retention is bucketed rather than
+  per-second, so a ten-hour video and a ten-second one cost the same to store
+  and to render.
+required:
+  - bucket
+  - positionSeconds
+  - share
+properties:
+  bucket:
+    type: integer
+    format: int32
+    minimum: 0
+  positionSeconds:
+    type: number
+    format: double
+  share:
+    type: number
+    format: double
+    minimum: 0
+    maximum: 1
+    description: Share of views still playing at this position.

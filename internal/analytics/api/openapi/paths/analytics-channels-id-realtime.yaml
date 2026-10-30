@@ -1,0 +1,40 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+get:
+  summary: The last 48 hours, at fine granularity
+  description: |
+    Served from the realtime window rather than from a rollup, and explicitly
+    labelled approximate. It exists because rollups run on a schedule, and the
+    first hours of a publication are exactly the window a creator watches most
+    closely.
+  operationId: getChannelRealtime
+  responses:
+    "200":
+      description: The approximate recent figures.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/RealtimeReport.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller does not own this channel.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such channel.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

@@ -1,0 +1,22 @@
+type: object
+description: A partial update to a channel. An omitted property is left alone.
+minProperties: 1
+properties:
+  title:
+    type: string
+    minLength: 1
+    maxLength: 100
+  description:
+    type: string
+    maxLength: 5000
+  keywords:
+    type: array
+    maxItems: 20
+    items:
+      type: string
+      maxLength: 50
+  links:
+    type: array
+    maxItems: 10
+    items:
+      $ref: "./ChannelLink.yaml"

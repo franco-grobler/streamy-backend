@@ -1,0 +1,7 @@
+type: string
+description: |
+  System playlists are ordinary rows with a `kind` column, reachable both
+  through their own paths and through `/playlists/{id}`. The dedicated paths
+  exist so a client does not have to discover an identifier before it can save
+  something.
+enum: [user, watch-later, liked]

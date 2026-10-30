@@ -1,0 +1,17 @@
+openapi: "3.0.6"
+info:
+  version: 1.0.0
+  title: Authentication service
+  description: |
+    The authentication services handles all user authentication, and authorisation.
+    Users are issues access and refresh tokens, to be verified using the JWK endpoints. 
+    Access tokens includes used permissions via scopes. Scopes are created on the authentication services,
+    and later used in the application if present for a user.
+
+paths:
+  /auth/token:
+    $ref: "../../internal/auth/api/openapi/paths/token.yaml"
+  /auth/token/refresh:
+    $ref: "../../internal/auth/api/openapi/paths/token-refresh.yaml"
+  /auth/.well-known/jwks.json:
+    $ref: "../../internal/auth/api/openapi/paths/jwks.yaml"

@@ -1,0 +1,14 @@
+type: object
+description: The display fields of a comment's author, hydrated from `users`.
+required:
+  - handle
+  - title
+properties:
+  handle:
+    type: string
+    description: The channel's handle, including its leading `@`.
+  title:
+    type: string
+  avatarUrl:
+    type: string
+    format: uri

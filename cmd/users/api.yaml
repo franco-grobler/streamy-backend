@@ -1,0 +1,52 @@
+openapi: "3.0.6"
+info:
+  version: 1.0.0
+  title: Users service
+  description: |
+    The users module owns who someone is, as opposed to how they prove it.
+    `auth` holds a credential and mints tokens; this module holds the profile
+    behind that credential, and the channel a profile publishes under.
+
+    It also owns registration, because registration is the one flow that has to
+    create a credential and a profile together, and the module that ends up with
+    the durable record should be the one that orchestrates it.
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        An access token issued by `auth`. It is verified offline against the key
+        set published at `/auth/.well-known/jwks.json`; no module calls `auth`
+        on the request path.
+
+# Required unless an operation overrides it. An operation that lists `{}`
+# alongside this one accepts a token but does not demand one.
+security:
+  - bearerAuth: []
+
+paths:
+  /users:
+    $ref: "../../internal/users/api/openapi/paths/users.yaml"
+  /users/me:
+    $ref: "../../internal/users/api/openapi/paths/users-me.yaml"
+  /users/me/preferences:
+    $ref: "../../internal/users/api/openapi/paths/users-me-preferences.yaml"
+  /users/{id}:
+    $ref: "../../internal/users/api/openapi/paths/users-id.yaml"
+  /channels:
+    $ref: "../../internal/users/api/openapi/paths/channels.yaml"
+  /channels/{id}:
+    $ref: "../../internal/users/api/openapi/paths/channels-id.yaml"
+  /channels/{id}/branding:
+    $ref: "../../internal/users/api/openapi/paths/channels-id-branding.yaml"
+  /channels/{id}/branding/uploads:
+    $ref: "../../internal/users/api/openapi/paths/channels-id-branding-uploads.yaml"
+  /channels/{id}/about:
+    $ref: "../../internal/users/api/openapi/paths/channels-id-about.yaml"
+  /handles/{handle}:
+    $ref: "../../internal/users/api/openapi/paths/handles.yaml"
+  /handles/{handle}/available:
+    $ref: "../../internal/users/api/openapi/paths/handles-available.yaml"

@@ -1,0 +1,23 @@
+Streamy ({{ .Values.mode }}) is installed as release {{ .Release.Name }} in {{ .Release.Namespace }}.
+
+API:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "streamy.monolith.fullname" . }} 8080:{{ .Values.monolith.service.port }}
+  curl http://localhost:8080/healthz
+{{- if .Values.garage.enabled }}
+
+Object store, Garage (presigned URLs are issued for {{ include "streamy.storage.publicEndpoint" . }}):
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "streamy.garage.fullname" . }} 9000:{{ .Values.garage.service.s3Port }}
+Public images ({{ .Values.storage.publicBucket }}) are served at {{ include "streamy.storage.publicBaseURL" . }}:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "streamy.garage.fullname" . }} 9002:{{ .Values.garage.service.webPort }}
+{{- end }}
+{{- with include "streamy.valkey.address" . }}
+
+Live playback sessions are shared through Valkey at {{ . }}.
+{{- end }}
+{{- if .Values.prometheus.enabled }}
+
+Prometheus:
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "streamy.componentName" (dict "root" . "component" "prometheus") }} 9090:{{ .Values.prometheus.service.port }}
+{{- end }}
+
+Signing keys: {{ include "streamy.keys.claimName" . }} ({{ join "," .Values.auth.keys.persistence.accessModes }}), mounted at {{ .Values.auth.keys.mountPath }}.

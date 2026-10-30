@@ -1,0 +1,25 @@
+{{- if eq .Values.mode "monolith" }}
+{{- $svc := .Values.monolith.service }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "streamy.monolith.fullname" . }}
+  labels:
+    {{- include "streamy.labels" (dict "root" . "component" "monolith") | nindent 4 }}
+  {{- with $svc.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $svc.type }}
+  selector:
+    {{- include "streamy.selectorLabels" (dict "root" . "component" "monolith") | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $svc.port }}
+      targetPort: http
+      protocol: TCP
+      {{- if and (eq $svc.type "NodePort") $svc.nodePort }}
+      nodePort: {{ $svc.nodePort }}
+      {{- end }}
+{{- end }}

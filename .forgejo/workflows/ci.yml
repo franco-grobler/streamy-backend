@@ -1,0 +1,481 @@
+name: CI
+
+# Every check the repository's tooling runs locally (Justfile, devbox.json,
+# .pre-commit-config.yaml), run on this instance's `docker` runners.
+#
+# The Go jobs run in the Go that go.mod selects, so nothing downloads a
+# toolchain. The actions are JavaScript, which the runner executes with the
+# job container's own node: the Go image has none, so each Go job installs
+# Debian's first. Every job also marks the checkout safe for git, which
+# refuses a repository owned by another user, as the runner's mount is: go
+# build reads it to stamp the binary, and the drift gates run git status.
+#
+# Tool versions are the devbox.json pins, so the gate and `devbox run` agree.
+# Release tarballs are checked against the checksums their release pages list
+# before they are unpacked.
+on:
+  pull_request:
+    # edited: a retitled pull request is checked again.
+    types: [opened, edited, synchronize, reopened]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push to the same branch supersedes an in-flight run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The container's Go and no other, even if a go.mod asks for a newer one.
+  GOTOOLCHAIN: local
+  # go.mod replaces github.com/franco-grobler/go-api-gen (and its runtime)
+  # with ../../go-api-gen/date-params: an unreleased generator fix
+  # awaiting v0.3.0. Every job that builds Go clones this branch to that path,
+  # two directories above the checkout, with the job's token: the instance
+  # serves nothing anonymously. Remove this, and each "go-api-gen for
+  # go.mod's replace" step, when the replace is removed from go.mod.
+  GO_API_GEN_BRANCH: fix/date-query-params
+  # Keep in step with devbox.json, which builds it against go.mod's Go
+  # (nix/flake.nix).
+  GOLANGCI_VERSION: v2.13.1
+  # devbox.json's garage_2, and the binary in the chart's dxflrs/garage image:
+  # the release download is that same file.
+  GARAGE_VERSION: v2.4.1
+  GARAGE_SHA256: ae49f8de4aaee6b5ca305f7cbdccc8cd8a29b2804aac074649f18bfb83d0a2b6
+
+jobs:
+  test:
+    name: Build, vet and test
+    runs-on: docker
+    container:
+      # trixie, as deploy/monolith/Containerfile builds and runs on: its
+      # ffmpeg is the one the monolith image ships.
+      image: golang:1.27.1-trixie
+    # The integration suites skip without these; here they run. pkg/pg/pgtest
+    # creates a database per test on the server, pkg/blob a bucket per test in
+    # the store, and pkg/cache/valkeytest a key prefix per test. Garage is not a
+    # service: it needs a config file, which a service container cannot be
+    # given, so a step runs it in the job (deploy/garage/dev.sh).
+    services:
+      postgres:
+        image: postgres:17.11-alpine
+        env:
+          POSTGRES_USER: streamy
+          POSTGRES_PASSWORD: streamy
+          POSTGRES_DB: streamy
+      valkey:
+        # The image and settings docker-compose.yaml runs.
+        image: valkey/valkey:8.1.4-alpine@sha256:e706d1213aaba6896c162bb6a3a9e1894e1a435f28f8f856d14fab2e10aa098b
+        cmd: [valkey-server, --save, "", --appendonly, "no", --maxmemory-policy, noeviction]
+    env:
+      STREAMY_TEST_DATABASE_DSN: postgres://streamy:streamy@postgres:5432/streamy?sslmode=disable
+      STREAMY_TEST_VALKEY_ADDR: valkey:6379
+    steps:
+      # ffmpeg and ffprobe for the transcode tests, which skip without them.
+      - name: Node for the actions, ffmpeg for the transcode tests
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends nodejs ffmpeg
+          ffmpeg -version | head -1
+      - uses: https://data.forgejo.org/actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - run: git config --global --add safe.directory "$PWD"
+      # Goes away with the replace in go.mod; see GO_API_GEN_BRANCH.
+      - name: go-api-gen for go.mod's replace
+        env:
+          TOKEN: ${{ github.token }}
+        run: >-
+          git -c http.extraHeader="Authorization: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          clone --quiet --depth 1 --branch "$GO_API_GEN_BRANCH"
+          "${GITHUB_SERVER_URL}/franco-grobler/go-api-gen.git"
+          ../../go-api-gen/date-params
+      - uses: https://data.forgejo.org/actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            /go/pkg/mod
+            /root/.cache/go-build
+          key: go-test-${{ hashFiles('**/go.sum') }}
+
+      - name: Build
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      # The services start alongside the job, not before it: wait until each
+      # accepts connections. Postgres listens on TCP only once its init is done.
+      - name: Wait for Postgres and Valkey
+        run: |
+          for i in $(seq 60); do
+            if (exec 3<>/dev/tcp/postgres/5432) 2>/dev/null \
+              && (exec 3<>/dev/tcp/valkey/6379) 2>/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::Postgres or Valkey did not come up."
+          exit 1
+
+      # Set up as the chart's bootstrap Job sets up the cluster's, with both
+      # buckets; the key may also create the bucket each test makes.
+      - name: Garage
+        run: |
+          curl -fsSL -o /usr/local/bin/garage \
+            "https://garagehq.deuxfleurs.fr/_releases/${GARAGE_VERSION}/x86_64-unknown-linux-musl/garage"
+          echo "${GARAGE_SHA256}  /usr/local/bin/garage" | sha256sum -c -
+          chmod +x /usr/local/bin/garage
+          deploy/garage/dev.sh start | sed 's/^export //' >> "$GITHUB_ENV"
+
+      - name: Test
+        run: go test ./...
+
+  lint:
+    name: Lint
+    runs-on: docker
+    container:
+      image: golang:1.27.1-trixie
+    steps:
+      - name: Node for the actions
+        run: apt-get update -qq && apt-get install -y -qq nodejs
+      - uses: https://data.forgejo.org/actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - run: git config --global --add safe.directory "$PWD"
+      # Goes away with the replace in go.mod; see GO_API_GEN_BRANCH.
+      - name: go-api-gen for go.mod's replace
+        env:
+          TOKEN: ${{ github.token }}
+        run: >-
+          git -c http.extraHeader="Authorization: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          clone --quiet --depth 1 --branch "$GO_API_GEN_BRANCH"
+          "${GITHUB_SERVER_URL}/franco-grobler/go-api-gen.git"
+          ../../go-api-gen/date-params
+      - uses: https://data.forgejo.org/actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            /go/pkg/mod
+            /root/.cache/go-build
+            /root/.cache/golangci-lint
+          key: go-lint-${{ env.GOLANGCI_VERSION }}-${{ hashFiles('**/go.sum') }}
+
+      # Built from source with the container's Go, which is the one go.mod
+      # selects: a release binary is built with whatever Go was current when
+      # it was cut, and the linter refuses code that targets a newer one. The
+      # same reason nix/flake.nix rebuilds it for devbox.
+      - name: Install golangci-lint
+        run: |
+          go install \
+            "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$GOLANGCI_VERSION"
+          golangci-lint version
+
+      - name: golangci-lint
+        run: golangci-lint run
+
+  generated:
+    name: Generated code is current
+    runs-on: docker
+    container:
+      image: golang:1.27.1-trixie
+    env:
+      # Keep in step with devbox.json.
+      BUF_VERSION: 1.73.0
+      BUF_SHA256: f8092c1be08d5606a8d22b4ae0e4079dd690154cebb4894dc5e24a5046093aff
+      PROTOC_GEN_GO_VERSION: v1.36.12
+      PROTOC_GEN_GO_GRPC_VERSION: v1.6.2
+    steps:
+      - name: Node for the actions
+        run: apt-get update -qq && apt-get install -y -qq nodejs
+      - uses: https://data.forgejo.org/actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - run: git config --global --add safe.directory "$PWD"
+      # Goes away with the replace in go.mod; see GO_API_GEN_BRANCH.
+      - name: go-api-gen for go.mod's replace
+        env:
+          TOKEN: ${{ github.token }}
+        run: >-
+          git -c http.extraHeader="Authorization: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          clone --quiet --depth 1 --branch "$GO_API_GEN_BRANCH"
+          "${GITHUB_SERVER_URL}/franco-grobler/go-api-gen.git"
+          ../../go-api-gen/date-params
+      - uses: https://data.forgejo.org/actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            /go/pkg/mod
+            /root/.cache/go-build
+          key: go-generated-${{ hashFiles('**/go.sum') }}
+
+      # The plugins write their own version into every file's header, so they
+      # must be the pinned ones for a regeneration to be byte-for-byte.
+      - name: Install buf and the protoc plugins
+        run: |
+          cd "$(mktemp -d)"
+          curl -fsSLo buf.tar.gz "https://github.com/bufbuild/buf/releases/download/v${BUF_VERSION}/buf-Linux-x86_64.tar.gz"
+          echo "$BUF_SHA256  buf.tar.gz" | sha256sum -c -
+          tar -xzf buf.tar.gz --strip-components=2 -C /usr/local/bin buf/bin/buf
+          go install "google.golang.org/protobuf/cmd/protoc-gen-go@$PROTOC_GEN_GO_VERSION"
+          go install "google.golang.org/grpc/cmd/protoc-gen-go-grpc@$PROTOC_GEN_GO_GRPC_VERSION"
+          buf --version
+          protoc-gen-go --version
+          protoc-gen-go-grpc --version
+
+      # Every module's generated API, the bundled specs and the unified
+      # docs/api/openapi.yaml.
+      - name: go-api-gen check
+        run: go tool go-api-gen check
+
+      - name: buf lint
+        run: buf lint
+
+      # `just gen-contracts`, which must be a no-op on a committed tree.
+      - name: Regenerate the contracts
+        run: |
+          buf generate
+          go run ./internal/tools/genresilient pkg/contracts
+
+      # git status, not git diff: diff only inspects tracked files, so a
+      # generated file that was never committed would otherwise slip through.
+      - name: Check for drift
+        run: |
+          changed=$(git status --porcelain)
+          if [ -n "$changed" ]; then
+            echo "$changed"
+            git diff
+            echo "::error::Generated contracts are stale or uncommitted. Run 'just gen-contracts' and commit."
+            exit 1
+          fi
+
+  tidy:
+    name: Modules are tidy
+    runs-on: docker
+    container:
+      image: golang:1.27.1-trixie
+    steps:
+      - name: Node for the actions
+        run: apt-get update -qq && apt-get install -y -qq nodejs
+      - uses: https://data.forgejo.org/actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - run: git config --global --add safe.directory "$PWD"
+      # Goes away with the replace in go.mod; see GO_API_GEN_BRANCH.
+      - name: go-api-gen for go.mod's replace
+        env:
+          TOKEN: ${{ github.token }}
+        run: >-
+          git -c http.extraHeader="Authorization: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          clone --quiet --depth 1 --branch "$GO_API_GEN_BRANCH"
+          "${GITHUB_SERVER_URL}/franco-grobler/go-api-gen.git"
+          ../../go-api-gen/date-params
+
+      # GOWORK=off so each module is tidied against its own requirements
+      # rather than the workspace's resolved set.
+      - name: go mod tidy
+        run: |
+          GOWORK=off go mod tidy
+          (cd cmd/key-replacer && GOWORK=off go mod tidy)
+
+      - name: Check for changes
+        run: |
+          changed=$(git status --porcelain -- '*go.mod' '*go.sum')
+          if [ -n "$changed" ]; then
+            echo "$changed"
+            git diff
+            echo "::error::Modules are not tidy. Run 'go mod tidy' in each module and commit."
+            exit 1
+          fi
+
+  commits:
+    name: Commits are conventional
+    runs-on: docker
+    container:
+      image: node:24.12.0-bookworm
+    env:
+      # pre-commit's zipapp, which carries its dependencies. The checksum is
+      # the release asset's own.
+      PRE_COMMIT_VERSION: 4.7.0
+      PRE_COMMIT_SHA256: 393488513aed286d7a5a978a1fe79b2f5a8802927242a2d241ff10c1a8e8c885
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0
+      - run: git config --global --add safe.directory "$PWD"
+
+      # The commit-msg hook itself, run by pre-commit from
+      # .pre-commit-config.yaml: the same conventional-pre-commit release,
+      # types and --scopes list a local commit is held to, with no copy here
+      # to drift from it.
+      - name: Install pre-commit
+        run: |
+          cd "$(mktemp -d)"
+          curl -fsSLo pre-commit.pyz "https://github.com/pre-commit/pre-commit/releases/download/v${PRE_COMMIT_VERSION}/pre-commit-${PRE_COMMIT_VERSION}.pyz"
+          echo "$PRE_COMMIT_SHA256  pre-commit.pyz" | sha256sum -c -
+          install -m 0755 pre-commit.pyz /usr/local/bin/pre-commit
+          pre-commit --version
+
+      - name: Check the commits
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            range=$PR_BASE..$PR_HEAD
+          elif [[ $BEFORE =~ ^0+$ ]]; then
+            range=$AFTER^!
+          else
+            range=$BEFORE..$AFTER
+          fi
+          scripts/check-commit-msgs.sh "$range"
+
+      # The title is the subject a squash merge lands with. Through env,
+      # never interpolated into the script: a title is anyone's text.
+      - name: Check the pull request title
+        if: github.event_name == 'pull_request'
+        env:
+          TITLE: ${{ github.event.pull_request.title }}
+        run: scripts/check-commit-msgs.sh --message "$TITLE"
+
+  helm:
+    name: Helm charts
+    runs-on: docker
+    container:
+      image: node:24.12.0-bookworm
+    env:
+      # Keep in step with devbox.json. The checksums are the release assets'
+      # own, as get.helm.sh and the release page publish them.
+      HELM_VERSION: 4.3.1
+      HELM_SHA256: 0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b
+      KUBECONFORM_VERSION: 0.8.0
+      KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - name: Install helm and kubeconform
+        run: |
+          cd "$(mktemp -d)"
+          curl -fsSLo helm.tar.gz "https://get.helm.sh/helm-v${HELM_VERSION}-linux-amd64.tar.gz"
+          curl -fsSLo kubeconform.tar.gz "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
+          sha256sum -c - <<SUMS
+          $HELM_SHA256  helm.tar.gz
+          $KUBECONFORM_SHA256  kubeconform.tar.gz
+          SUMS
+          tar -xzf helm.tar.gz --strip-components=1 -C /usr/local/bin linux-amd64/helm
+          tar -xzf kubeconform.tar.gz -C /usr/local/bin kubeconform
+          helm version --short
+          kubeconform -v
+
+      # `just helm-check`: the chart with its defaults and with the kind
+      # values, and the load test chart.
+      - name: helm lint
+        run: helm lint deploy/helm/streamy deploy/helm/streamy-loadtest
+      - name: kubeconform
+        run: |
+          set -o pipefail
+          helm template streamy deploy/helm/streamy | kubeconform -strict -summary
+          helm template streamy deploy/helm/streamy -f deploy/kind/values.yaml | kubeconform -strict -summary
+          helm template streamy-loadtest deploy/helm/streamy-loadtest | kubeconform -strict -summary
+
+  k6:
+    name: Load test scripts
+    runs-on: docker
+    container:
+      image: node:24.12.0-bookworm
+    env:
+      # Keep in step with devbox.json.
+      K6_VERSION: 2.3.0
+      K6_SHA256: 39c3117b6af817592dcd0ce4242105c0a7af10948c2a425306f0be8f7a8a8ab1
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - name: Install k6
+        run: |
+          cd "$(mktemp -d)"
+          curl -fsSLo k6.tar.gz "https://github.com/grafana/k6/releases/download/v${K6_VERSION}/k6-v${K6_VERSION}-linux-amd64.tar.gz"
+          echo "$K6_SHA256  k6.tar.gz" | sha256sum -c -
+          tar -xzf k6.tar.gz --strip-components=1 -C /usr/local/bin "k6-v${K6_VERSION}-linux-amd64/k6"
+          k6 version
+
+      # inspect compiles each entry point and its imports and evaluates the
+      # options, without running a scenario: a syntax error, a broken import
+      # or a bad profile fails here rather than at the start of a load run.
+      - name: k6 inspect
+        run: |
+          for profile in smoke load stress; do
+            echo "--- main.js, $profile"
+            k6 inspect -e PROFILE="$profile" loadtest/main.js >/dev/null
+          done
+          echo "--- seed.js"
+          k6 inspect loadtest/seed.js >/dev/null
+
+  # Proves deploy/monolith/Containerfile builds; nothing is pushed.
+  #
+  # The runner mounts no Docker socket into job containers and grants them no
+  # CAP_SYS_ADMIN, so neither docker build nor buildah or BuildKit can run
+  # here. kaniko can: it builds unprivileged, by unpacking each stage over the
+  # filesystem of the container it runs in. Its own image is busybox with no
+  # node and no certificate-checking wget, so this job takes the executor out
+  # of that image (by digest, with crane) and runs it in the Go image, after
+  # git has fetched the sources. Because kaniko replaces the container's
+  # filesystem, the build is the last step and no action runs here: an
+  # action's post step would find no node. v1.24.0 is kaniko's last upstream
+  # release; the project is archived.
+  image:
+    name: Monolith image builds
+    runs-on: docker
+    container:
+      image: golang:1.27.1-trixie
+    env:
+      KANIKO_IMAGE: gcr.io/kaniko-project/executor:v1.24.0-debug@sha256:2562c4fe551399514277ffff7dcca9a3b1628c4ea38cb017d7286dc6ea52f4cd
+      # The checksum is the release asset's own.
+      CRANE_VERSION: 0.22.1
+      CRANE_SHA256: 0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
+    steps:
+      # git, not actions/checkout; see above.
+      - name: Checkout
+        env:
+          TOKEN: ${{ github.token }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          auth="Authorization: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          git config --global --add safe.directory "$PWD"
+          git init --quiet .
+          git -c http.extraHeader="$auth" fetch --quiet --depth 1 \
+            "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_REF"
+          git checkout --quiet FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "$SHA"
+
+      # Goes away with the replace in go.mod; see GO_API_GEN_BRANCH. kaniko
+      # has no named build contexts (docker build --build-context
+      # go-api-gen=...), so the checkout goes into the build context instead,
+      # and a copy of the Containerfile takes it from there. Once the replace
+      # is gone, build deploy/monolith/Containerfile as it is: its empty
+      # go-api-gen stage is all it needs.
+      - name: go-api-gen for go.mod's replace
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git -c http.extraHeader="Authorization: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" \
+            clone --quiet --depth 1 --branch "$GO_API_GEN_BRANCH" \
+            "${GITHUB_SERVER_URL}/franco-grobler/go-api-gen.git" .go-api-gen
+          mkdir -p /kaniko
+          sed 's|^COPY --from=go-api-gen \. |COPY .go-api-gen/ |' \
+            deploy/monolith/Containerfile >/kaniko/Containerfile
+          grep -n 'COPY .go-api-gen/' /kaniko/Containerfile
+
+      - name: kaniko
+        run: |
+          cd "$(mktemp -d)"
+          curl -fsSLo crane.tar.gz "https://github.com/google/go-containerregistry/releases/download/v${CRANE_VERSION}/go-containerregistry_Linux_x86_64.tar.gz"
+          echo "$CRANE_SHA256  crane.tar.gz" | sha256sum -c -
+          tar -xzf crane.tar.gz -C /usr/local/bin crane
+          crane export "$KANIKO_IMAGE" - | tar -x -C / kaniko
+          /kaniko/executor version
+
+      # /kaniko is the one directory kaniko leaves alone, so its certificates
+      # outlive the system's.
+      - name: Build
+        env:
+          SSL_CERT_DIR: /kaniko/ssl/certs
+        run: >-
+          /kaniko/executor --force
+          --context "dir://$PWD"
+          --dockerfile /kaniko/Containerfile
+          --no-push
+          --single-snapshot
+          --image-download-retry 5

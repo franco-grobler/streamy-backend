@@ -1,0 +1,52 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+put:
+  summary: Set a video's visibility
+  description: |
+    Publishes `streamy.video.visibility.changed` in either direction —
+    especially when hiding. A video made private that stays in a feed or a
+    search index is a privacy failure, and the window between this event and the
+    last consumer acting on it is measured rather than assumed away.
+  operationId: setVisibility
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/VisibilityUpdate.yaml
+  responses:
+    "200":
+      description: The updated video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Video.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller does not own this video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

@@ -1,0 +1,67 @@
+// The published contract of the notifications module: the unread badge count,
+// and the event that reports a fan-out's reach.
+syntax = "proto3";
+
+package streamy.notifications;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/franco-grobler/streamy-backend/pkg/contracts/notifications;notifications";
+
+// NotificationsService is provided and, today, unconsumed. The inbox is the
+// one piece of state here another module might reasonably ask about, and
+// defining the port now costs nothing.
+service NotificationsService {
+  // GetUnreadCount returns a user's badge count, served from a counter rather
+  // than a count over the inbox.
+  rpc GetUnreadCount(GetUnreadCountRequest) returns (GetUnreadCountResponse);
+}
+
+// Kind is what a notification is about. Each kind is produced by one consumed
+// event.
+enum Kind {
+  KIND_UNSPECIFIED = 0;
+  // From streamy.video.published.
+  KIND_VIDEO_PUBLISHED = 1;
+  // From streamy.comments.comment.created, to the parent's author.
+  KIND_COMMENT_REPLY = 2;
+  // From streamy.comments.comment.created, to the video's creator.
+  KIND_COMMENT_ON_VIDEO = 3;
+  // From streamy.comments.comment.flagged.
+  KIND_COMMENT_FLAGGED = 4;
+  // From streamy.transcode.job.failed.
+  KIND_TRANSCODE_FAILED = 5;
+  // From streamy.engagement.subscription.created.
+  KIND_NEW_SUBSCRIBER = 6;
+}
+
+// GetUnreadCountRequest names a user.
+message GetUnreadCountRequest {
+  // The public UUID of the recipient.
+  string user_id = 1;
+}
+
+// GetUnreadCountResponse carries the badge count.
+message GetUnreadCountResponse {
+  int64 count = 1;
+}
+
+// NotificationsNotificationSent is published on
+// streamy.notifications.notification.sent once per batch of notifications
+// written — one message per fan-out page, not per recipient, so that the
+// platform's largest write amplification is not repeated on the bus.
+message NotificationsNotificationSent {
+  Kind kind = 1;
+  // The UUID of what the notifications are about: the video, comment or
+  // channel, per kind.
+  string subject_id = 2;
+  // The channel the notifications concern, for attributing reach.
+  string channel_id = 3;
+  // The fan-out job the batch belongs to, empty for a single notification
+  // that was not fanned out.
+  string fanout_job_id = 4;
+  // How many notifications the batch wrote, after filtering by bell level and
+  // preferences.
+  int32 recipient_count = 5;
+  google.protobuf.Timestamp occurred_at = 6;
+}

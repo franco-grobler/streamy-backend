@@ -1,0 +1,39 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+get:
+  summary: One job, with its per-rendition detail
+  description: |
+    Creators reach this module through `/videos/{id}/transcode` on `video`,
+    not here. Keeping the creator-facing surface on `video` means the studio
+    talks to one module about a video.
+  operationId: getJob
+  responses:
+    "200":
+      description: The job, its tasks and its renditions.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Job.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller neither owns the video nor is an operator.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such job.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

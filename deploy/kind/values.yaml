@@ -1,0 +1,51 @@
+# Values for the local kind cluster (deploy/kind/cluster.yaml), layered over
+# the chart defaults by deploy/kind/up.sh.
+#
+# The NodePorts below are mapped to the same ports on 127.0.0.1 by the kind
+# config, so from the host:
+#
+#   API            http://localhost:8080
+#   S3 (Garage)    http://localhost:9000
+#   Public images  http://localhost:9002
+#   Prometheus     http://localhost:9090
+mode: monolith
+
+monolith:
+  replicaCount: 2
+  service:
+    type: NodePort
+    nodePort: 30080
+
+storage:
+  # Presigned URLs are issued for localhost:9000, which reaches Garage from
+  # the host through the NodePort below, or through
+  #   kubectl -n streamy port-forward svc/streamy-garage 9000:3900
+  # on a cluster without the port mapping. Inside the cluster, localhost is
+  # the pod itself, so in-cluster clients (the k6 Job) send these URLs to the
+  # Garage Service instead, keeping the signed Host header; see loadtest/README.md.
+  publicEndpoint: localhost:9000
+  # Images are read from Garage's website endpoint the same way; the public
+  # bucket answers to Host localhost.
+  publicBaseURL: http://localhost:9002
+
+garage:
+  service:
+    type: NodePort
+    s3NodePort: 30900
+    webNodePort: 30902
+  persistence:
+    size: 5Gi
+
+postgresql:
+  persistence:
+    size: 2Gi
+
+prometheus:
+  service:
+    type: NodePort
+    nodePort: 30090
+  persistence:
+    size: 2Gi
+
+telemetry:
+  environment: local

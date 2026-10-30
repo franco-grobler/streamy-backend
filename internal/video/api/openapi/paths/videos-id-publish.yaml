@@ -1,0 +1,55 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+post:
+  summary: Publish a video, now or at a future time
+  operationId: publishVideo
+  requestBody:
+    required: false
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/PublishRequest.yaml
+  responses:
+    "200":
+      description: The video, published or scheduled.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Video.yaml
+    "400":
+      description: The request body failed validation.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "403":
+      description: The caller does not own this video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "409":
+      description: |
+        The video is in a state it cannot be published from — it failed
+        encoding, or has already been deleted.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

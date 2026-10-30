@@ -1,0 +1,77 @@
+openapi: 3.0.0
+info:
+  title: Shared Schemas
+  version: 1.0.0
+components:
+  schemas:
+    # Every identifier on the wire, other than the `id` on Model below, which
+    # pins its own. Referenced rather than repeated, so the type is the
+    # standard library's uuid.UUID rather than github.com/google/uuid, the
+    # dependency it replaced. One definition is a constraint the toolchain
+    # enforces; an annotation copied onto a hundred fields is a rule nobody
+    # can.
+    UUID:
+      type: string
+      format: uuid
+      x-go-type: uuid.UUID
+      x-go-import: uuid
+    # The identifier a client sees. It is the public uuid column, not the
+    # primary key: auth.users keeps an internal key that is never published.
+    Model:
+      type: object
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          format: uuid
+          x-go-name: ID
+          x-go-type: uuid.UUID
+          x-go-import: uuid
+    TimeStampedModel:
+      allOf:
+        - $ref: "#/components/schemas/Model"
+        - type: object
+          required:
+            - createdAt
+            - updatedAt
+          properties:
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+            deletedAt:
+              type: string
+              format: date-time
+    Authentication:
+      type: object
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+          format: password
+          minLength: 12
+          maxLength: 256
+    TokenPair:
+      type: object
+      required:
+        - access
+        - refresh
+      properties:
+        access:
+          type: string
+        refresh:
+          type: string
+    Error:
+      type: object
+      required:
+        - message
+      properties:
+        message:
+          type: string

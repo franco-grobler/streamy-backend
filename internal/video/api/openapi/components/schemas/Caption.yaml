@@ -1,0 +1,22 @@
+type: object
+description: One caption track.
+required:
+  - language
+  - automatic
+properties:
+  language:
+    type: string
+    description: BCP 47 language tag.
+    minLength: 2
+    maxLength: 35
+  label:
+    type: string
+    maxLength: 100
+  automatic:
+    type: boolean
+    description: Whether the track was machine generated rather than supplied.
+  objectKey:
+    type: string
+  url:
+    type: string
+    format: uri

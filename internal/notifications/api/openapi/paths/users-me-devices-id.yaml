@@ -1,0 +1,25 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+delete:
+  summary: Deregister a device
+  operationId: deregisterDevice
+  responses:
+    "204":
+      description: The device was deregistered.
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: No such device belonging to the caller.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

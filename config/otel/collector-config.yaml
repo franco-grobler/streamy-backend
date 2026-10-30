@@ -1,0 +1,63 @@
+# OpenTelemetry collector configuration, shared by docker-compose.yaml and the
+# Helm chart (deploy/helm/streamy). Streamy processes export OTLP here; metrics
+# are exposed for Prometheus to scrape, traces and logs are printed until a
+# trace and log backend is added (see docs/design/telemetry.md).
+receivers:
+  otlp:
+    protocols:
+      # Bound to every interface: the collector runs in its own container, so
+      # localhost would only accept connections from itself.
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  # Pinned rather than left to the defaults, so that both architectures are
+  # measured through an identical export path.
+  batch:
+    send_batch_size: 8192
+    timeout: 1s
+
+exporters:
+  # Scraped by Prometheus.
+  prometheus:
+    endpoint: 0.0.0.0:8889
+    resource_to_telemetry_conversion:
+      # Keeps streamy.architecture and streamy.run_id as metric labels, which
+      # every comparison groups by.
+      enabled: true
+  debug:
+    verbosity: basic
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+  pprof:
+    endpoint: localhost:1777
+  zpages:
+    endpoint: localhost:55679
+
+service:
+  extensions: [health_check, pprof, zpages]
+  telemetry:
+    metrics:
+      readers:
+        - pull:
+            exporter:
+              prometheus:
+                host: 0.0.0.0
+                port: 8888
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [debug]
+    metrics:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [prometheus]
+    logs:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [debug]

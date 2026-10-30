@@ -1,0 +1,72 @@
+// Run-time settings, all from environment variables (k6 run -e NAME=value, or
+// the Job's env in deploy/helm/streamy-loadtest). See loadtest/README.md.
+
+function int(name, fallback) {
+  const raw = __ENV[name];
+  if (raw === undefined || raw === '') return fallback;
+  const value = parseInt(raw, 10);
+  if (Number.isNaN(value)) throw new Error(`${name} must be an integer, got ${raw}`);
+  return value;
+}
+
+function bool(name, fallback) {
+  const raw = __ENV[name];
+  if (raw === undefined || raw === '') return fallback;
+  return ['1', 'true', 'yes', 'on'].includes(raw.toLowerCase());
+}
+
+// The API, with no trailing slash.
+export const BASE_URL = (__ENV.BASE_URL || 'http://localhost:8080').replace(/\/+$/, '');
+
+// smoke, load or stress; see profiles.js.
+export const PROFILE = __ENV.PROFILE || 'smoke';
+
+export const ALL_SCENARIOS = ['auth', 'browse', 'watch', 'heartbeats', 'engage', 'upload'];
+
+// Comma separated subset of ALL_SCENARIOS.
+export const SCENARIOS = (__ENV.SCENARIOS || ALL_SCENARIOS.join(','))
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+// Load shape. VUS is the peak concurrent virtual users across all VU-based
+// scenarios, split by the weights in profiles.js.
+export const VUS = int('VUS', 50);
+export const DURATION = __ENV.DURATION || '10m';
+export const RAMP = __ENV.RAMP || '2m';
+
+// The heartbeat firehose: heartbeats per second, independent of VUS.
+export const HEARTBEAT_RATE = int('HEARTBEAT_RATE', 200);
+
+// Watching: how long a viewer watches, and how often it reports. The server
+// suggests an interval when it opens the session; that wins unless
+// HEARTBEAT_INTERVAL is set.
+export const WATCH_SECONDS = int('WATCH_SECONDS', PROFILE === 'smoke' ? 12 : 120);
+export const HEARTBEAT_INTERVAL = int('HEARTBEAT_INTERVAL', 0);
+
+// Accounts. Without USERNAME, VUs log in as the accounts seed.js creates,
+// SEED_PREFIX-user-0 .. SEED_PREFIX-user-(SEED_USERS-1).
+export const USERNAME = __ENV.USERNAME || '';
+export const PASSWORD = __ENV.PASSWORD || '';
+export const SEED_PREFIX = __ENV.SEED_PREFIX || 'seed';
+export const SEED_USERS = int('SEED_USERS', 20);
+export const SEED_PASSWORD = __ENV.SEED_PASSWORD || 'streamy-seed-password';
+export const SEED_VIDEOS_PER_USER = int('SEED_VIDEOS_PER_USER', 3);
+export const SEED_CONCURRENCY = int('SEED_CONCURRENCY', 4);
+
+// Presigned URLs name the store's public endpoint, which is not always
+// reachable from where k6 runs (inside the cluster, localhost:9000 is the k6
+// pod). When set, e.g. to http://streamy-garage:3900, requests to presigned
+// URLs are sent there instead, keeping the signed Host header.
+export const STORAGE_ENDPOINT_OVERRIDE = (__ENV.STORAGE_ENDPOINT_OVERRIDE || '').replace(/\/+$/, '');
+
+// Upload size per creator iteration. One part unless the server says
+// otherwise.
+export const UPLOAD_FILE = __ENV.UPLOAD_FILE || '';
+
+// Pauses between user actions, in seconds. 0 disables them, for raw
+// throughput runs.
+export const THINK_TIME = parseFloat(__ENV.THINK_TIME || (PROFILE === 'smoke' ? '0.2' : '1'));
+
+// Abort the run as soon as a threshold is crossed (stress runs).
+export const ABORT_ON_FAIL = bool('ABORT_ON_FAIL', false);

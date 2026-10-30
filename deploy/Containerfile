@@ -1,0 +1,67 @@
+# Application entrypoint
+ARG GO_VERSION=1.27.1
+# transcode shells out to FFmpeg; pass --build-arg WITH_FFMPEG=yes for the
+# images that run it (transcode and monolith). The version matches the one
+# pinned in devbox.json, and the binaries are static, so they run on the
+# distroless base.
+ARG FFMPEG_VERSION=8.1.2
+ARG WITH_FFMPEG=no
+
+FROM docker.io/mwader/static-ffmpeg:${FFMPEG_VERSION} AS ffmpeg-source
+
+FROM debian:bookworm-slim AS ffmpeg-yes
+COPY --from=ffmpeg-source /ffmpeg /ffprobe /out/
+
+FROM debian:bookworm-slim AS ffmpeg-no
+RUN mkdir -p /out
+
+FROM ffmpeg-${WITH_FFMPEG} AS ffmpeg
+
+# go.mod may replace go-api-gen with a local checkout at
+# ../../go-api-gen/date-params (an unreleased generator fix). Pass it as a named
+# build context:
+#
+#   docker build --build-context go-api-gen=../../go-api-gen/date-params ...
+#
+# Without one, this empty stage stands in, which is all a build needs once the
+# replace is gone. GO_API_GEN_PATH is where the checkout lands; the default is
+# what ../../go-api-gen/date-params resolves to from a WORKDIR one level below /.
+FROM scratch AS go-api-gen
+
+FROM public.ecr.aws/docker/library/golang:${GO_VERSION}-bookworm AS builder
+
+ARG GO_API_GEN_PATH=/go-api-gen/date-params
+COPY --from=go-api-gen . ${GO_API_GEN_PATH}
+
+ARG MODULE
+WORKDIR /app
+
+# Download dependencies
+COPY go.mod go.sum ./
+COPY ./cmd/$MODULE/ ./cmd/$MODULE/
+RUN go mod download
+
+# Copy source code
+# COPY ./cmd ./config ./internal ./pkg ./
+COPY . ./
+
+# Build application
+# Ensure executable
+RUN go build -o main ./cmd/${MODULE} \
+  && chmod +x main
+
+FROM debian:bookworm-slim AS dependencies
+
+COPY deploy/bin/install-deps.sh /tmp/install-deps.sh
+RUN chmod +x /tmp/install-deps.sh && ./tmp/install-deps.sh
+
+FROM gcr.io/distroless/static-debian12:nonroot AS final
+
+WORKDIR /app
+
+COPY --from=dependencies /dpkg /
+COPY --from=builder /app/main /app/main
+COPY --from=ffmpeg /out/ /usr/local/bin/
+COPY ./config /app/config
+
+ENTRYPOINT [ "/app/main" ]

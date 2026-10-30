@@ -1,0 +1,39 @@
+post:
+  summary: Obtain a new token pair using a username and password
+  operationId: createToken
+  security: [] # No security
+
+  requestBody:
+    required: true
+    content:
+      application/json:
+        schema:
+          $ref: ../components/schemas/Authentication.yaml
+
+  responses:
+    "200":
+      description: Obtain token pair.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/TokenPair.yaml
+    "401":
+      description: |
+        The username or password is incorrect. The response is the same for an
+        unknown username as for a wrong password.
+      content:
+        application/problem+json:
+          schema:
+            $ref: ../components/schemas/Problem.yaml
+    "422":
+      description: The request body is not valid JSON, or failed validation.
+      content:
+        application/problem+json:
+          schema:
+            $ref: ../components/schemas/Problem.yaml
+    "500":
+      description: The token pair could not be issued.
+      content:
+        application/problem+json:
+          schema:
+            $ref: ../components/schemas/Problem.yaml

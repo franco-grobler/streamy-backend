@@ -1,0 +1,29 @@
+type: object
+description: One rendition within a job — the unit that is retried.
+allOf:
+  - $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/Model"
+  - type: object
+    required:
+      - profile
+      - state
+    properties:
+      profile:
+        type: string
+      state:
+        $ref: "./TaskState.yaml"
+      progress:
+        type: number
+        format: float
+        minimum: 0
+        maximum: 1
+      attempts:
+        type: integer
+        format: int32
+      failureReason:
+        type: string
+      startedAt:
+        type: string
+        format: date-time
+      completedAt:
+        type: string
+        format: date-time

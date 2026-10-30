@@ -1,0 +1,26 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+get:
+  summary: Generated and uploaded thumbnails
+  operationId: listThumbnails
+  security:
+    - {}
+    - bearerAuth: []
+  responses:
+    "200":
+      description: Every candidate image, and which is selected.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/ThumbnailList.yaml
+    "404":
+      description: No such video.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

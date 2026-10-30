@@ -1,0 +1,25 @@
+parameters:
+  - name: id
+    in: path
+    required: true
+    schema:
+      $ref: "../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+
+delete:
+  summary: End a session cleanly
+  description: |
+    Flushes the session's buffered heartbeats and upserts the resume position.
+    A session that is never ended is closed by a sweep instead.
+  operationId: endSession
+  security:
+    - {}
+    - bearerAuth: []
+  responses:
+    "204":
+      description: The session was ended.
+    "404":
+      description: No such session, or it has already ended.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

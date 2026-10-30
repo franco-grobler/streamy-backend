@@ -1,0 +1,6 @@
+type: object
+description: Rejects a held comment, and optionally blocks its author.
+properties:
+  blockAuthor:
+    type: boolean
+    default: false

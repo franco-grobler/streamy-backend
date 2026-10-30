@@ -1,0 +1,29 @@
+type: object
+description: |
+  Asks for a pre-signed URL to upload a WebVTT track to. The key is derived
+  from the video and the language, never chosen by the client. `sizeBytes` is
+  advisory: object storage cannot enforce it on a pre-signed PUT, so the caption
+  endpoints check the stored object against the same 1 MiB limit and reject
+  one over.
+required:
+  - language
+  - contentType
+  - sizeBytes
+properties:
+  language:
+    type: string
+    description: A BCP 47 tag, as the caption endpoints take it. Tags compare ignoring case.
+    minLength: 2
+    maxLength: 35
+  contentType:
+    type: string
+    description: |
+      The type the client will send. It is signed into the URL, so the store
+      refuses an upload with any other `Content-Type`.
+    enum: [text/vtt]
+  sizeBytes:
+    type: integer
+    format: int64
+    description: Size of the track; at most 1 MiB.
+    minimum: 1
+    maximum: 1048576

@@ -1,0 +1,26 @@
+type: object
+description: One field that failed validation.
+required:
+  - type
+  - loc
+  - msg
+properties:
+  type:
+    type: string
+    description: A machine-readable identifier for the failure, such as `string_too_short`.
+  loc:
+    type: array
+    description: |
+      The path to the offending value, beginning with the part of the request it
+      was found in, such as `["body", "password"]`.
+    items:
+      oneOf:
+        - type: string
+        - type: integer
+  msg:
+    type: string
+    description: A human-readable explanation.
+  ctx:
+    type: object
+    description: The constraint that failed, such as `min_length`.
+    additionalProperties: true

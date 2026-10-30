@@ -1,0 +1,48 @@
+type: object
+description: |
+  Headline figures for a period. Views are counted from
+  `streamy.playback.view.recorded` rather than recomputed here: two modules
+  applying their own threshold is the reliable way to end up with a video page
+  and a studio page that disagree.
+properties:
+  views:
+    type: integer
+    format: int64
+  watchTimeSeconds:
+    type: integer
+    format: int64
+  averageViewDurationSeconds:
+    type: number
+    format: double
+    description: Watch time over views.
+  averagePercentageViewed:
+    type: number
+    format: double
+    description: Average view duration over video duration.
+  likes:
+    type: integer
+    format: int64
+  dislikes:
+    type: integer
+    format: int64
+  comments:
+    type: integer
+    format: int64
+  impressions:
+    type: integer
+    format: int64
+    description: Feed and search cards rendered, from client beacons.
+  clickThroughRate:
+    type: number
+    format: double
+    description: Views over impressions.
+  engagementRate:
+    type: number
+    format: double
+    description: Likes plus comments over views.
+  subscribersGained:
+    type: integer
+    format: int64
+  subscribersLost:
+    type: integer
+    format: int64

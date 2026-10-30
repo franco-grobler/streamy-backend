@@ -1,0 +1,6 @@
+type: string
+description: Who may see a video.
+enum:
+  - public
+  - unlisted
+  - private

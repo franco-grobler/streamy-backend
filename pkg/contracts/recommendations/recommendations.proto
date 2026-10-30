@@ -1,0 +1,193 @@
+// The published contract of the recommendations module: ranking, suggestion
+// ordering, viewer signals and suppressions. It consumes no port and publishes
+// no event; everything it ranks on arrives in an event.
+syntax = "proto3";
+
+package streamy.recommendations;
+
+import "google/protobuf/timestamp.proto";
+
+option go_package = "github.com/franco-grobler/streamy-backend/pkg/contracts/recommendations;recommendations";
+
+// RecommendationsService is the only provider on a hot read path, and the only
+// one whose ports carry writes.
+service RecommendationsService {
+  // Recommend returns ranked video identifiers and scores for a surface,
+  // never content. That keeps this module off the hydration path: a version
+  // returning cards would call video and users on every feed request, and the
+  // platform would hydrate the same page twice.
+  rpc Recommend(RecommendRequest) returns (RecommendResponse);
+
+  // RankSuggestions reorders a bounded list of search completions towards the
+  // viewer's interests. search calls it on a deadline shorter than its own
+  // budget and serves its local order if the call is late.
+  rpc RankSuggestions(RankSuggestionsRequest) returns (RankSuggestionsResponse);
+
+  // GetViewerSignals returns the interest summaries of a set of viewers. It is
+  // batched per fan-out page, so a page of a thousand subscribers is one call.
+  rpc GetViewerSignals(GetViewerSignalsRequest) returns (GetViewerSignalsResponse);
+
+  // SetSuppression records a not-interested signal. It is a call rather than
+  // an event because the viewer expects the next page to reflect it, and an
+  // event would make that a race they can see.
+  rpc SetSuppression(SetSuppressionRequest) returns (SetSuppressionResponse);
+
+  // ClearSuppression undoes a suppression. It is idempotent: clearing one that
+  // does not exist succeeds.
+  rpc ClearSuppression(ClearSuppressionRequest) returns (ClearSuppressionResponse);
+}
+
+// Surface is where a ranked list will be shown.
+enum Surface {
+  SURFACE_UNSPECIFIED = 0;
+  // The personalised home feed.
+  SURFACE_HOME = 1;
+  // Recent videos from the viewer's subscriptions.
+  SURFACE_SUBSCRIPTIONS = 2;
+  // The trending snapshot for a region, optionally a category.
+  SURFACE_TRENDING = 3;
+  // Videos related to a seed video.
+  SURFACE_RELATED = 4;
+}
+
+// CandidateSource is which generator produced a candidate. Carried on every
+// ranked item so a page can be attributed to a source rather than to the
+// module as a whole.
+enum CandidateSource {
+  CANDIDATE_SOURCE_UNSPECIFIED = 0;
+  CANDIDATE_SOURCE_SUBSCRIPTIONS = 1;
+  CANDIDATE_SOURCE_TRENDING = 2;
+  CANDIDATE_SOURCE_COVISITATION = 3;
+  CANDIDATE_SOURCE_AFFINITY = 4;
+  CANDIDATE_SOURCE_FRESH = 5;
+}
+
+// RankedItem is one entry on a ranked page.
+message RankedItem {
+  string video_id = 1;
+  // Comparable only within one response.
+  float score = 2;
+  CandidateSource source = 3;
+}
+
+// RecommendRequest asks for one page of a surface.
+message RecommendRequest {
+  Surface surface = 1;
+  // The public UUID of the viewer, empty when anonymous. An anonymous or cold
+  // viewer is ranked on popularity, freshness and region alone.
+  string viewer_id = 2;
+  // The seed for SURFACE_RELATED; ignored elsewhere.
+  string seed_video_id = 3;
+  // An ISO 3166-1 alpha-2 region. Selects the trending snapshot; empty means
+  // the viewer's own, or the global one.
+  string region = 4;
+  // Narrows SURFACE_TRENDING to a category; ignored elsewhere.
+  string category_id = 5;
+  // Opaque; empty for the first page, then the previous page's next_cursor.
+  string cursor = 6;
+  // Page size. The provider caps it, and zero means its default.
+  int32 limit = 7;
+}
+
+// RecommendResponse is one ranked page, best first. Suppressed and
+// already-watched videos are already removed; visibility is not, because only
+// video may answer that.
+message RecommendResponse {
+  repeated RankedItem items = 1;
+  // Empty on the last page.
+  string next_cursor = 2;
+  // True when the viewer had no signals and the page is the anonymous
+  // ranking. Reported because a cold-start page is one the caller could have
+  // derived from trending alone, and still cost a round trip.
+  bool cold_start = 3;
+  // The ranking profile whose weights produced the page, for attributing a
+  // result to an experiment arm.
+  string ranking_profile = 4;
+}
+
+// RankSuggestionsRequest carries completions found by prefix match.
+message RankSuggestionsRequest {
+  // The public UUID of the viewer. search skips the call for anonymous
+  // callers.
+  string viewer_id = 1;
+  // The completions in search's local order. Bounded by the suggest endpoint.
+  repeated string terms = 2;
+}
+
+// RankSuggestionsResponse is the same completions, reordered.
+message RankSuggestionsResponse {
+  // Exactly the requested terms, in the new order.
+  repeated string terms = 1;
+}
+
+// Affinity is one weighted interest, in a category or a channel. Weights decay
+// with age, so a year-old interest stops outranking last week's without
+// anything having to delete it.
+message Affinity {
+  // The UUID of the category or channel, depending on which list holds it.
+  string id = 1;
+  // From 0 to 1.
+  float weight = 2;
+  google.protobuf.Timestamp last_seen_at = 3;
+}
+
+// ViewerSignals is what the platform thinks a viewer is interested in. It is
+// deliberately small — a bounded number of categories and channels — because
+// it is read on hot paths, and a summary that grew with watch history would
+// make them scale with how long someone has been on the platform.
+message ViewerSignals {
+  // True when there are no signals: a new viewer, or one who has just reset.
+  bool cold = 1;
+  repeated Affinity categories = 2;
+  repeated Affinity channels = 3;
+  // An ISO 3166-1 alpha-2 region, empty when unknown.
+  string region = 4;
+  google.protobuf.Timestamp updated_at = 5;
+}
+
+// GetViewerSignalsRequest names the viewers.
+message GetViewerSignalsRequest {
+  // Public UUIDs of the viewers.
+  repeated string viewer_ids = 1;
+}
+
+// GetViewerSignalsResponse maps signals by viewer.
+message GetViewerSignalsResponse {
+  // Keyed by viewer UUID. A viewer with no signals is present and cold;
+  // absence means the signals could not be read.
+  map<string, ViewerSignals> signals = 1;
+}
+
+// SetSuppressionRequest suppresses a video or a channel from a viewer's
+// future pages.
+message SetSuppressionRequest {
+  // The public UUID of the viewer.
+  string viewer_id = 1;
+  // Exactly one target.
+  oneof target {
+    string video_id = 2;
+    string channel_id = 3;
+  }
+}
+
+// SetSuppressionResponse confirms the suppression.
+message SetSuppressionResponse {
+  // When the suppression was first recorded. Setting one that already exists
+  // succeeds and returns the original time.
+  google.protobuf.Timestamp created_at = 1;
+}
+
+// ClearSuppressionRequest removes a suppression.
+message ClearSuppressionRequest {
+  // The public UUID of the viewer.
+  string viewer_id = 1;
+  // Exactly one target.
+  oneof target {
+    string video_id = 2;
+    string channel_id = 3;
+  }
+}
+
+// ClearSuppressionResponse is empty. It exists so the call can grow a result
+// without changing its signature.
+message ClearSuppressionResponse {}
