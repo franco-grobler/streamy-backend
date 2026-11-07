@@ -36,10 +36,4 @@ require() {
 	done
 }
 
-# The local go-api-gen checkout that go.mod may replace the released module
-# with (replace ... => ../../go-api-gen/date-params). When it exists it is passed
-# to the image builds as the go-api-gen build context; when it does not, the
-# Containerfiles fall back to an empty one, which is all they need once the
-# replace is gone. Override with GO_API_GEN_CONTEXT.
-GO_API_GEN_CONTEXT="${GO_API_GEN_CONTEXT:-$REPO_ROOT/../../go-api-gen/date-params}"
 

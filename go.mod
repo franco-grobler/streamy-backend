@@ -3,7 +3,7 @@ module github.com/franco-grobler/streamy-backend
 go 1.27.1
 
 require (
-	github.com/franco-grobler/go-api-gen/runtime v0.2.1
+	github.com/franco-grobler/go-api-gen/runtime v0.2.2
 	github.com/golang-jwt/jwt/v5 v5.3.0 // direct
 	github.com/lib/pq v1.10.9
 	github.com/minio/minio-go/v7 v7.4.1
@@ -41,7 +41,7 @@ require (
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
 	github.com/felixge/httpsnoop v1.0.4 // indirect
-	github.com/franco-grobler/go-api-gen v0.2.1 // indirect
+	github.com/franco-grobler/go-api-gen v0.2.2 // indirect
 	github.com/fsnotify/fsnotify v1.9.0 // indirect
 	github.com/go-logr/logr v1.4.3 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
@@ -78,7 +78,3 @@ require (
 )
 
 tool github.com/franco-grobler/go-api-gen/cmd/go-api-gen
-
-replace github.com/franco-grobler/go-api-gen => ../../go-api-gen/date-params
-
-replace github.com/franco-grobler/go-api-gen/runtime => ../../go-api-gen/date-params/runtime

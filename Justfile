@@ -1,9 +1,3 @@
-# The local go-api-gen checkout go.mod may replace the released module with.
-# Passed to image builds as a named context when it exists; the Containerfiles
-# fall back to an empty one otherwise.
-go_api_gen := env("GO_API_GEN_CONTEXT", justfile_directory() / "../../go-api-gen/date-params")
-build_context := if path_exists(go_api_gen) == "true" { "--build-context=go-api-gen=" + go_api_gen } else { "" }
-
 default:
     just --list
 
@@ -20,7 +14,7 @@ compose-stop:
 # Build key replacer image
 [group("Docker")]
 build-key-replacer:
-    docker build {{build_context}} \
+    docker build \
       --build-arg="MODULE=key-replacer" \
       -f deploy/Containerfile \
       -t streamy_key-replacer \
@@ -89,7 +83,7 @@ migrate-dry-run module="auth":
 # Build the auth service image
 [group("Docker")]
 build-auth:
-    docker build {{build_context}} \
+    docker build \
       --build-arg="MODULE=auth" \
       -f deploy/Containerfile \
       -t streamy_auth \
@@ -98,7 +92,7 @@ build-auth:
 # Build the monolith image: every module, plus ffmpeg for transcode
 [group("Docker")]
 build-monolith tag="dev":
-    docker build {{build_context}} \
+    docker build \
       -f deploy/monolith/Containerfile \
       -t streamy-monolith:{{tag}} \
       .

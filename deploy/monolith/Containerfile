@@ -1,9 +1,7 @@
 # The modular monolith: every module in one process, serving every HTTP API on
 # one port. Build from the repository root:
 #
-#   docker build -f deploy/monolith/Containerfile \
-#     --build-context go-api-gen=../../go-api-gen/date-params \
-#     -t streamy-monolith .
+#   docker build -f deploy/monolith/Containerfile -t streamy-monolith .
 #
 # Unlike deploy/Containerfile, which builds the per-module services onto
 # distroless, the runtime here is debian-slim: the transcode module shells out
@@ -11,21 +9,7 @@
 ARG GO_VERSION=1.27.1
 ARG DEBIAN_RELEASE=trixie
 
-# go.mod may replace go-api-gen with a local checkout at
-# ../../go-api-gen/date-params (an unreleased generator fix). Pass it as a named
-# build context:
-#
-#   docker build --build-context go-api-gen=../../go-api-gen/date-params ...
-#
-# Without one, this empty stage stands in, which is all a build needs once the
-# replace is gone. GO_API_GEN_PATH is where the checkout lands; the default is
-# what ../../go-api-gen/date-params resolves to from a WORKDIR one level below /.
-FROM scratch AS go-api-gen
-
 FROM public.ecr.aws/docker/library/golang:${GO_VERSION}-${DEBIAN_RELEASE} AS builder
-
-ARG GO_API_GEN_PATH=/go-api-gen/date-params
-COPY --from=go-api-gen . ${GO_API_GEN_PATH}
 
 WORKDIR /src
 

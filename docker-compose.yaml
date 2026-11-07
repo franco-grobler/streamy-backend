@@ -57,10 +57,6 @@ services:
         MODULE: "auth/migrator"
       context: .
       dockerfile: deploy/Containerfile
-      # The unreleased go-api-gen that go.mod's replace points at; drop this
-      # with the replace once v0.3.0 is tagged.
-      additional_contexts:
-        go-api-gen: ../../go-api-gen/date-params
     depends_on:
       db:
         condition: service_healthy
@@ -80,10 +76,6 @@ services:
         MODULE: "auth"
       context: .
       dockerfile: deploy/Containerfile
-      # The unreleased go-api-gen that go.mod's replace points at; drop this
-      # with the replace once v0.3.0 is tagged.
-      additional_contexts:
-        go-api-gen: ../../go-api-gen/date-params
     hostname: auth
     depends_on:
       db:

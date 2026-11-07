@@ -17,21 +17,7 @@ RUN mkdir -p /out
 
 FROM ffmpeg-${WITH_FFMPEG} AS ffmpeg
 
-# go.mod may replace go-api-gen with a local checkout at
-# ../../go-api-gen/date-params (an unreleased generator fix). Pass it as a named
-# build context:
-#
-#   docker build --build-context go-api-gen=../../go-api-gen/date-params ...
-#
-# Without one, this empty stage stands in, which is all a build needs once the
-# replace is gone. GO_API_GEN_PATH is where the checkout lands; the default is
-# what ../../go-api-gen/date-params resolves to from a WORKDIR one level below /.
-FROM scratch AS go-api-gen
-
 FROM public.ecr.aws/docker/library/golang:${GO_VERSION}-bookworm AS builder
-
-ARG GO_API_GEN_PATH=/go-api-gen/date-params
-COPY --from=go-api-gen . ${GO_API_GEN_PATH}
 
 ARG MODULE
 WORKDIR /app

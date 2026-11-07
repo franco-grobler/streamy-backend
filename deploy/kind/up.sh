@@ -14,8 +14,6 @@
 #   SKIP_BUILD    1 to skip building and loading the images
 #   BUILD_ONLY    space separated subset of images to build: monolith key-replacer
 #   HELM_TIMEOUT  how long Helm waits for the release (10m)
-#   GO_API_GEN_CONTEXT  local go-api-gen checkout for the builds
-#                 (../../go-api-gen/date-params from the repository, if present)
 set -euo pipefail
 
 # shellcheck source=deploy/kind/lib.sh
@@ -34,11 +32,6 @@ if kind get clusters 2>/dev/null | grep -qx "$CLUSTER_NAME"; then
 else
 	log "creating kind cluster '$CLUSTER_NAME'"
 	kind create cluster --name "$CLUSTER_NAME" --config "$REPO_ROOT/deploy/kind/cluster.yaml"
-fi
-
-build_context=()
-if [ -d "$GO_API_GEN_CONTEXT" ]; then
-	build_context=(--build-context "go-api-gen=$(cd "$GO_API_GEN_CONTEXT" && pwd)")
 fi
 
 helm_images=()
@@ -61,7 +54,7 @@ for image in $BUILD_ONLY; do
 	esac
 	if [ "${SKIP_BUILD:-0}" != 1 ]; then
 		log "building streamy-$image:$IMAGE_TAG"
-		docker build -f "$containerfile" "${build_args[@]}" "${build_context[@]}" \
+		docker build -f "$containerfile" "${build_args[@]}" \
 			-t "streamy-$image:$IMAGE_TAG" "$REPO_ROOT"
 		log "loading streamy-$image:$IMAGE_TAG into kind"
 		kind load docker-image --name "$CLUSTER_NAME" "streamy-$image:$IMAGE_TAG"

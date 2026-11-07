@@ -53,7 +53,3 @@ already runs locally, at the tool versions `devbox.json` pins:
 | Helm charts               | `just helm-check`: `helm lint` and `helm template \| kubeconform -strict`                                         |
 | Load test scripts         | `k6 inspect` on `loadtest/main.js` (every profile) and `loadtest/seed.js`                                         |
 | Monolith image builds     | builds `deploy/monolith/Containerfile` without pushing it                                                        |
-
-While `go.mod` replaces go-api-gen with a local checkout, CI clones the branch
-named by `GO_API_GEN_BRANCH` in the workflow to the same relative path; drop it
-with the replace.

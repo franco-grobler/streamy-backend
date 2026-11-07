@@ -27,12 +27,6 @@ them into kind, and runs `helm upgrade --install streamy` into the `streamy`
 namespace with `kind/values.yaml`, waiting for every pod and hook Job. Re-run
 it after a code change: it rebuilds under a new tag and rolls the pods.
 
-While `go.mod` replaces go-api-gen with a local checkout
-(`../../go-api-gen/date-params`), the builds pass that directory as the
-`go-api-gen` build context; set `GO_API_GEN_CONTEXT` to point elsewhere. Once
-the replace is gone nothing needs to change: the Containerfiles fall back to an
-empty context.
-
 The kind config maps these to the host:
 
 | Service                 | Address                 |
