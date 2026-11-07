@@ -12,9 +12,9 @@ import (
 )
 
 // GetOwnSignalsResponse what the platform thinks a viewer is interested in.
-// Deliberately small — a
-// bounded number of categories and channels, weighted and decayed —
-// because it
+// Deliberately small (a
+// bounded number of categories and channels, weighted and decayed) because
+// it
 // is read on every feed request, and a model that grew with watch history
 // would
 // make the hot path scale with how long someone has been on the platform.
@@ -23,7 +23,7 @@ import (
 // history; duplicating it here would mean two modules disagreeing about what
 // someone watched.
 type GetOwnSignalsResponse struct {
-	// Cold true when there are no signals to rank on — a new viewer, an anonymous
+	// Cold true when there are no signals to rank on: a new viewer, an anonymous
 	Cold       bool                                                     `json:"cold"`
 	Categories optional.Optional[[]GetOwnSignalsResponseCategoriesItem] `json:"categories,omitzero"`
 	Channels   optional.Optional[[]GetOwnSignalsResponseCategoriesItem] `json:"channels,omitzero"`
@@ -145,8 +145,8 @@ func (x *ListRankingProfilesResponse) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// SetActiveRankingProfileBody switches the active ranking profile — the
-// experiment arm.
+// SetActiveRankingProfileBody switches the active ranking profile (the
+// experiment arm).
 type SetActiveRankingProfileBody struct {
 	Name string `json:"name"`
 
@@ -277,8 +277,8 @@ func (x *RecomputeBody) UnmarshalJSON(data []byte) error {
 }
 
 // RecomputeResponse a rebuild in progress. Workers take a lease with an
-// expiry — the same
-// mechanism `transcode` and `notifications` use — so a worker that dies
+// expiry (the same
+// mechanism `transcode` and `notifications` use), so a worker that dies
 // holds a
 // lease that expires rather than leaving the job running forever.
 type RecomputeResponse struct {
@@ -467,7 +467,7 @@ func (x *GetTrendingSnapshotResponseItemsItem) UnmarshalJSON(data []byte) error 
 
 // SetActiveRankingProfileResponseWeights the weights of the scoring pass.
 // Configuration rather than code, so an
-// experiment switches arms with a `PUT` rather than a rebuild — the same
+// experiment switches arms with a `PUT` rather than a rebuild: the same
 // binary
 // produces both arms, and the comparison is not confounded by a deployment
 // landing between them.

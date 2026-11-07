@@ -1,7 +1,7 @@
 type: object
 description: |
   Queue depth and in-flight work. `depth` against `wait` is what reveals
-  starvation — in the monolith, encoding shares a process with request handling,
+  starvation: in the monolith, encoding shares a process with request handling,
   and a queue of encodes should show up as latency on unrelated endpoints.
 required:
   - depth

@@ -49,7 +49,7 @@ type Handler interface {
 	//
 	// A single row update. The sparse ordering means a move does not scale
 	// with
-	// list size — on a list of a few thousand videos a dense scheme would
+	// list size: on a list of a few thousand videos a dense scheme would
 	// turn one
 	// move into thousands of writes.
 	MovePlaylistItem(ctx context.Context, req MovePlaylistItemRequest) (*AddPlaylistItemResponse, error)
@@ -63,7 +63,7 @@ type Handler interface {
 	// AddToWatchLater: Save a video for later
 	//
 	// Idempotent, and reachable without first discovering the playlist's
-	// identifier — which is the whole reason this path exists alongside
+	// identifier, which is the whole reason this path exists alongside
 	// `/playlists/{id}/items`.
 	AddToWatchLater(ctx context.Context, req AddToWatchLaterRequest) (*AddPlaylistItemResponse, error)
 

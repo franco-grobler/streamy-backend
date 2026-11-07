@@ -120,7 +120,7 @@ func (x *CreateJobResponse) UnmarshalJSON(data []byte) error {
 
 // GetQueueResponse queue depth and in-flight work. `depth` against `wait` is
 // what reveals
-// starvation — in the monolith, encoding shares a process with request
+// starvation: in the monolith, encoding shares a process with request
 // handling,
 // and a queue of encodes should show up as latency on unrelated endpoints.
 type GetQueueResponse struct {
@@ -213,8 +213,8 @@ type CreateJobResponseProbe struct {
 	SizeBytes       optional.Optional[int64]   `json:"sizeBytes,omitzero"`
 }
 
-// CreateJobResponseTasksItem one rendition within a job — the unit that is
-// retried.
+// CreateJobResponseTasksItem one rendition within a job (the unit that is
+// retried).
 type CreateJobResponseTasksItem struct {
 	schemas.Model
 	Profile string `json:"profile"`

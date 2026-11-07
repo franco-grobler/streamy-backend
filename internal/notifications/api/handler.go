@@ -96,7 +96,7 @@ func toNotification(n models.Notification, d models.Display) MarkReadResponse {
 }
 
 // ListNotifications implements Handler: one page of the inbox, newest
-// first, labelled from video and users — or without labels when they
+// first, labelled from video and users, or without labels when they
 // cannot be reached.
 func (s *Service) ListNotifications(
 	ctx context.Context,

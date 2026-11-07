@@ -70,8 +70,7 @@ func (x *ListCommentsResponse) UnmarshalJSON(data []byte) error {
 // channel's policy holds
 // everything, if it matches a blocked word, or if its author is blocked;
 // otherwise it arrives `published`. Those checks are local rows, not a
-// cross-module call — a moderation decision that needed one would put
-// another
+// cross-module call: a moderation decision that needed one would put another
 // module on the write path of every comment on the platform.
 type CreateCommentBody struct {
 	Text string `json:"text"`
@@ -116,8 +115,7 @@ func (x *CreateCommentBody) UnmarshalJSON(data []byte) error {
 // attaches
 // to the same parent and mentions its target. That is what keeps the read
 // path
-// bounded — one indexed query for parents and one for their replies, never
-// a
+// bounded: one indexed query for parents and one for their replies, never a
 // recursive walk of unknown depth.
 type CreateCommentResponse struct {
 	schemas.TimeStampedModel

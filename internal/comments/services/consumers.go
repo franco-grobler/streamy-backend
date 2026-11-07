@@ -62,7 +62,7 @@ func (s *Store) SetVisibility(
 }
 
 // DeleteProfile applies a users.profile.deleted: the user's comments are
-// removed — kept as deleted rows without text where others replied — with
+// removed (kept as deleted rows without text where others replied), with
 // their ratings, reports and channel settings.
 //
 // A data-modifying CTE's deletions are invisible to the rest of its

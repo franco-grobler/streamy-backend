@@ -66,7 +66,7 @@ without touching the database (`docs/design/playback.md`). Set
 
 Opening a session, a heartbeat and ending a session each wait on the live
 session store: with `sessions.store: valkey`, one network round trip per
-operation, about 0.2–0.7 ms. That cost is the same in the monolith and the
+operation, about 0.2 to 0.7 ms. That cost is the same in the monolith and the
 micro-services builds, so on the heartbeat path it can hide the difference
 the comparison is after. It is reported apart, never subtracted silently:
 the API sends each of those requests' store time as

@@ -6,7 +6,7 @@ package hashers
 // memory (64 MiB by default) for as long as it runs. Unbounded, a burst of
 // logins or registrations is a burst of allocations that ends with the
 // process killed for exceeding its memory limit, taking every other in-flight
-// request with it — which is what a load test found. With the bound, a burst
+// request with it, which is what a load test found. With the bound, a burst
 // queues instead, and the cost of a login grows with the queue rather than
 // the process failing.
 //

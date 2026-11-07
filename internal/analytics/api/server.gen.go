@@ -29,8 +29,7 @@ type Handler interface {
 	//
 	// The only public write in this module. It exists for things the server
 	// cannot
-	// observe — a feed impression, a thumbnail click — and is
-	// rate-limited per
+	// observe (a feed impression, a thumbnail click) and is rate-limited per
 	// client. It cannot report a view.
 	RecordBeacons(ctx context.Context, req RecordBeaconsRequest) (*RecordBeaconsResponse, error)
 

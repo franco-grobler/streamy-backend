@@ -47,7 +47,7 @@ interface, its request and response types, and its event payloads. Consumers
 import `pkg/contracts/...` and nothing else.
 
 This is a deliberate departure from the convention `auth` uses internally, where
-`models.UserService` — the interface the module's own handlers depend on — sits
+`models.UserService`, the interface the module's own handlers depend on, sits
 in `internal/auth/models`. That interface stays where it is. The distinction is:
 
 | Location                    | Interface for                                    |
@@ -114,7 +114,7 @@ mistake: a subscriber that is accidentally relied upon to have run before the
 publisher's handler returns would work in one build and fail in the other, and
 the bug would surface as an unexplained behavioural difference in the results
 rather than as a defect. The in-memory bus delivers on a worker pool, redelivers
-on handler error, and may deliver twice — the same contract the broker offers.
+on handler error, and may deliver twice: the same contract the broker offers.
 
 ### The outbox
 
@@ -168,16 +168,16 @@ surface that satisfies its consumers.
 | `engagement`      | `GetVideoStats`, `GetViewerState`, `GetSubscriberIDs`                                    | `feed`, `playback`, `comments`, `notifications`                         |
 | `comments`        | `GetCommentCounts`                                                                       | `feed`                                                                  |
 | `playlists`       | `GetPlaylists`                                                                           | `feed`, `search`                                                                 |
-| `search`          | `Query`                                                                                  | —                                                                                |
-| `playback`        | —                                                                                        | —                                                                                |
-| `feed`            | —                                                                                        | —                                                                                |
-| `notifications`   | `GetUnreadCount`                                                                         | —                                                                                |
-| `analytics`       | `GetRealtimeViews`                                                                       | — |
+| `search`          | `Query`                                                                                  | none                                                                             |
+| `playback`        | none                                                                                     | none                                                                             |
+| `feed`            | none                                                                                     | none                                                                             |
+| `notifications`   | `GetUnreadCount`                                                                         | none                                                                             |
+| `analytics`       | `GetRealtimeViews`                                                                       | none                                                                             |
 | `recommendations` | `Recommend`, `RankSuggestions`, `GetViewerSignals`, `SetSuppression`, `ClearSuppression` | `feed`, `search`, `notifications`                                                |
 
-`auth` provides a port but consumes none, and is called only during registration
-— never on the request path, where tokens are verified offline against the
-published key set instead.
+`auth` provides a port but consumes none, and is called only during
+registration, never on the request path, where tokens are verified offline
+against the published key set instead.
 
 `GetSubscriberIDs` is paginated and exists for notification fan-out. It is the
 one port whose result set is unbounded, and the only one where the monolith's
@@ -187,21 +187,21 @@ expected to show a real difference.
 `recommendations` provides five ports and consumes none, which is the same
 shape `auth` has and the same shape `transcode` has: everything it needs arrives
 in an event. It is the only provider on a hot read path, and the only one whose
-ports carry a write — `SetSuppression` and `ClearSuppression` are calls rather
+ports carry a write: `SetSuppression` and `ClearSuppression` are calls rather
 than events because a viewer who presses "not interested" expects the next page
 to reflect it, and an event would make that a race they can see.
 
 `video` consumes none of `engagement`, `comments` or `analytics`, although all
-three consume `video`. Its API carries no counters — a video page composes them
-from the modules that own them — and an earlier draft of this table listing
+three consume `video`. Its API carries no counters (a video page composes them
+from the modules that own them), and an earlier draft of this table listing
 `video` as their consumer described three cycles.
 
 **The port graph is acyclic, and keeping it that way is a constraint rather than
 an accident.** `search` calls `recommendations` to order its completions, so
 `recommendations` must not call `search`. Its related-video candidates therefore
 come from co-visitation over its own projections rather than from `search.Query`
-on the current video's terms. That leaves `search.Query` provided and unconsumed
-— documented rather than deleted, on the same footing as
+on the current video's terms. That leaves `search.Query` provided and
+unconsumed, documented rather than deleted, on the same footing as
 `notifications.GetUnreadCount`, because the cheapest moment to define a port is
 before something needs it.
 
@@ -215,8 +215,8 @@ of the architecture.
 
 Subjects follow `streamy.<module>.<entity>.<verb>`, past tense, because an event
 records something that already happened. The entity is elided where it would
-simply repeat the module — `streamy.video.published`, not
-`streamy.video.video.published` — so a module's principal entity reads as three
+simply repeat the module (`streamy.video.published`, not
+`streamy.video.video.published`), so a module's principal entity reads as three
 parts and its secondary ones as four.
 
 | Subject                                   | Publisher       | Consumers                                                                                                                         |
@@ -249,7 +249,7 @@ parts and its secondary ones as four.
 `streamy.playback.heartbeat.recorded` is the firehose: one message per viewer
 every few seconds, and by a wide margin the highest-volume subject in the
 system. It is the reason the bus abstraction has to be asynchronous in both
-builds, and the most interesting thing in the whole design to measure — it is
+builds, and the most interesting thing in the whole design to measure: it is
 where the monolith's in-memory channel and JetStream will diverge most sharply.
 
 Payloads carry identifiers and the minimum context a consumer needs to act, not
@@ -265,8 +265,8 @@ Every event carries an `event_id` (a UUIDv7, so it is also a timestamp) and an
 `occurred_at`. Consumers that cannot naturally absorb a repeat record processed
 `event_id`s in their own schema and drop duplicates.
 
-Ordering is not promised. Where a consumer's correctness depends on sequence — a
-video updated twice in quick succession, say — it compares `occurred_at` against
+Ordering is not promised. Where a consumer's correctness depends on sequence (a
+video updated twice in quick succession, say), it compares `occurred_at` against
 what it has stored and ignores the older message, rather than assuming arrival
 order.
 
@@ -310,7 +310,7 @@ rather than left to each module.
 
 The degradation rule is worth stating plainly: if `users` is unavailable, a feed
 page renders with video titles and no channel names. The monolith has no
-equivalent failure — the call cannot fail independently — and that asymmetry is
+equivalent failure (the call cannot fail independently), and that asymmetry is
 a finding, not a bug to be papered over.
 
 The local adapters implement the same timeout, retry and breaker wrappers, so

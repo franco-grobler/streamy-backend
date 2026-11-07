@@ -56,7 +56,7 @@ func raw(t *testing.T, e *at.Env, kind models.Kind) int64 {
 }
 
 // Every subject becomes the raw rows it should, with its own time, and a
-// redelivery adds nothing — not to the raw store and not to the realtime
+// redelivery adds nothing, neither to the raw store nor to the realtime
 // window.
 func TestIngestEverySubject(t *testing.T) {
 	e := at.New(t)

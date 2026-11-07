@@ -18,7 +18,7 @@ candidates into a ranked page. `feed` asks it what to show; `search` asks it how
 to order the completions it offers.
 
 It owns no content. Every row it holds is a signal derived from another module's
-events, and everything it returns is identifiers and scores — never a video, a
+events, and everything it returns is identifiers and scores, never a video, a
 channel or a title. Hydration is the caller's job and stays that way.
 
 ### Scope
@@ -34,8 +34,8 @@ module reads no table it did not build.
 
 The machine learning a production recommender would use stays out of scope. The
 weights here are configuration and the model is a decayed affinity vector, which
-is enough to produce a realistic _workload_ — several bounded candidate queries,
-a merge, a scoring pass, and a page — without making retrieval quality a
+is enough to produce a realistic _workload_ (several bounded candidate queries,
+a merge, a scoring pass, and a page) without making retrieval quality a
 variable in an experiment about architecture. A better model would change the
 quality of the results without changing the shape of the work.
 
@@ -49,7 +49,7 @@ between a viewer and their home page.
 
 It has two halves that behave differently under the two architectures. The
 online half scores a few hundred candidates per request and has to be fast. The
-offline half — trending, co-visitation, signal decay — is scheduled batch work
+offline half (trending, co-visitation, signal decay) is scheduled batch work
 that in the monolith competes for CPU with every request the platform serves,
 including the feed requests that depend on its output, and in micro-services
 does not.
@@ -123,8 +123,8 @@ guesswork.
 The `recommendation` schema is declared in
 `internal/recommendations/models/schema.sql`.
 
-`ViewerSignals` is deliberately small — a bounded number of categories and
-channels per viewer, weighted and decayed — because it is read on every feed
+`ViewerSignals` is deliberately small (a bounded number of categories and
+channels per viewer, weighted and decayed) because it is read on every feed
 request. A model that grew with watch history would make the hot path scale with
 how long someone has been on the platform. It is a summary of behaviour, not a
 copy of it: `engagement` owns watch history, and duplicating it would mean two
@@ -159,7 +159,7 @@ twice.
 
 `GetViewerSignals` is what `notifications` already assumed existed. Its document
 says the `personalised` bell level "filters using the same viewer signals `feed`
-maintains, read through a port rather than duplicated" — but `feed` provides no
+maintains, read through a port rather than duplicated", but `feed` provides no
 ports, and never did. Moving the signals here is what makes that sentence true.
 
 `SetSuppression` and `ClearSuppression` are the only writes, and they are port
@@ -169,7 +169,7 @@ the next page to reflect it. An event would make that a race they can see.
 ### Ports consumed
 
 None. Everything this module needs arrives in an event, which is what allows it
-to be deployed and scaled independently — the same property `transcode` has, and
+to be deployed and scaled independently: the same property `transcode` has, and
 for the same reason.
 
 That is load-bearing rather than incidental. A scoring pass that called `video`
@@ -199,7 +199,7 @@ None. A ranking is derived, and nothing downstream depends on it.
 Consuming these while calling no port requires `streamy.video.published` to
 carry the fields a ranking needs: `channelId`, `categoryId`, `durationSeconds`
 and `publishedAt`. That is more than an identifier and still far short of a fat
-event — it is the minimum context a consumer needs to act, which is what the
+event: it is the minimum context a consumer needs to act, which is what the
 payload rule in
 [inter-module communication](./inter-module-communication.md) asks for.
 
@@ -225,7 +225,7 @@ Candidates are generated per source, each query bounded:
 | `fresh`         | Recent publications, so a thin pool still fills a page       |
 
 Scoring is a weighted sum over recency, popularity, affinity to the viewer's
-signals, and — for related — co-visitation strength, minus a diversity penalty
+signals, and (for related) co-visitation strength, minus a diversity penalty
 for each channel already represented on the page. The weights come from the
 active `RankingProfile`.
 
@@ -236,8 +236,8 @@ reason.
 
 ### Cold start
 
-A viewer with no signals — new, anonymous, or one who has just pressed
-`DELETE` — is ranked on popularity, freshness and region alone. That produces
+A viewer with no signals (new, anonymous, or one who has just pressed
+`DELETE`) is ranked on popularity, freshness and region alone. That produces
 the anonymous ranking, which is the correct answer, and the module says so
 rather than inventing an affinity out of nothing.
 
@@ -291,14 +291,14 @@ redelivered `view.recorded` cannot inflate a ranking that is rebuilt from rows.
 In the monolith these jobs share a process with every request the platform
 serves, including the feed requests waiting on their output. That contention is
 this module's headline architectural question, and it is the same question
-`transcode` asks — asked here on a read path, where the answer is visible to a
-viewer rather than to a creator.
+`transcode` asks, but asked here on a read path, where the answer is visible
+to a viewer rather than to a creator.
 
 ## Telemetry
 
 | Metric                                          | Purpose                                           |
 | ----------------------------------------------- | ------------------------------------------------- |
-| `streamy.recommendations.rank.duration`         | The online scoring pass — local work, both builds |
+| `streamy.recommendations.rank.duration`         | The online scoring pass: local work, both builds  |
 | `streamy.recommendations.candidates.duration`   | Candidate generation, the architecture-free half  |
 | `streamy.recommendations.candidates.count`      | How many candidates a page actually scores        |
 | `streamy.recommendations.suggest.duration`      | The typeahead path                                |
@@ -317,8 +317,8 @@ differs between builds, something other than the architecture is being measured.
 
 The pairing worth reporting is `rank.duration` against
 `streamy.feed.hydration.duration`. Extracting this module moved candidate
-generation from inside `feed` — where [feed](./feed.md) used it as the
-architecture-independent control — to the far side of a port. The control is not
+generation from inside `feed` (where [feed](./feed.md) used it as the
+architecture-independent control) to the far side of a port. The control is not
 lost, but it has moved: it is now local inside this module, and the hop that
 replaced it is exactly the cost the extraction bought.
 

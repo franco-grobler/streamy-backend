@@ -2,8 +2,8 @@ type: object
 description: |
   One indexed document, for debugging staleness. `lastEventAt` is the
   `occurred_at` of the last event applied: events arrive unordered, so an update
-  carrying an older timestamp than this is discarded rather than applied —
-  otherwise a redelivered `video.updated` from before a title change would
+  carrying an older timestamp than this is discarded rather than applied.
+  Otherwise a redelivered `video.updated` from before a title change would
   silently revert it.
 required:
   - id

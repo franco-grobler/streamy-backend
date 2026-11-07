@@ -35,8 +35,8 @@
 //
 // An event's payload is named after its subject: streamy.video.published
 // carries a VideoPublished, streamy.transcode.job.completed a
-// TranscodeJobCompleted. Payloads are thin — identifiers and the minimum
-// context a consumer needs to act — and a consumer that needs more calls the
+// TranscodeJobCompleted. Payloads are thin (identifiers and the minimum
+// context a consumer needs to act), and a consumer that needs more calls the
 // owning port. Where ordering matters the payload carries occurred_at, and a
 // consumer compares it against what it stored rather than trusting arrival
 // order. The event_id used for deduplication is not in the payload: it belongs
@@ -58,11 +58,11 @@
 //     versioned until it needs to be, which keeps the common case readable.
 //
 // `buf breaking`, run against an earlier revision, checks the wire half of
-// these rules mechanically. The other half — that a field's meaning is kept —
+// these rules mechanically. The other half, that a field's meaning is kept,
 // is a matter for review.
 //
 // The packages do not import each other. A contract names another module's
-// entities only by identifier, so the port graph — which the design requires
-// to be acyclic — is visible in the consumers' imports and nowhere else, and
+// entities only by identifier, so the port graph, which the design requires
+// to be acyclic, is visible in the consumers' imports and nowhere else, and
 // the contracts themselves can never be what closes a cycle.
 package contracts

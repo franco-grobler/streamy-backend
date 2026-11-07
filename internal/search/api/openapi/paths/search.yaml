@@ -3,8 +3,8 @@ get:
   description: |
     Results are ranked across entity types and hydrated before they are
     returned: the index holds identifiers and ranking signals, and the display
-    data comes from the owning modules through four batched port calls —
-    `video`, `users`, `playlists` and `engagement` — regardless of how
+    data comes from the owning modules through four batched port calls
+    (`video`, `users`, `playlists` and `engagement`) regardless of how
     many results the page holds. That fixed fan-out is the module's
     architectural signature: cheap in the monolith, four round trips in
     micro-services, and constant in both.

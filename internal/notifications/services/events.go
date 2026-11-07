@@ -47,7 +47,7 @@ func (s *Service) ownersOf(
 }
 
 // OnCommentCreated tells the parent comment's author of a reply, and the
-// video's creator of a comment on their video — but nobody of their own
+// video's creator of a comment on their video, but nobody of their own
 // comment, and the creator only once when the reply is to them.
 func (s *Service) OnCommentCreated(
 	ctx context.Context,

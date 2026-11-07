@@ -77,15 +77,15 @@ Only `auth` is implemented.
 ### Ownership rules
 
 A module owns its schema outright. No other module reads or writes its tables,
-in either build mode, and no module may assume the two schemas share a database
-— in micro-services mode they do not.
+in either build mode, and no module may assume the two schemas share a database:
+in micro-services mode they do not.
 
 Foreign keys are therefore only legal _within_ one module's schema. A reference
 across a boundary is a bare UUID with no constraint behind it, reconciled by
 events rather than by the database.
 
 The monolith is allowed to do better, and does. `cmd/monolith/schema.sql` adds
-constraints that only exist when every schema shares one database — currently a
+constraints that only exist when every schema shares one database: currently a
 foreign key from `auth.users` to the profile table. This is the **monolith
 overlay**: integrity the monolith can afford and the micro-services build
 cannot. It is deliberately confined to that one file so the difference stays
@@ -119,8 +119,8 @@ Request/response over **gRPC**, domain events over **NATS JetStream** with
 protobuf payloads. Both are reached through the same Go interfaces the monolith
 satisfies in-process, so the module's own code does not change between builds.
 
-The full contract — where interfaces live, how adapters are selected, when an
-interaction is a call and when it is an event, and the subject catalogue — is in
+The full contract (where interfaces live, how adapters are selected, when an
+interaction is a call and when it is an event, and the subject catalogue) is in
 [inter-module communication](./inter-module-communication.md).
 
 ## The edge
@@ -140,12 +140,12 @@ both architectures.
 ## Scope
 
 In scope: everything a viewer does, and everything a creator needs to publish
-and understand their videos — upload, transcode, playback, engagement, comments,
+and understand their videos: upload, transcode, playback, engagement, comments,
 playlists, search, feeds, notifications, and creator analytics.
 
 Out of scope, and not designed for: live streaming, monetisation, memberships,
 advertising, Shorts, and community posts. These are excluded because they add
-architecture without adding contrast — the monolith-versus-services question is
+architecture without adding contrast: the monolith-versus-services question is
 already answered by the modules above, and each of these would add an ingest or
 billing path that has to be built twice for no extra measurement.
 

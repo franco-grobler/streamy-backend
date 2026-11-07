@@ -1,5 +1,5 @@
 type: object
-description: One rendition within a job — the unit that is retried.
+description: One rendition within a job (the unit that is retried).
 allOf:
   - $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/Model"
   - type: object

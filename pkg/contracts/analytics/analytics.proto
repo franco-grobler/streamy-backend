@@ -18,7 +18,7 @@ service AnalyticsService {
 }
 
 // RealtimeViews is the near-real-time view count of one video. It is
-// approximate, and two figures for the same period — this and a rollup — may
+// approximate, and two figures for the same period (this and a rollup) may
 // disagree slightly.
 message RealtimeViews {
   // Views counted in the window.

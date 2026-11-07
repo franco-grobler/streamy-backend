@@ -11,7 +11,7 @@ info:
         answers questions over those rollups.
 
         This is audience behaviour, not platform observability. Traces, latency and
-        error rates — the measurement of the architectures themselves — are
+        error rates (the measurement of the architectures themselves) are
         telemetry, a deliberately separate system with different retention,
         different consumers, and a different definition of correct: a dropped span
         is acceptable, a dropped view is not.
@@ -44,7 +44,7 @@ paths:
             summary: Report client-side beacons
             description: |
                 The only public write in this module. It exists for things the server cannot
-                observe — a feed impression, a thumbnail click — and is rate-limited per
+                observe (a feed impression, a thumbnail click) and is rate-limited per
                 client. It cannot report a view.
             operationId: recordBeacons
             security:
@@ -71,7 +71,7 @@ paths:
                                         type: object
                                         description: |
                                             One client-side beacon. Validated against a small closed set of kinds, and
-                                            never trusted for anything a server-side event already covers — in particular
+                                            never trusted for anything a server-side event already covers. In particular,
                                             it cannot report a view, because views come from `playback`, where the
                                             threshold is enforced.
                                         required:
@@ -856,7 +856,7 @@ paths:
                                     The last 48 hours at fine granularity, served from a coarse aggregate
                                     maintained on ingest and discarded once the daily rollup covers the same
                                     period. Rollups run on a schedule, so the first hours of a publication would
-                                    otherwise be empty — exactly the window a creator watches most closely.
+                                    otherwise be empty, exactly when a creator watches most closely.
 
                                     It is explicitly approximate, and says so.
                                 required:

@@ -55,7 +55,7 @@ type Handler interface {
 
 	// SetVisibility: Set a video's visibility
 	//
-	// Publishes `streamy.video.visibility.changed` in either direction —
+	// Publishes `streamy.video.visibility.changed` in either direction, and
 	// especially when hiding. A video made private that stays in a feed or a
 	// search index is a privacy failure, and the window between this event
 	// and the
@@ -117,7 +117,7 @@ type Handler interface {
 	//
 	// Returns pre-signed part URLs. The client sends parts straight to
 	// object
-	// storage — bytes never pass through this module. Proxying them would
+	// storage; bytes never pass through this module. Proxying them would
 	// make
 	// every upload experiment a measurement of Go's I/O rather than of the
 	// architecture, and would put the same constant cost into both builds.

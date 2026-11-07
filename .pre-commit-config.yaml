@@ -31,3 +31,13 @@ repos:
             perf,
             test,
           ]
+
+  # Written without em or en dashes (U+2014, U+2013): reword with a comma,
+  # colon, parentheses or a new sentence. pygrep matches bytes, so the pattern is
+  # the two characters' UTF-8. CI's lint job checks the same.
+  - repo: local
+    hooks:
+      - id: no-dashes
+        name: no em or en dashes
+        language: pygrep
+        entry: '\xe2\x80[\x93\x94]'

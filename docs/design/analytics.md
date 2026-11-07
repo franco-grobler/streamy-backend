@@ -21,8 +21,8 @@ questions over those rollups.
 In scope: the analytics event store, the rollup pipeline, and the reporting
 endpoints a creator uses.
 
-Out of scope: platform observability — traces, latency, error rates, the
-measurement of the architectures themselves — which is
+Out of scope: platform observability (traces, latency, error rates, the
+measurement of the architectures themselves), which is
 [telemetry](./telemetry.md).
 
 The two are easy to confuse and are deliberately separate systems. Telemetry
@@ -38,9 +38,9 @@ whose ingest volume is measured in messages per second rather than requests per
 second. It consumes ports from `users` and `video` to label its output, and
 publishes nothing.
 
-Its read and write paths are almost entirely disjoint — writes are a firehose
-into an append-only table, reads are aggregate queries over precomputed rollups
-— which is why they are described separately below.
+Its read and write paths are almost entirely disjoint: writes are a firehose
+into an append-only table, and reads are aggregate queries over precomputed
+rollups. That is why they are described separately below.
 
 ## Use-Case View
 
@@ -76,13 +76,13 @@ likely to behave differently under load.
 | `/analytics/videos/{id}/engagement`      | GET    | Creator  | Likes, comments, shares over time.             |
 
 Every reporting endpoint takes a period and a granularity, and is authorised
-against the owning channel — a creator sees their own figures and nobody else's.
+against the owning channel: a creator sees their own figures and nobody else's.
 
 `POST /analytics/events` is the only public write, and exists for things the
 server cannot observe: a feed impression, a thumbnail click. It is rate-limited
 per client, validated against a small closed set of event kinds, and never
 trusted for anything a server-side event already covers. In particular it cannot
-report a view — views come from `playback`, where the threshold is enforced.
+report a view; views come from `playback`, where the threshold is enforced.
 
 ### Models
 
@@ -123,8 +123,8 @@ heartbeat volume would make the database the platform's bottleneck in both
 architectures and mask everything the study is trying to see.
 
 Rollups are idempotent and recompute a whole window rather than incrementing.
-Late events — and there are always late events, especially in the micro-services
-build — are absorbed by the next recomputation instead of producing a correction
+Late events (and there are always late events, especially in the micro-services
+build) are absorbed by the next recomputation instead of producing a correction
 that has to be applied exactly once.
 
 Reporting reads rollups only, never raw events. A creator's query is bounded by
@@ -134,7 +134,7 @@ audience generated.
 ### Near-real-time
 
 Rollups run on a schedule, so the first hours of a publication would otherwise
-be empty — exactly the window a creator watches most closely. `RealtimeWindow`
+be empty: exactly the window a creator watches most closely. `RealtimeWindow`
 covers it: a coarse aggregate maintained on ingest, over the last 48 hours,
 served by `/realtime` and discarded once the daily rollup covers the same
 period.
@@ -208,31 +208,30 @@ None.
 | `streamy.users.profile.deleted`           | Erase the user's raw events          |
 
 Rollups are recomputed rather than incremented, so duplicate delivery does not
-inflate a figure — the second copy lands in the same raw partition and is
+inflate a figure: the second copy lands in the same raw partition and is
 deduplicated on `event_id` at rollup time. This is why the pipeline recomputes
 windows rather than applying deltas: it makes at-least-once delivery a non-issue
 by construction rather than by a dedupe table that has to be got right.
 
 ## Telemetry
 
-| Metric                                | Purpose                                         |
-| ------------------------------------- | ----------------------------------------------- |
-| `streamy.analytics.ingest.rate`       | Events absorbed per second, by subject          |
-| `streamy.analytics.ingest.lag`        | Occurrence to persistence — the firehose figure |
-| `streamy.analytics.ingest.batch_size` | How well batching is holding up                 |
-| `streamy.analytics.ingest.dropped`    | Events lost to backpressure — must be zero      |
-| `streamy.analytics.rollup.duration`   | Cost of each rollup stage                       |
-| `streamy.analytics.rollup.lag`        | How stale the newest rollup is                  |
-| `streamy.analytics.late_events`       | Events arriving after their window rolled up    |
-| `streamy.analytics.query.duration`    | Reporting latency, by endpoint and period       |
+| Metric                                | Purpose                                        |
+| ------------------------------------- | ---------------------------------------------- |
+| `streamy.analytics.ingest.rate`       | Events absorbed per second, by subject         |
+| `streamy.analytics.ingest.lag`        | Occurrence to persistence: the firehose figure |
+| `streamy.analytics.ingest.batch_size` | How well batching is holding up                |
+| `streamy.analytics.ingest.dropped`    | Events lost to backpressure (must be zero)     |
+| `streamy.analytics.rollup.duration`   | Cost of each rollup stage                      |
+| `streamy.analytics.rollup.lag`        | How stale the newest rollup is                 |
+| `streamy.analytics.late_events`       | Events arriving after their window rolled up   |
+| `streamy.analytics.query.duration`    | Reporting latency, by endpoint and period      |
 
 `streamy.analytics.ingest.lag` and `streamy.analytics.late_events` are the pair
 that decide whether the event-driven design holds under load. Both should be
-near zero in the monolith — the in-memory bus has no network in it — and
-whatever JetStream and a consumer can achieve in micro-services. That difference
-is the most direct measurement in the whole project of what asynchronous
-messaging costs, on the one path where the volume is high enough for it to
-matter.
+near zero in the monolith (the in-memory bus has no network in it), and whatever
+JetStream and a consumer can achieve in micro-services. That difference is the
+most direct measurement in the whole project of what asynchronous messaging
+costs, on the one path where the volume is high enough for it to matter.
 
 `streamy.analytics.ingest.dropped` must be zero in both builds. If it is not,
 the module is losing creator-facing data, and no comparison of the two

@@ -66,7 +66,7 @@ paths:
                         schema:
                             type: object
                             description: |
-                                A statement of desired state, not an action — which is why the endpoint is
+                                A statement of desired state, not an action, which is why the endpoint is
                                 `PUT`. A double-tapped like on a flaky connection must not toggle.
                             required:
                                 - rating
@@ -347,7 +347,7 @@ paths:
                                 type: object
                                 description: |
                                     A viewer's subscription to a channel. Subscriptions live here rather than in
-                                    `users` because a subscription is not a property of a channel — it is a
+                                    `users` because a subscription is not a property of a channel; it is a
                                     relationship created by a viewer, written at viewer scale rather than channel
                                     scale.
 
@@ -461,8 +461,8 @@ paths:
             description: |
                 The list is cursor-paginated. A channel with a million subscribers cannot be
                 enumerated in a response, which is also why the `GetSubscriberIDs` port
-                behind it is paginated — the one port in the platform with an unbounded
-                result set.
+                behind it is paginated (the one port in the platform with an unbounded
+                result set).
             operationId: getSubscribers
             security:
                 - {}
@@ -583,7 +583,7 @@ paths:
                                             type: object
                                             description: |
                                                 A viewer's subscription to a channel. Subscriptions live here rather than in
-                                                `users` because a subscription is not a property of a channel — it is a
+                                                `users` because a subscription is not a property of a channel; it is a
                                                 relationship created by a viewer, written at viewer scale rather than channel
                                                 scale.
 

@@ -17,7 +17,7 @@ info:
 
         Recommendations are not this module's: a query is a stated intent and a feed
         is an inferred one, and conflating them produces a module good at neither.
-        `/search/suggest` is the one place the two meet — the prefix is matched here
+        `/search/suggest` is the one place the two meet: the prefix is matched here
         and the order comes from `recommendations`, on a deadline, with the local
         order as the fallback.
 components:
@@ -44,8 +44,8 @@ paths:
             description: |
                 Results are ranked across entity types and hydrated before they are
                 returned: the index holds identifiers and ranking signals, and the display
-                data comes from the owning modules through four batched port calls —
-                `video`, `users`, `playlists` and `engagement` — regardless of how
+                data comes from the owning modules through four batched port calls
+                (`video`, `users`, `playlists` and `engagement`) regardless of how
                 many results the page holds. That fixed fan-out is the module's
                 architectural signature: cheap in the monolith, four round trips in
                 micro-services, and constant in both.
@@ -234,7 +234,7 @@ paths:
                                         description: |
                                             Providers whose hydration call failed. The results are still returned,
                                             without the data that call would have supplied. In the monolith this is
-                                            always empty — the calls cannot fail independently — and reporting that
+                                            always empty (the calls cannot fail independently), and reporting that
                                             zero from instrumentation that is present and identical is the point.
                                         items:
                                             type: string
@@ -270,9 +270,9 @@ paths:
                 That call is skipped entirely for anonymous callers, and for everyone else it
                 is made on a deadline shorter than this endpoint's own budget. If it does not
                 return in time the local order is served and
-                `streamy.recommendations.suggest.fallbacks` is incremented — a `200` either
-                way. Typeahead fires on a keystroke, and an unavailable ranking has to
-                degrade to a worse order rather than to a slower one.
+                `streamy.recommendations.suggest.fallbacks` is incremented; the response is
+                a `200` either way. Typeahead fires on a keystroke, and an unavailable
+                ranking has to degrade to a worse order rather than to a slower one.
 
                 This is the one place in the platform where a cross-module call sits behind a
                 keystroke, which makes it the most likely boundary cost a person would
@@ -309,7 +309,7 @@ paths:
                                 description: |
                                     Prefix completions, for a query as it is typed. `personalised` says whether
                                     the order came from `recommendations` or from the local fallback, so a client
-                                    — and a measurement — can tell the two apart rather than inferring it.
+                                    (and a measurement) can tell the two apart rather than inferring it.
                                 required:
                                     - items
                                 properties:
@@ -502,8 +502,8 @@ paths:
                                 description: |
                                     One indexed document, for debugging staleness. `lastEventAt` is the
                                     `occurred_at` of the last event applied: events arrive unordered, so an update
-                                    carrying an older timestamp than this is discarded rather than applied —
-                                    otherwise a redelivered `video.updated` from before a title change would
+                                    carrying an older timestamp than this is discarded rather than applied.
+                                    Otherwise a redelivered `video.updated` from before a title change would
                                     silently revert it.
                                 required:
                                     - id
@@ -571,8 +571,8 @@ paths:
                                                 type: string
                 "404":
                     description: |
-                        Nothing is indexed under that identifier — which for a video that should
-                        be findable is itself the answer.
+                        Nothing is indexed under that identifier. For a video that should be
+                        findable, that is itself the answer.
                     content:
                         application/json:
                             schema:

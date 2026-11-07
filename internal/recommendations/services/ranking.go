@@ -43,8 +43,8 @@ func (c Components) Weighted(w models.Weights) float64 {
 		w.Covisitation*c.Covisitation + w.DiversityPenalty*c.Diversity
 }
 
-// Scorer computes the terms. Now is fixed per request — and carried in the
-// cursor — so every page of one feed is scored against the same instant.
+// Scorer computes the terms. Now is fixed per request, and carried in the
+// cursor, so every page of one feed is scored against the same instant.
 type Scorer struct {
 	RecencyHalfLife   time.Duration
 	PopularityCeiling int64

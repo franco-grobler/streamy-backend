@@ -1,5 +1,5 @@
 type: object
-description: The caller's own profile — a person, as opposed to what they publish.
+description: The caller's own profile (a person, as opposed to what they publish).
 allOf:
   - $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/TimeStampedModel"
   - type: object

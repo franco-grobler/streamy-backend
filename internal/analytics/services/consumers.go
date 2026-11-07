@@ -286,8 +286,8 @@ func (s *Service) OnVideoDeleted(
 }
 
 // OnProfileDeleted erases the user's raw events: everything that names
-// them. Heartbeats carry only a session, and the session's start — the
-// one row linking it to the viewer — is erased, so what remains is
+// them. Heartbeats carry only a session, and the session's start (the
+// one row linking it to the viewer) is erased, so what remains is
 // anonymous. Rollups are aggregates and stay.
 func (s *Service) OnProfileDeleted(
 	ctx context.Context,

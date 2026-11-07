@@ -55,9 +55,8 @@ type Handler interface {
 	//
 	// Returns `202` and writes nothing synchronously. The heartbeat is
 	// appended
-	// to the session's in-memory state and published — batched, several
-	// per
-	// message — as `streamy.playback.heartbeat.recorded`, the highest-rate
+	// to the session's in-memory state and published (batched, several per
+	// message) as `streamy.playback.heartbeat.recorded`, the highest-rate
 	// subject in the system by a wide margin.
 	//
 	// A session crossing the view threshold here is what produces

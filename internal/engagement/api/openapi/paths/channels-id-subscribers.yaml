@@ -10,8 +10,8 @@ get:
   description: |
     The list is cursor-paginated. A channel with a million subscribers cannot be
     enumerated in a response, which is also why the `GetSubscriberIDs` port
-    behind it is paginated — the one port in the platform with an unbounded
-    result set.
+    behind it is paginated (the one port in the platform with an unbounded
+    result set).
   operationId: getSubscribers
   security:
     - {}

@@ -3,7 +3,7 @@ description: |
   One comment. The tree is two levels, not arbitrarily deep: a comment is either
   top-level or a reply to a top-level comment, and a reply to a reply attaches
   to the same parent and mentions its target. That is what keeps the read path
-  bounded — one indexed query for parents and one for their replies, never a
+  bounded: one indexed query for parents and one for their replies, never a
   recursive walk of unknown depth.
 allOf:
   - $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/TimeStampedModel"

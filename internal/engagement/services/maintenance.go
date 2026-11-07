@@ -13,8 +13,8 @@ import (
 // corrects nothing: a counter that silently repaired itself would hide the
 // delivery bug that made it drift.
 //
-// Views have no source rows to recompute from — anonymous views leave no
-// trace but the counter — so they are guarded by the dedupe table alone.
+// Views have no source rows to recompute from (anonymous views leave no
+// trace but the counter), so they are guarded by the dedupe table alone.
 func (s *Store) Reconcile(ctx context.Context) (models.Drift, error) {
 	var d models.Drift
 

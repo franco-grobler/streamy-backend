@@ -11,7 +11,7 @@ info:
 
         The tree is two levels, not arbitrarily deep. A reply to a reply attaches to
         the same top-level parent and records who it answers. That is what makes the
-        read path bounded — one indexed query for parents and one for their replies,
+        read path bounded: one indexed query for parents and one for their replies,
         never a recursive walk of unknown depth.
 
         Comment ratings live here rather than in `engagement`, so that reading a
@@ -73,8 +73,9 @@ paths:
             summary: Top-level comments on a video
             description: |
                 One indexed query for parents. Authors are hydrated through a single batched
-                `users.GetChannels` call regardless of page size — the module's dominant
-                cost, and a good ordinary measurement of hydration across a boundary.
+                `users.GetChannels` call regardless of page size. That call is the module's
+                dominant cost, and a good ordinary measurement of hydration across a
+                boundary.
             operationId: listComments
             security:
                 - {}
@@ -117,7 +118,7 @@ paths:
                                                 One comment. The tree is two levels, not arbitrarily deep: a comment is either
                                                 top-level or a reply to a top-level comment, and a reply to a reply attaches
                                                 to the same parent and mentions its target. That is what keeps the read path
-                                                bounded — one indexed query for parents and one for their replies, never a
+                                                bounded: one indexed query for parents and one for their replies, never a
                                                 recursive walk of unknown depth.
                                             allOf:
                                                 - $ref: '#/components/schemas/TimeStampedModel'
@@ -252,7 +253,7 @@ paths:
                                 A new comment or reply. It arrives `held` if the channel's policy holds
                                 everything, if it matches a blocked word, or if its author is blocked;
                                 otherwise it arrives `published`. Those checks are local rows, not a
-                                cross-module call — a moderation decision that needed one would put another
+                                cross-module call: a moderation decision that needed one would put another
                                 module on the write path of every comment on the platform.
                             required:
                                 - text
@@ -269,7 +270,7 @@ paths:
             responses:
                 "201":
                     description: |
-                        The comment. Its `state` says whether it was published or held — a
+                        The comment. Its `state` says whether it was published or held. A
                         held comment has not happened as far as the rest of the platform is
                         concerned, and no event is published for it.
                     content:
@@ -280,7 +281,7 @@ paths:
                                     One comment. The tree is two levels, not arbitrarily deep: a comment is either
                                     top-level or a reply to a top-level comment, and a reply to a reply attaches
                                     to the same parent and mentions its target. That is what keeps the read path
-                                    bounded — one indexed query for parents and one for their replies, never a
+                                    bounded: one indexed query for parents and one for their replies, never a
                                     recursive walk of unknown depth.
                                 allOf:
                                     - $ref: '#/components/schemas/TimeStampedModel'
@@ -461,7 +462,7 @@ paths:
                                     One comment. The tree is two levels, not arbitrarily deep: a comment is either
                                     top-level or a reply to a top-level comment, and a reply to a reply attaches
                                     to the same parent and mentions its target. That is what keeps the read path
-                                    bounded — one indexed query for parents and one for their replies, never a
+                                    bounded: one indexed query for parents and one for their replies, never a
                                     recursive walk of unknown depth.
                                 allOf:
                                     - $ref: '#/components/schemas/TimeStampedModel'
@@ -589,7 +590,7 @@ paths:
                                     One comment. The tree is two levels, not arbitrarily deep: a comment is either
                                     top-level or a reply to a top-level comment, and a reply to a reply attaches
                                     to the same parent and mentions its target. That is what keeps the read path
-                                    bounded — one indexed query for parents and one for their replies, never a
+                                    bounded: one indexed query for parents and one for their replies, never a
                                     recursive walk of unknown depth.
                                 allOf:
                                     - $ref: '#/components/schemas/TimeStampedModel'
@@ -858,7 +859,7 @@ paths:
                                                 One comment. The tree is two levels, not arbitrarily deep: a comment is either
                                                 top-level or a reply to a top-level comment, and a reply to a reply attaches
                                                 to the same parent and mentions its target. That is what keeps the read path
-                                                bounded — one indexed query for parents and one for their replies, never a
+                                                bounded: one indexed query for parents and one for their replies, never a
                                                 recursive walk of unknown depth.
                                             allOf:
                                                 - $ref: '#/components/schemas/TimeStampedModel'
@@ -996,7 +997,7 @@ paths:
                                 A new comment or reply. It arrives `held` if the channel's policy holds
                                 everything, if it matches a blocked word, or if its author is blocked;
                                 otherwise it arrives `published`. Those checks are local rows, not a
-                                cross-module call — a moderation decision that needed one would put another
+                                cross-module call: a moderation decision that needed one would put another
                                 module on the write path of every comment on the platform.
                             required:
                                 - text
@@ -1021,7 +1022,7 @@ paths:
                                     One comment. The tree is two levels, not arbitrarily deep: a comment is either
                                     top-level or a reply to a top-level comment, and a reply to a reply attaches
                                     to the same parent and mentions its target. That is what keeps the read path
-                                    bounded — one indexed query for parents and one for their replies, never a
+                                    bounded: one indexed query for parents and one for their replies, never a
                                     recursive walk of unknown depth.
                                 allOf:
                                     - $ref: '#/components/schemas/TimeStampedModel'
@@ -1216,7 +1217,7 @@ paths:
                                     One comment. The tree is two levels, not arbitrarily deep: a comment is either
                                     top-level or a reply to a top-level comment, and a reply to a reply attaches
                                     to the same parent and mentions its target. That is what keeps the read path
-                                    bounded — one indexed query for parents and one for their replies, never a
+                                    bounded: one indexed query for parents and one for their replies, never a
                                     recursive walk of unknown depth.
                                 allOf:
                                     - $ref: '#/components/schemas/TimeStampedModel'
@@ -1368,7 +1369,7 @@ paths:
                                     One comment. The tree is two levels, not arbitrarily deep: a comment is either
                                     top-level or a reply to a top-level comment, and a reply to a reply attaches
                                     to the same parent and mentions its target. That is what keeps the read path
-                                    bounded — one indexed query for parents and one for their replies, never a
+                                    bounded: one indexed query for parents and one for their replies, never a
                                     recursive walk of unknown depth.
                                 allOf:
                                     - $ref: '#/components/schemas/TimeStampedModel'
@@ -1597,7 +1598,7 @@ paths:
                                     One comment. The tree is two levels, not arbitrarily deep: a comment is either
                                     top-level or a reply to a top-level comment, and a reply to a reply attaches
                                     to the same parent and mentions its target. That is what keeps the read path
-                                    bounded — one indexed query for parents and one for their replies, never a
+                                    bounded: one indexed query for parents and one for their replies, never a
                                     recursive walk of unknown depth.
                                 allOf:
                                     - $ref: '#/components/schemas/TimeStampedModel'
@@ -1749,7 +1750,7 @@ paths:
                                     One comment. The tree is two levels, not arbitrarily deep: a comment is either
                                     top-level or a reply to a top-level comment, and a reply to a reply attaches
                                     to the same parent and mentions its target. That is what keeps the read path
-                                    bounded — one indexed query for parents and one for their replies, never a
+                                    bounded: one indexed query for parents and one for their replies, never a
                                     recursive walk of unknown depth.
                                 allOf:
                                     - $ref: '#/components/schemas/TimeStampedModel'
@@ -1908,7 +1909,7 @@ paths:
                                     One comment. The tree is two levels, not arbitrarily deep: a comment is either
                                     top-level or a reply to a top-level comment, and a reply to a reply attaches
                                     to the same parent and mentions its target. That is what keeps the read path
-                                    bounded — one indexed query for parents and one for their replies, never a
+                                    bounded: one indexed query for parents and one for their replies, never a
                                     recursive walk of unknown depth.
                                 allOf:
                                     - $ref: '#/components/schemas/TimeStampedModel'
@@ -2060,7 +2061,7 @@ paths:
                                     One comment. The tree is two levels, not arbitrarily deep: a comment is either
                                     top-level or a reply to a top-level comment, and a reply to a reply attaches
                                     to the same parent and mentions its target. That is what keeps the read path
-                                    bounded — one indexed query for parents and one for their replies, never a
+                                    bounded: one indexed query for parents and one for their replies, never a
                                     recursive walk of unknown depth.
                                 allOf:
                                     - $ref: '#/components/schemas/TimeStampedModel'
@@ -2507,7 +2508,7 @@ paths:
                                                             One comment. The tree is two levels, not arbitrarily deep: a comment is either
                                                             top-level or a reply to a top-level comment, and a reply to a reply attaches
                                                             to the same parent and mentions its target. That is what keeps the read path
-                                                            bounded — one indexed query for parents and one for their replies, never a
+                                                            bounded: one indexed query for parents and one for their replies, never a
                                                             recursive walk of unknown depth.
                                                         allOf:
                                                             - $ref: '#/components/schemas/TimeStampedModel'
@@ -2674,7 +2675,7 @@ paths:
             summary: Publish a held comment
             description: |
                 This is where `streamy.comments.comment.created` is published for a held
-                comment — on publication, not on writing.
+                comment: on publication, not on writing.
             operationId: approveComment
             responses:
                 "200":
@@ -2687,7 +2688,7 @@ paths:
                                     One comment. The tree is two levels, not arbitrarily deep: a comment is either
                                     top-level or a reply to a top-level comment, and a reply to a reply attaches
                                     to the same parent and mentions its target. That is what keeps the read path
-                                    bounded — one indexed query for parents and one for their replies, never a
+                                    bounded: one indexed query for parents and one for their replies, never a
                                     recursive walk of unknown depth.
                                 allOf:
                                     - $ref: '#/components/schemas/TimeStampedModel'
@@ -2876,7 +2877,7 @@ paths:
                                     One comment. The tree is two levels, not arbitrarily deep: a comment is either
                                     top-level or a reply to a top-level comment, and a reply to a reply attaches
                                     to the same parent and mentions its target. That is what keeps the read path
-                                    bounded — one indexed query for parents and one for their replies, never a
+                                    bounded: one indexed query for parents and one for their replies, never a
                                     recursive walk of unknown depth.
                                 allOf:
                                     - $ref: '#/components/schemas/TimeStampedModel'

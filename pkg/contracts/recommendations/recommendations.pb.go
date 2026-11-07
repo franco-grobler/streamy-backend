@@ -555,7 +555,7 @@ func (x *Affinity) GetLastSeenAt() *timestamppb.Timestamp {
 }
 
 // ViewerSignals is what the platform thinks a viewer is interested in. It is
-// deliberately small — a bounded number of categories and channels — because
+// deliberately small (a bounded number of categories and channels) because
 // it is read on hot paths, and a summary that grew with watch history would
 // make them scale with how long someone has been on the platform.
 type ViewerSignals struct {

@@ -2,7 +2,7 @@ type: object
 description: |
   Processing status for a video, proxied from `transcode` through its
   `GetJobStatus` port. Creators reach `transcode` here rather than directly, so
-  the studio talks to one module about a video — and the extra hop is itself a
+  the studio talks to one module about a video, and the extra hop is itself a
   measurement: a port call in micro-services, a function call in the monolith.
 required:
   - videoId

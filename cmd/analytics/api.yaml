@@ -9,7 +9,7 @@ info:
     answers questions over those rollups.
 
     This is audience behaviour, not platform observability. Traces, latency and
-    error rates — the measurement of the architectures themselves — are
+    error rates (the measurement of the architectures themselves) are
     telemetry, a deliberately separate system with different retention,
     different consumers, and a different definition of correct: a dropped span
     is acceptable, a dropped view is not.

@@ -78,8 +78,8 @@ Anonymous sessions are keyed on a client-generated identifier, which is enough
 to count a view and not enough to build a profile.
 
 The heartbeat endpoint returns `202` and writes nothing to the database. It
-applies the sample to the session's live state — one atomic script in Valkey,
-shared by every replica (see [Live session state](#live-session-state)) — and
+applies the sample to the session's live state (one atomic script in Valkey,
+shared by every replica; see [Live session state](#live-session-state)) and
 buffers the heartbeat for publishing. A heartbeat
 that blocked on a database write would make the platform's most frequent request
 also one of its most expensive, and would put `analytics` on the critical path
@@ -139,14 +139,14 @@ flush writes it. The indexes expire with their last member.
 
 Every operation is one Lua script, run with `EVALSHA` (valkey-go caches the
 hash and falls back to `EVAL` when the server has not seen the script), so it
-is atomic and costs one round trip. Time comes from the caller — the script
-takes `now` — so replicas never depend on Valkey's clock and tests use a fake
+is atomic and costs one round trip. Time comes from the caller (the script
+takes `now`), so replicas never depend on Valkey's clock and tests use a fake
 one; a replica whose clock is behind a session's last beat credits nothing
 rather than winding it back.
 
-- **Heartbeat** applies the crediting rule — playing at both ends, forward
+- **Heartbeat** applies the crediting rule (playing at both ends, forward
   movement, `min(elapsed, moved / rate)` capped at twice the heartbeat
-  interval, buffering credited the same way, quality switches — marks the
+  interval, buffering credited the same way, quality switches), marks the
   session dirty and returns its video, viewer, whether it switched quality, and
   whether **this** beat crossed the view threshold. The crossing happens inside
   the script, so exactly one beat of a session, on whichever replica, crosses
@@ -164,8 +164,8 @@ rather than winding it back.
   cannot be seeded back from rows not yet deleted.
 - **Claim**: each replica's flush claims up to `heartbeat.maxBatch` due
   sessions, removing them from `dirty` and clearing what it owes in the same
-  script, so no two flushes write the same change. It writes them — sessions,
-  resume positions, `view.recorded` — with its own buffered `session.started`
+  script, so no two flushes write the same change. It writes them (sessions,
+  resume positions, `view.recorded`) with its own buffered `session.started`
   and `heartbeat.recorded` in one Postgres transaction. If the transaction
   fails the claims are restored for any replica to retry. A resume position
   not yet due re-enters `dirty` scored for when it is, so a silent session's
@@ -191,8 +191,8 @@ unordered anyway. Only the session state needs one owner.
 
 The heartbeat script names its index keys from the session hash, which a
 Valkey Cluster would reject across slots; the deployment runs one Valkey node,
-which is all this needs. Valkey holds nothing that cannot be rebuilt — the
-database is the record, and a lost session is reseeded from it — so it runs
+which is all this needs. Valkey holds nothing that cannot be rebuilt (the
+database is the record, and a lost session is reseeded from it), so it runs
 without persistence.
 
 `ManifestCache` is the module's main optimisation. Assembling a manifest needs
@@ -234,8 +234,8 @@ question; what it produces, it publishes.
 
 `heartbeat.recorded` is the firehose. One message per viewer every few seconds,
 which at any interesting concurrency is the highest-rate subject in the system
-by a wide margin. It is batched before publishing — several heartbeats per
-message — because per-heartbeat messages would spend more effort on framing and
+by a wide margin. It is batched before publishing (several heartbeats per
+message) because per-heartbeat messages would spend more effort on framing and
 tracing than on the payload.
 
 `view.recorded` is published once per session, when the session first crosses
@@ -255,20 +255,20 @@ platform never has two different view counts to reconcile.
 ### Counting a view
 
 A session counts as a view once, when it has been playing for at least the
-threshold — thirty seconds, or the whole video if shorter — with heartbeats
+threshold (thirty seconds, or the whole video if shorter) with heartbeats
 consistent with actual playback rather than a paused or buffering player.
 Repeated views from the same viewer within a short window collapse to one.
 
 The rules live here, in one place, and the resulting `view.recorded` event is
-what everyone else counts. The alternative — every consumer applying its own
-threshold — guarantees the number on the video page and the number in the
+what everyone else counts. The alternative, every consumer applying its own
+threshold, guarantees the number on the video page and the number in the
 creator's studio eventually disagree.
 
 ## Telemetry
 
 | Metric                                   | Purpose                                             |
 | ---------------------------------------- | --------------------------------------------------- |
-| `streamy.playback.startup.latency`       | Request to playable manifest — the user-visible one |
+| `streamy.playback.startup.latency`       | Request to playable manifest: the user-visible one  |
 | `streamy.playback.manifest.cache.hits`   | Cache effectiveness                                 |
 | `streamy.playback.access.check.duration` | Cost of the uncacheable `IsVisibleTo` call          |
 | `streamy.playback.heartbeats`            | Rate, by session type                               |
@@ -299,7 +299,7 @@ is the platform's concurrent viewers.
 
 Spans cover the manifest assembly, both port calls, and every live-state
 script (`playback.live.<op>`). Heartbeats are sampled
-rather than fully traced — at their volume, tracing every one would cost more
+rather than fully traced: at their volume, tracing every one would cost more
 than serving them, and the aggregate is what matters.
 
 Analytics events: the three published subjects are the entire input to the

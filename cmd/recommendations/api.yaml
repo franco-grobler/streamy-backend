@@ -10,7 +10,7 @@ info:
     asks it how to order the completions it offers.
 
     Feeds are not served here. This HTTP surface is the transparency a viewer is
-    owed about their own model, and the controls an experiment needs — the
+    owed about their own model, and the controls an experiment needs. The
     ranking itself is reached through a port, for the same reason `transcode`
     keeps its creator-facing status on `video`.
 
@@ -27,7 +27,7 @@ components:
       description: |
         An access token issued by `auth`, verified offline against the published
         key set. Operator endpoints additionally require an operator claim,
-        which each module decides for itself — `auth` mints claims, it does not
+        which each module decides for itself: `auth` mints claims, it does not
         interpret them.
 
 security:

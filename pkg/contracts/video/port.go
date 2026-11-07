@@ -23,9 +23,9 @@ const (
 	// SubjectUpdated carries a VideoUpdated.
 	SubjectUpdated = "streamy.video.updated"
 	// SubjectVisibilityChanged carries a VideoVisibilityChanged. It is
-	// published when a video is hidden as well as when it is shown — especially
-	// then, since a private video left in a feed or an index is a privacy
-	// failure.
+	// published when a video is hidden as well as when it is shown, and
+	// especially then, since a private video left in a feed or an index is a
+	// privacy failure.
 	SubjectVisibilityChanged = "streamy.video.visibility.changed"
 	// SubjectDeleted carries a VideoDeleted.
 	SubjectDeleted = "streamy.video.deleted"

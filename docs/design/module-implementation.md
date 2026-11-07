@@ -44,8 +44,8 @@ func (*Module) Port() <module>contract.Port // when the module provides one
 constructs modules in the order of the port graph, which is acyclic so that an
 order exists. A module never imports another module's `internal/` packages.
 
-`Run` starts the module's outbox relay — `outbox.Relay(deps.DB, deps.Bus,
-outbox.RelayOptions{DSN: deps.DSN}).Run(ctx)` — and any sweeps or workers, and
+`Run` starts the module's outbox relay (`outbox.Relay(deps.DB, deps.Bus,
+outbox.RelayOptions{DSN: deps.DSN}).Run(ctx)`) and any sweeps or workers, and
 blocks until the context ends. `Subscribe` registers event handlers and must not
 block.
 
@@ -100,7 +100,7 @@ error middleware and tracing around the whole mux.
 A port call is for an answer needed now; an event announces what happened. Port
 failures are gRPC status errors (`status.Error(codes.NotFound, ...)`), in both
 builds, so callers branch on `status.Code(err)`. Hydration ports take a slice
-and return a map, and a caller must degrade — render without the hydrated data —
+and return a map, and a caller must degrade (render without the hydrated data)
 rather than fail when one errors.
 
 ## Telemetry

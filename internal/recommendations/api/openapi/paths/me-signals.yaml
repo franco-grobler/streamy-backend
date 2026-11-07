@@ -2,7 +2,7 @@ get:
   summary: The caller's own preference model
   description: |
     A preference model a viewer cannot see is one they cannot correct. This
-    returns the same signals the ranking reads — nothing is held back for
+    returns the same signals the ranking reads; nothing is held back for
     ranking that is hidden here.
   operationId: getOwnSignals
   responses:

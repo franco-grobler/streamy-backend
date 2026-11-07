@@ -9,7 +9,7 @@ put:
   summary: Save a video for later
   description: |
     Idempotent, and reachable without first discovering the playlist's
-    identifier — which is the whole reason this path exists alongside
+    identifier, which is the whole reason this path exists alongside
     `/playlists/{id}/items`.
   operationId: addToWatchLater
   responses:

@@ -10,9 +10,9 @@ get:
     That call is skipped entirely for anonymous callers, and for everyone else it
     is made on a deadline shorter than this endpoint's own budget. If it does not
     return in time the local order is served and
-    `streamy.recommendations.suggest.fallbacks` is incremented — a `200` either
-    way. Typeahead fires on a keystroke, and an unavailable ranking has to
-    degrade to a worse order rather than to a slower one.
+    `streamy.recommendations.suggest.fallbacks` is incremented; the response is
+    a `200` either way. Typeahead fires on a keystroke, and an unavailable
+    ranking has to degrade to a worse order rather than to a slower one.
 
     This is the one place in the platform where a cross-module call sits behind a
     keystroke, which makes it the most likely boundary cost a person would

@@ -132,8 +132,8 @@ func refuseErased(ctx context.Context, q pg.Querier, user uuid.UUID) error {
 
 // Create implements models.Comments.
 //
-// Every moderation check is a local row — the channel's policy, its blocked
-// channels and words — so writing a comment never waits on another module.
+// Every moderation check is a local row (the channel's policy, its blocked
+// channels and words), so writing a comment never waits on another module.
 func (s *Store) Create(ctx context.Context, nc models.NewComment) (*models.Comment, error) {
 	var created *models.Comment
 

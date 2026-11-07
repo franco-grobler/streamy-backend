@@ -40,7 +40,7 @@ func NewDB(t testing.TB) *pgtest.DB {
 }
 
 // Video is a fake video port. A video it holds is visible to everyone unless
-// it is private, in which case only its owner — the viewer named in Owners —
+// it is private, in which case only its owner, the viewer named in Owners,
 // may watch it.
 type Video struct {
 	mu sync.Mutex

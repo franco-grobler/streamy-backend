@@ -133,7 +133,7 @@ func (m *Module) Subscribe() error {
 }
 
 // Run implements platform.Module: the outbox relay, and the three sweeps
-// every instance runs — scheduled publication, abandoned uploads, and
+// every instance runs: scheduled publication, abandoned uploads, and
 // queued object deletions. Each claims rows with SKIP LOCKED, so replicas
 // share the work.
 func (m *Module) Run(ctx context.Context) error {

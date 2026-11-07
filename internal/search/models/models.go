@@ -82,8 +82,8 @@ type Cursor struct {
 	ID  string `json:"i"`
 }
 
-// Query is a full-text query with its filters. The video filters — dates,
-// durations, captions, resolution — restrict the results to videos.
+// Query is a full-text query with its filters. The video filters (dates,
+// durations, captions, resolution) restrict the results to videos.
 type Query struct {
 	Text           string
 	Types          []EntityType

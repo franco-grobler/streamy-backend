@@ -1,7 +1,7 @@
 type: object
 description: |
   One client-side beacon. Validated against a small closed set of kinds, and
-  never trusted for anything a server-side event already covers — in particular
+  never trusted for anything a server-side event already covers. In particular,
   it cannot report a view, because views come from `playback`, where the
   threshold is enforced.
 required:

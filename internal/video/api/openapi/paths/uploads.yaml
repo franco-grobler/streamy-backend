@@ -2,7 +2,7 @@ post:
   summary: Begin a resumable upload session
   description: |
     Returns pre-signed part URLs. The client sends parts straight to object
-    storage — bytes never pass through this module. Proxying them would make
+    storage; bytes never pass through this module. Proxying them would make
     every upload experiment a measurement of Go's I/O rather than of the
     architecture, and would put the same constant cost into both builds.
   operationId: createUpload

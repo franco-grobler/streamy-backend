@@ -82,7 +82,7 @@ survive a partial failure, and both behave differently in the two architectures.
 
 Handles are resolved on their own path rather than overloading `/channels/{id}`,
 so the specification can type the parameter as a UUID and let request validation
-reject anything else before it reaches a handler — the same approach the rest of
+reject anything else before it reaches a handler, the same approach the rest of
 the platform takes. That path is `/handles/{handle}` rather than
 `/channels/by-handle/{handle}`: the latter and `/channels/{id}/about` both match
 `/channels/by-handle/about`, and Go's `ServeMux` refuses to register two
@@ -119,7 +119,7 @@ returns would be a lie in one architecture and a race in the other.
 | HandleReservation | A claimed handle, including released ones held against reuse.   |
 
 The `users` schema is declared in `internal/users/models/schema.sql`. Profiles
-key on `auth_id`, the public UUID from `auth.users`, with no foreign key — the
+key on `auth_id`, the public UUID from `auth.users`, with no foreign key: the
 constraint exists only in the monolith overlay, `cmd/monolith/schema.sql`.
 
 > That overlay currently names the schema `user`, which is a PostgreSQL reserved
@@ -140,7 +140,7 @@ audience cannot have its handle taken the moment it is freed.
 `GetChannels` takes a slice of identifiers and returns a map. Every consumer
 uses it to hydrate a list, and a per-item version would turn a thirty-item feed
 page into thirty round trips in one architecture and thirty function calls in
-the other — a difference of two orders of magnitude that says nothing about the
+the other: a difference of two orders of magnitude that says nothing about the
 architectures and everything about the interface.
 
 ### Ports consumed
@@ -178,7 +178,7 @@ is no transaction spanning both in either architecture.
    compensation also fails, record it and let a reconciliation sweep find the
    credential with no profile.
 
-A credential with no profile is recoverable — the user retries registration and
+A credential with no profile is recoverable: the user retries registration and
 is reconnected to it. A profile with no credential is not, because nobody can
 ever log in to it. That asymmetry is why the credential is created first.
 

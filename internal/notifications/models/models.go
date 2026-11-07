@@ -62,8 +62,8 @@ type Notification struct {
 	ID          uuid.UUID
 	RecipientID uuid.UUID
 	Kind        Kind
-	// SubjectID is what the notification is about — the video, comment, job
-	// or subscriber, per kind — and is unique with the recipient and kind.
+	// SubjectID is what the notification is about (the video, comment, job
+	// or subscriber, per kind), and is unique with the recipient and kind.
 	SubjectID   uuid.UUID
 	VideoID     *uuid.UUID
 	ChannelID   *uuid.UUID

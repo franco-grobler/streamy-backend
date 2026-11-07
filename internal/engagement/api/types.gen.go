@@ -11,8 +11,8 @@ import (
 	"github.com/franco-grobler/streamy-backend/pkg/schemas"
 )
 
-// SetVideoRatingBody a statement of desired state, not an action — which
-// is why the endpoint is
+// SetVideoRatingBody a statement of desired state, not an action, which is
+// why the endpoint is
 // `PUT`. A double-tapped like on a flaky connection must not toggle.
 type SetVideoRatingBody struct {
 	Rating SetVideoRatingBodyRating `json:"rating"`
@@ -100,7 +100,7 @@ func (x *SetVideoRatingResponse) UnmarshalJSON(data []byte) error {
 
 // SubscribeResponse a viewer's subscription to a channel. Subscriptions live
 // here rather than in
-// `users` because a subscription is not a property of a channel — it is a
+// `users` because a subscription is not a property of a channel; it is a
 // relationship created by a viewer, written at viewer scale rather than
 // channel
 // scale.

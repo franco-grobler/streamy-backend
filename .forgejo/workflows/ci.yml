@@ -141,6 +141,17 @@ jobs:
         run: apt-get update -qq && apt-get install -y -qq nodejs
       - uses: https://data.forgejo.org/actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
       - run: git config --global --add safe.directory "$PWD"
+
+      # Everything here is written without em or en dashes (U+2014, U+2013),
+      # generated code included, since its text comes from the specs. The
+      # no-dashes hook in .pre-commit-config.yaml catches them at commit time.
+      - name: No em or en dashes
+        run: |
+          if git grep -n -P '[\x{2013}\x{2014}]'; then
+            echo "Reword the em or en dashes (U+2014, U+2013) above with a comma, colon, parentheses or a new sentence." >&2
+            exit 1
+          fi
+
       # Goes away with the replace in go.mod; see GO_API_GEN_BRANCH.
       - name: go-api-gen for go.mod's replace
         env:

@@ -18,8 +18,8 @@ func partitionName(day time.Time) string {
 
 // Maintain keeps the raw store and the windows in shape, and returns how
 // many partitions and rows it touched: it creates the day partitions that
-// will be needed, drops those past retention — raw events are dropped by
-// partition, never by DELETE — and prunes the realtime window and the
+// will be needed, drops those past retention (raw events are dropped by
+// partition, never by DELETE), and prunes the realtime window and the
 // hourly rollups past theirs.
 func (s *Service) Maintain(ctx context.Context) (int, error) {
 	created, err := s.EnsurePartitions(ctx)
@@ -114,7 +114,7 @@ func (s *Service) DropExpiredPartitions(ctx context.Context) (int, error) {
 }
 
 // PruneWindows discards the realtime window past its reach, hourly rollups
-// past their retention — those periods are served daily — and the
+// past their retention (those periods are served daily), and the
 // bookkeeping of clean windows no longer kept.
 func (s *Service) PruneWindows(ctx context.Context) (int, error) {
 	now := s.clock()

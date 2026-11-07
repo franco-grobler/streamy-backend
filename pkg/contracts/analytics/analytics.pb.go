@@ -27,7 +27,7 @@ const (
 )
 
 // RealtimeViews is the near-real-time view count of one video. It is
-// approximate, and two figures for the same period — this and a rollup — may
+// approximate, and two figures for the same period (this and a rollup) may
 // disagree slightly.
 type RealtimeViews struct {
 	state protoimpl.MessageState `protogen:"open.v1"`

@@ -50,7 +50,7 @@ message GetCommentCountsResponse {
 }
 
 // CommentsCommentCreated is published on streamy.comments.comment.created when
-// a comment is published — not when it is written. A comment held for review
+// a comment is published, not when it is written. A comment held for review
 // has not happened as far as the rest of the platform is concerned.
 message CommentsCommentCreated {
   string comment_id = 1;

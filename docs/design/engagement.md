@@ -50,7 +50,7 @@ in `users` would make the identity module the busiest write path in the system.
 
 A high-write module that everything else reads through a batched port. It
 consumes events to maintain counters and publishes events that drive
-notifications and feeds. It holds no authoritative content of its own — every
+notifications and feeds. It holds no authoritative content of its own: every
 row references a video or a channel owned elsewhere by bare UUID.
 
 ## Use-Case View
@@ -172,7 +172,7 @@ services were split, and it would surface as counts that are correct in one
 build and wrong in the other.
 
 A periodic reconciliation recomputes counters from their source rows and reports
-drift as a metric. It corrects nothing automatically — a counter that silently
+drift as a metric. It corrects nothing automatically: a counter that silently
 repairs itself hides the delivery bug that caused it.
 
 ## Telemetry
@@ -181,7 +181,7 @@ repairs itself hides the delivery bug that caused it.
 | --------------------------------------------- | -------------------------------------------- |
 | `streamy.engagement.ratings`                  | Rate, by kind and outcome                    |
 | `streamy.engagement.subscriptions`            | Created and deleted                          |
-| `streamy.engagement.counter.drift`            | Reconciliation disagreement — should be zero |
+| `streamy.engagement.counter.drift`            | Reconciliation disagreement (should be zero) |
 | `streamy.engagement.duplicate_events`         | Redeliveries caught by the dedupe table      |
 | `streamy.engagement.history.write.duration`   | The heaviest write path                      |
 | `streamy.engagement.subscriber_page.duration` | Cost of a fan-out page                       |

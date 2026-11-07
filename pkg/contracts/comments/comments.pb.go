@@ -226,7 +226,7 @@ func (x *GetCommentCountsResponse) GetCounts() map[string]*CommentCounts {
 }
 
 // CommentsCommentCreated is published on streamy.comments.comment.created when
-// a comment is published — not when it is written. A comment held for review
+// a comment is published, not when it is written. A comment held for review
 // has not happened as far as the rest of the platform is concerned.
 type CommentsCommentCreated struct {
 	state     protoimpl.MessageState `protogen:"open.v1"`

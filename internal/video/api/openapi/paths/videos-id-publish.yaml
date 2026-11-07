@@ -47,7 +47,7 @@ post:
             $ref: ../components/schemas/Error.yaml
     "409":
       description: |
-        The video is in a state it cannot be published from — it failed
+        The video is in a state it cannot be published from: it failed
         encoding, or has already been deleted.
       content:
         application/json:

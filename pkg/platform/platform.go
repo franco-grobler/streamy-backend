@@ -77,7 +77,7 @@ type Module interface {
 	// subscribes before any module starts, so no event published during
 	// startup finds a consumer missing.
 	Subscribe() error
-	// Run starts the module's background work — the outbox relay, sweeps,
-	// workers — and blocks until ctx ends.
+	// Run starts the module's background work (the outbox relay, sweeps,
+	// workers) and blocks until ctx ends.
 	Run(ctx context.Context) error
 }

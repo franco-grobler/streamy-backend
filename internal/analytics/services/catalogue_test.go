@@ -17,7 +17,7 @@ import (
 )
 
 // The catalogue keeps the newest publication, ignores a stale one, and a
-// deletion — even one that arrives before the publication — retires the
+// deletion, even one that arrives before the publication, retires the
 // video for good.
 func TestCatalogueOrdering(t *testing.T) {
 	e := at.New(t)

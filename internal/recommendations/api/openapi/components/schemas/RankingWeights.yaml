@@ -1,7 +1,7 @@
 type: object
 description: |
   The weights of the scoring pass. Configuration rather than code, so an
-  experiment switches arms with a `PUT` rather than a rebuild — the same binary
+  experiment switches arms with a `PUT` rather than a rebuild: the same binary
   produces both arms, and the comparison is not confounded by a deployment
   landing between them.
 properties:

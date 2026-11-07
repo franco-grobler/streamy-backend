@@ -1,7 +1,7 @@
 type: object
 description: |
-  A rebuild in progress. Workers take a lease with an expiry — the same
-  mechanism `transcode` and `notifications` use — so a worker that dies holds a
+  A rebuild in progress. Workers take a lease with an expiry (the same
+  mechanism `transcode` and `notifications` use), so a worker that dies holds a
   lease that expires rather than leaving the job running forever.
 required:
   - id

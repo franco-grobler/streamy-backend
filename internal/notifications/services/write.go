@@ -20,7 +20,7 @@ import (
 // for a single comment or a page of a thousand subscribers. It inserts the
 // rows, skipping any that already exist on recipient, kind and subject,
 // raises each recipient's unread count by what was actually written, and
-// queues a push per device of each recipient who allows push — all in one
+// queues a push per device of each recipient who allows push, all in one
 // round trip, inside tx. Rows are written in recipient order so that two
 // concurrent batches lock the same counters in the same order.
 //

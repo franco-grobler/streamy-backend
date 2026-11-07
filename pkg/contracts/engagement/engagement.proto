@@ -21,8 +21,8 @@ service EngagementService {
   rpc GetViewerState(GetViewerStateRequest) returns (GetViewerStateResponse);
 
   // GetSubscriberIDs walks a channel's subscribers a page at a time. It is the
-  // one port whose result set is unbounded — a channel may have a million
-  // subscribers — so it is cursor-paginated rather than batched.
+  // one port whose result set is unbounded (a channel may have a million
+  // subscribers), so it is cursor-paginated rather than batched.
   rpc GetSubscriberIDs(GetSubscriberIDsRequest) returns (GetSubscriberIDsResponse);
 }
 

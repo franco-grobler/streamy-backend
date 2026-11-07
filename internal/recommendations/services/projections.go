@@ -253,8 +253,8 @@ type View struct {
 }
 
 // ApplyView counts a view towards the video's popularity, keeps it for
-// velocity, co-visitation and the watched filter, and — for a signed-in
-// viewer — towards their interests.
+// velocity, co-visitation and the watched filter, and, for a signed-in
+// viewer, towards their interests.
 func (s *Store) ApplyView(ctx context.Context, tx *sql.Tx, v View) error {
 	if gone, err := deleted(ctx, tx, v.VideoID); err != nil || gone {
 		return err
@@ -320,8 +320,8 @@ func (s *Store) ratingWeight(r Rating) float64 {
 }
 
 // ApplyRating moves the video's counters and the viewer's interests by the
-// difference between the previous and current rating — differences that
-// telescope, so a late event cannot leave the totals wrong — and keeps the
+// difference between the previous and current rating (differences that
+// telescope, so a late event cannot leave the totals wrong), and keeps the
 // latest rating for velocity. A counter may dip below zero while an event is
 // outstanding; clamping it would break the telescoping, so the popularity
 // term clamps instead.

@@ -82,7 +82,7 @@ type Store interface {
 `Presign` is the operation that shapes everything else. Without it, every
 uploaded byte and every served segment passes through a Go process, and the
 measurement becomes a measurement of Go's I/O rather than of the architecture.
-With it, the application handles metadata and the store handles content — which
+With it, the application handles metadata and the store handles content, which
 is also how the real system would be built.
 
 ## Implementations
@@ -137,7 +137,7 @@ listing and lifecycle rules over a time range straightforward.
 
 No module writes under another module's prefix. `transcode` writing into
 `images/videos/` is the one exception, and it is why `images` is listed with two
-writers — generated thumbnails come from the encoder, uploaded ones from the
+writers: generated thumbnails come from the encoder, uploaded ones from the
 creator. They are distinguished by filename, not by prefix, so `video` can
 present both as one set.
 
@@ -196,7 +196,7 @@ orphans**, never the reverse:
 - A reaper sweeps objects with no referencing row, on a delay long enough that
   it cannot race an in-flight write.
 
-The opposite ordering — commit the row, then write the object — produces a video
+The opposite ordering (commit the row, then write the object) produces a video
 that exists and cannot be played, which is visible to users. An orphaned object
 costs storage and nothing else.
 

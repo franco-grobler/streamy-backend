@@ -14,7 +14,7 @@ patch:
   summary: Move an item to a position
   description: |
     A single row update. The sparse ordering means a move does not scale with
-    list size — on a list of a few thousand videos a dense scheme would turn one
+    list size: on a list of a few thousand videos a dense scheme would turn one
     move into thousands of writes.
   operationId: movePlaylistItem
   requestBody:

@@ -20,7 +20,7 @@ modules' events, and owns no authoritative data of its own.
 In scope: the search index, query and ranking, filters, suggestions, and index
 maintenance.
 
-Out of scope: recommendations, which are `feed`'s — a query is a stated intent
+Out of scope: recommendations, which are `feed`'s; a query is a stated intent
 and a feed is an inferred one, and conflating them produces a module that is
 good at neither.
 
@@ -63,7 +63,7 @@ be rebuilt is a projection that can never be changed.
 | `/search/index/{id}` | GET    | Operator | Inspect one document, for debugging staleness. |
 
 `/search` takes `q`, `type`, and filters for upload date, duration, sort order,
-and features such as captions or resolution — enough to exercise the ranking and
+and features such as captions or resolution: enough to exercise the ranking and
 filtering path realistically without reproducing every facet YouTube offers.
 
 `/search/suggest` matches the prefix locally and then, for authenticated
@@ -86,7 +86,7 @@ through batched port calls.
 
 The `search` schema is declared in `internal/search/models/schema.sql`.
 
-The index is PostgreSQL full-text search — `tsvector` columns with GIN indexes —
+The index is PostgreSQL full-text search (`tsvector` columns with GIN indexes),
 not a separate engine. Elasticsearch would rank better and would also introduce
 a second datastore into the comparison, with its own consistency model and
 operational profile, in only one of the two builds. The point of this module in
@@ -95,17 +95,17 @@ would confound the very thing being measured.
 
 `IndexState` records the `occurred_at` of the last event applied to each
 document. Events arrive unordered, so an update carrying an older timestamp than
-what is stored is discarded rather than applied — otherwise a redelivered
+what is stored is discarded rather than applied; otherwise a redelivered
 `video.updated` from before a title change would silently revert it.
 
 ### Ports provided
 
 | Operation | Used by | Purpose                                               |
 | --------- | ------- | ----------------------------------------------------- |
-| `Query`   | —       | Text-similar candidates, for a caller that needs them |
+| `Query`   | none    | Text-similar candidates, for a caller that needs them |
 
 Nothing consumes it today. `feed` did, for related-video candidates, until
-ranking moved to [recommendations](./recommendations.md) — which builds those
+ranking moved to [recommendations](./recommendations.md), which builds those
 candidates from co-visitation instead, because `search` calls
 `recommendations` on the suggest path and a port cycle between two modules on
 each other's hot path is not something to design in deliberately. The port is
@@ -127,8 +127,8 @@ That fixed fan-out is the module's architectural signature: cheap in the
 monolith, four round trips in micro-services, and constant in both.
 
 `RankSuggestions` is not one of the four. It is on the suggest path, not the
-query path, and it is the only optional call this module makes — see
-[suggestions](#suggestions) below.
+query path, and it is the only optional call this module makes (see
+[suggestions](#suggestions) below).
 
 ### Events published
 
@@ -184,7 +184,7 @@ produce: the monolith closes the window in milliseconds, and the micro-services
 build's answer is whatever JetStream and a consumer can manage under load.
 
 Query-time filtering is retained as a second layer, precisely because the index
-may be stale — but it is a backstop, not the mechanism.
+may be stale, but it is a backstop, not the mechanism.
 
 ### Rebuilding
 
@@ -207,7 +207,7 @@ answer.
 | `streamy.search.hydration.duration`         | The port-call half of a query               |
 | `streamy.search.suggest.duration`           | Typeahead, including the ranking hop        |
 | `streamy.search.index.lag`                  | Published to findable                       |
-| `streamy.search.visibility.propagation.lag` | Hidden to unfindable — the exposure window  |
+| `streamy.search.visibility.propagation.lag` | Hidden to unfindable: the exposure window   |
 | `streamy.search.index.staleness`            | Oldest unapplied event                      |
 | `streamy.search.reindex.duration`           | Full rebuild cost                           |
 

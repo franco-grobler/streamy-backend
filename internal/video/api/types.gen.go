@@ -175,7 +175,7 @@ func (x *ListVideosResponse) UnmarshalJSON(data []byte) error {
 
 // GetVideoResponse the record of a video: what it is called, who made it,
 // who may see it, and
-// where its source file went. It carries no counters — views, likes and
+// where its source file went. It carries no counters: views, likes and
 // comment
 // counts belong to the modules that own the underlying interactions.
 type GetVideoResponse struct {
@@ -319,8 +319,8 @@ func (x *SetVisibilityBody) UnmarshalJSON(data []byte) error {
 // from `transcode` through its
 // `GetJobStatus` port. Creators reach `transcode` here rather than directly,
 // so
-// the studio talks to one module about a video — and the extra hop is
-// itself a
+// the studio talks to one module about a video, and the extra hop is itself
+// a
 // measurement: a port call in micro-services, a function call in the
 // monolith.
 type GetVideoTranscodeStatusResponse struct {

@@ -10,7 +10,7 @@ info:
 
     It is purely event-driven on the way in, and carries the largest write
     amplification in the platform on the way out: one event about one video
-    becomes a row per subscriber. This HTTP surface is the reading half — the
+    becomes a row per subscriber. This HTTP surface is the reading half. The
     fan-out itself is a leased, resumable job walking
     `engagement.GetSubscriberIDs` a page at a time, not a loop inside an event
     handler.

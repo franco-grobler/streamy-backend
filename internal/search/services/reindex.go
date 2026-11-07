@@ -348,8 +348,8 @@ func (s *Service) indexRebuild(ctx context.Context) ([]rename, error) {
 
 // swap replaces the live table with the rebuilt one. Under an exclusive lock,
 // so no event can land in between, every entity an event touched since the
-// rebuild began is taken from the live table, which already reflects it —
-// including removals, so a video hidden mid-rebuild stays hidden.
+// rebuild began is taken from the live table, which already reflects it,
+// removals included, so a video hidden mid-rebuild stays hidden.
 func (s *Service) swap(ctx context.Context, started time.Time, renames []rename) error {
 	return s.inTx(ctx, func(tx *sql.Tx) error {
 		statements := []string{

@@ -27,7 +27,7 @@ Last Updated: 2026-10-28
 
 ### Purpose
 
-Telemetry is not a supporting concern in this project — it is the instrument the
+Telemetry is not a supporting concern in this project: it is the instrument the
 thesis measures with. Every claim the work makes about latency, throughput,
 failure behaviour or recovery comes from what is described here. It therefore
 has to be specified as carefully as the modules it observes, and it has to
@@ -48,7 +48,7 @@ else.
 
 ## Current state
 
-`pkg/telemetry` sets up traces, metrics and logs — propagator, providers per
+`pkg/telemetry` sets up traces, metrics and logs: propagator, providers per
 module over one shared pipeline, joined shutdown (see
 [Per-module providers](#per-module-providers)). Where each signal goes is
 chosen by the standard OpenTelemetry environment variables rather than a
@@ -88,7 +88,7 @@ process exports; in micro-services twelve do. Both write to the same collector
 with the same batching, so the export path contributes equally to both and can
 be discounted.
 
-Batch settings are pinned and identical across builds — an unequal batch timeout
+Batch settings are pinned and identical across builds: an unequal batch timeout
 would show up as a latency difference in the metrics pipeline and be mistaken
 for one in the system.
 
@@ -113,7 +113,7 @@ Setting `service.name` to the **module** name rather than the binary name in
 both builds is deliberate, and is what makes the comparison possible at all. In
 the monolith, thirteen modules report as thirteen services from one process. A trace
 therefore has the same service topology in both builds, and per-module latency
-is directly comparable — where naming the monolith's spans `monolith` would
+is directly comparable, whereas naming the monolith's spans `monolith` would
 collapse the very structure being measured.
 
 `streamy.run_id` lets several runs share a backend without being averaged
@@ -146,7 +146,7 @@ A span or log record carries its provider's resource, and the exporters group
 a batch by resource, so one export request holds several services. A metric
 reader can belong to only one `MeterProvider`, so each module has its own
 reader, exporting through the shared exporter. `sdk.Shutdown` stops every
-provider — the readers' last collection — before closing the shared stages.
+provider (the readers' last collection) before closing the shared stages.
 The global providers stay installed, as `streamy-monolith` (or the service, in
 micro-services), for library code and for what no module owns.
 
@@ -214,7 +214,7 @@ status class. These are the headline numbers.
 
 `streamy.bus.delivery.lag` is the number that decides whether the event-driven
 build keeps up under the heartbeat firehose, and it is measured the same way in
-both — which is why the in-memory bus had to be asynchronous.
+both, which is why the in-memory bus had to be asynchronous.
 
 ### Domain
 
@@ -224,7 +224,7 @@ both — which is why the in-memory bus had to be asynchronous.
 | `streamy.transcode.queue.depth`             | `transcode` | Backlog of work waiting                         |
 | `streamy.transcode.job.duration`            | `transcode` | By profile and source resolution                |
 | `streamy.transcode.job.failures`            | `transcode` | By cause                                        |
-| `streamy.playback.startup.latency`          | `playback`  | Request to first segment — the user-visible one |
+| `streamy.playback.startup.latency`          | `playback`  | Request to first segment: the user-visible one  |
 | `streamy.playback.manifest.cache.hits`      | `playback`  | Cache effectiveness                             |
 | `streamy.feed.build.duration`               | `feed`      | Hydration cost, where fan-out concentrates      |
 | `streamy.search.query.duration`             | `search`    | By result count                                 |
@@ -247,8 +247,8 @@ already does. Every log record carries trace and span identifiers, so a log line
 can be pivoted to its trace.
 
 Levels: `Error` for something that needs attention, `Warn` for degraded but
-handled — the pattern `internal/auth/api/main.go` uses when a login timestamp
-fails to record — `Info` for lifecycle, `Debug` for development only.
+handled (the pattern `internal/auth/api/main.go` uses when a login timestamp
+fails to record), `Info` for lifecycle, `Debug` for development only.
 
 Credentials, tokens, password hashes, key material and bound SQL parameters are
 never logged, in any build, at any level.
@@ -266,8 +266,8 @@ inferred from an absence of errors.
 | `streamy.degraded.responses`  | Responses served without optional data |
 | `streamy.dependency.up`       | Per-dependency health                  |
 
-Faults are injected deliberately — a module stopped, a broker partitioned,
-latency added, the database paused — and the recovery measured as:
+Faults are injected deliberately (a module stopped, a broker partitioned,
+latency added, the database paused) and the recovery measured as:
 
 1. **Detection**: fault to first failed request or breaker trip.
 2. **Degradation**: what the user got while it lasted, from
@@ -275,7 +275,7 @@ latency added, the database paused — and the recovery measured as:
 3. **Recovery**: dependency restored to error rate back at baseline.
 4. **Backlog drain**: for async paths, queue depth back to baseline.
 
-The monolith cannot exhibit most of these faults at all — a module cannot be
+The monolith cannot exhibit most of these faults at all: a module cannot be
 partitioned from itself. That asymmetry is a result, and the instrumentation
 exists in both builds precisely so it can be reported as "zero" rather than as
 "not measured".
@@ -290,10 +290,10 @@ Load profiles map onto what the platform actually does:
 
 | Profile | Shape                                                         |
 | ------- | ------------------------------------------------------------- |
-| Browse  | Feed, search, video page — read-heavy, hydration-heavy        |
-| Watch   | Playback start plus sustained heartbeats — the firehose       |
-| Engage  | Ratings, subscriptions, comments — write-heavy, fan-out-heavy |
-| Publish | Upload and transcode — long-running and asynchronous          |
+| Browse  | Feed, search, video page: read-heavy, hydration-heavy         |
+| Watch   | Playback start plus sustained heartbeats: the firehose        |
+| Engage  | Ratings, subscriptions, comments: write-heavy, fan-out-heavy  |
+| Publish | Upload and transcode: long-running and asynchronous           |
 | Mixed   | A weighted blend, closest to real traffic                     |
 
 Reported per run, grouped by `streamy.architecture`: request latency percentiles

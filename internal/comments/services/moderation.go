@@ -58,7 +58,7 @@ func getSettings(ctx context.Context, q pg.Querier, channel uuid.UUID) (*models.
 }
 
 // ReplaceSettings implements models.Moderation. The settings are replaced
-// whole, blocked channels included — those a rejection blocked too.
+// whole, blocked channels included, those a rejection blocked too.
 func (s *Store) ReplaceSettings(
 	ctx context.Context,
 	set models.Settings,

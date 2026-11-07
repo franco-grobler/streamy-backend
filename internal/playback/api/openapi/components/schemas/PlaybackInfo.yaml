@@ -8,7 +8,7 @@ description: |
   is not, and never is: a cached `true` for a video that has since been made
   private is a privacy failure that persists for the life of the cache entry. In
   micro-services that means every playback start carries one unavoidable network
-  call to `video` — a genuine, permanent cost of the boundary, measured rather
+  call to `video`: a genuine, permanent cost of the boundary, measured rather
   than cached away.
 required:
   - videoId

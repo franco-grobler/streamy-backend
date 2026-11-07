@@ -8,7 +8,7 @@ parameters:
 put:
   summary: Set a video's visibility
   description: |
-    Publishes `streamy.video.visibility.changed` in either direction —
+    Publishes `streamy.video.visibility.changed` in either direction, and
     especially when hiding. A video made private that stays in a feed or a
     search index is a privacy failure, and the window between this event and the
     last consumer acting on it is measured rather than assumed away.

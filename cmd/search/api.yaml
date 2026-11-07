@@ -15,7 +15,7 @@ info:
 
     Recommendations are not this module's: a query is a stated intent and a feed
     is an inferred one, and conflating them produces a module good at neither.
-    `/search/suggest` is the one place the two meet — the prefix is matched here
+    `/search/suggest` is the one place the two meet: the prefix is matched here
     and the order comes from `recommendations`, on a deadline, with the local
     order as the fallback.
 

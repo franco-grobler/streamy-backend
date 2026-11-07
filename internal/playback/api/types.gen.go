@@ -23,7 +23,7 @@ import (
 // entry. In
 // micro-services that means every playback start carries one unavoidable
 // network
-// call to `video` — a genuine, permanent cost of the boundary, measured
+// call to `video`: a genuine, permanent cost of the boundary, measured
 // rather
 // than cached away.
 type GetPlaybackResponse struct {
@@ -156,7 +156,7 @@ func (x *SetResumePositionBody) UnmarshalJSON(data []byte) error {
 
 // CreateSessionBody opens a viewing session. Anonymous viewing is the common
 // case, so a session is
-// keyed on `clientId` when there is no token — enough to count a view, and
+// keyed on `clientId` when there is no token: enough to count a view, and
 // not
 // enough to build a profile.
 type CreateSessionBody struct {

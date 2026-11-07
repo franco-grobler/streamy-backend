@@ -31,8 +31,8 @@ type Handler interface {
 	// Results are ranked across entity types and hydrated before they are
 	// returned: the index holds identifiers and ranking signals, and the
 	// display
-	// data comes from the owning modules through four batched port calls —
-	// `video`, `users`, `playlists` and `engagement` — regardless of how
+	// data comes from the owning modules through four batched port calls
+	// (`video`, `users`, `playlists` and `engagement`) regardless of how
 	// many results the page holds. That fixed fan-out is the module's
 	// architectural signature: cheap in the monolith, four round trips in
 	// micro-services, and constant in both.
@@ -63,10 +63,10 @@ type Handler interface {
 	// is made on a deadline shorter than this endpoint's own budget. If it
 	// does not
 	// return in time the local order is served and
-	// `streamy.recommendations.suggest.fallbacks` is incremented — a `200`
-	// either
-	// way. Typeahead fires on a keystroke, and an unavailable ranking has to
-	// degrade to a worse order rather than to a slower one.
+	// `streamy.recommendations.suggest.fallbacks` is incremented; the
+	// response is
+	// a `200` either way. Typeahead fires on a keystroke, and an unavailable
+	// ranking has to degrade to a worse order rather than to a slower one.
 	//
 	// This is the one place in the platform where a cross-module call sits
 	// behind a

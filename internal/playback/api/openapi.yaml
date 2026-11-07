@@ -11,7 +11,7 @@ info:
 
         Two concerns pull against each other and shape everything here: the manifest
         request must be cheap, and the heartbeat stream must never slow it down.
-        Most operations accept a token without demanding one — anonymous viewing is
+        Most operations accept a token without demanding one: anonymous viewing is
         the common case on a video platform.
 
         Serving the media bytes is object storage's and the CDN's job. View counts
@@ -78,7 +78,7 @@ paths:
                                     is not, and never is: a cached `true` for a video that has since been made
                                     private is a privacy failure that persists for the life of the cache entry. In
                                     micro-services that means every playback start carries one unavoidable network
-                                    call to `video` — a genuine, permanent cost of the boundary, measured rather
+                                    call to `video`: a genuine, permanent cost of the boundary, measured rather
                                     than cached away.
                                 required:
                                     - videoId
@@ -568,7 +568,7 @@ paths:
                             type: object
                             description: |
                                 Opens a viewing session. Anonymous viewing is the common case, so a session is
-                                keyed on `clientId` when there is no token — enough to count a view, and not
+                                keyed on `clientId` when there is no token: enough to count a view, and not
                                 enough to build a profile.
                             required:
                                 - videoId
@@ -723,8 +723,8 @@ paths:
             summary: Report position, quality and buffering
             description: |
                 Returns `202` and writes nothing synchronously. The heartbeat is appended
-                to the session's in-memory state and published — batched, several per
-                message — as `streamy.playback.heartbeat.recorded`, the highest-rate
+                to the session's in-memory state and published (batched, several per
+                message) as `streamy.playback.heartbeat.recorded`, the highest-rate
                 subject in the system by a wide margin.
 
                 A session crossing the view threshold here is what produces

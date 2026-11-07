@@ -42,8 +42,8 @@ type EngagementServiceClient interface {
 	// the reason a feed page is not two dozen calls.
 	GetViewerState(ctx context.Context, in *GetViewerStateRequest, opts ...grpc.CallOption) (*GetViewerStateResponse, error)
 	// GetSubscriberIDs walks a channel's subscribers a page at a time. It is the
-	// one port whose result set is unbounded — a channel may have a million
-	// subscribers — so it is cursor-paginated rather than batched.
+	// one port whose result set is unbounded (a channel may have a million
+	// subscribers), so it is cursor-paginated rather than batched.
 	GetSubscriberIDs(ctx context.Context, in *GetSubscriberIDsRequest, opts ...grpc.CallOption) (*GetSubscriberIDsResponse, error)
 }
 
@@ -99,8 +99,8 @@ type EngagementServiceServer interface {
 	// the reason a feed page is not two dozen calls.
 	GetViewerState(context.Context, *GetViewerStateRequest) (*GetViewerStateResponse, error)
 	// GetSubscriberIDs walks a channel's subscribers a page at a time. It is the
-	// one port whose result set is unbounded — a channel may have a million
-	// subscribers — so it is cursor-paginated rather than batched.
+	// one port whose result set is unbounded (a channel may have a million
+	// subscribers), so it is cursor-paginated rather than batched.
 	GetSubscriberIDs(context.Context, *GetSubscriberIDsRequest) (*GetSubscriberIDsResponse, error)
 	mustEmbedUnimplementedEngagementServiceServer()
 }

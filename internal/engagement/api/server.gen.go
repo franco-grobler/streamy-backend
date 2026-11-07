@@ -54,9 +54,8 @@ type Handler interface {
 	// cannot be
 	// enumerated in a response, which is also why the `GetSubscriberIDs`
 	// port
-	// behind it is paginated — the one port in the platform with an
-	// unbounded
-	// result set.
+	// behind it is paginated (the one port in the platform with an unbounded
+	// result set).
 	GetSubscribers(ctx context.Context, req GetSubscribersRequest) (*GetSubscribersResponse, error)
 
 	// ListSubscriptions: Channels the caller subscribes to

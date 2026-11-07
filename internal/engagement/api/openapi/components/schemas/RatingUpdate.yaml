@@ -1,6 +1,6 @@
 type: object
 description: |
-  A statement of desired state, not an action — which is why the endpoint is
+  A statement of desired state, not an action, which is why the endpoint is
   `PUT`. A double-tapped like on a flaky connection must not toggle.
 required:
   - rating

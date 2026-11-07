@@ -1,5 +1,5 @@
 // Package playlists owns ordered collections of videos: the ones a user
-// builds, and the system playlists the platform keeps for them — Watch Later,
+// builds, and the system playlists the platform keeps for them: Watch Later,
 // and Liked Videos, a projection of engagement's ratings. See
 // docs/design/playlists.md.
 //

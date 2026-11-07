@@ -69,8 +69,8 @@ func sentEvents(t *testing.T, e *nt.Env) []*notificationscontract.NotificationsN
 
 // A channel with thousands of subscribers is fanned out a page at a time:
 // one GetSubscriberIDs call, one GetViewerSignals call, one batched write
-// and one notification.sent per page — never a call or a message per
-// recipient — and every subscriber ends up with exactly one notification.
+// and one notification.sent per page, never a call or a message per
+// recipient, and every subscriber ends up with exactly one notification.
 func TestFanoutThousandsOfSubscribersInPages(t *testing.T) {
 	e := nt.New(t)
 	config := e.Config
@@ -143,8 +143,8 @@ func TestFanoutIsIdempotentUnderRedelivery(t *testing.T) {
 		require.NoError(t, nt.Deliver(e, "notifications.video-published", msg,
 			e.Service.OnVideoPublished))
 	}
-	// A second event about the same video — not a redelivery, but the same
-	// publication announced again — finds the job too.
+	// A second event about the same video (not a redelivery, but the same
+	// publication announced again) finds the job too.
 	publish(t, e, p)
 	assert.Equal(t, 1, e.Count(t, `select count(*) from notification.fanout_jobs`))
 
@@ -376,7 +376,7 @@ func TestFanoutOfAChannelWithoutSubscribers(t *testing.T) {
 }
 
 // A deleted video takes its notifications and their badge with it, cancels
-// its fan-out, and — when the deletion arrives first — stops a later
+// its fan-out, and, when the deletion arrives first, stops a later
 // publication from fanning out at all.
 func TestVideoDeletedCancelsFanout(t *testing.T) {
 	e := nt.New(t)

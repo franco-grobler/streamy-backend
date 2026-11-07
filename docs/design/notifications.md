@@ -21,10 +21,10 @@ preferences that decide who gets what, and the fan-out that produces them.
 In scope: bell subscriptions and notification levels, the inbox, delivery
 preferences, registered devices, and fan-out.
 
-Out of scope: the subscription relationship itself, which is `engagement`'s —
-this module holds the _notification level_ of a subscription, not its existence;
-and the actual push transport, which is a delivery adapter rather than a design
-concern.
+Out of scope: the subscription relationship itself, which is `engagement`'s
+(this module holds the _notification level_ of a subscription, not its
+existence); and the actual push transport, which is a delivery adapter rather
+than a design concern.
 
 ## Architectural Representation
 
@@ -91,7 +91,7 @@ The `notification` schema is declared in
 `internal/notifications/models/schema.sql`.
 
 The inbox is partitioned by recipient and pruned on a rolling window. It is the
-largest table in the platform by row count — larger than watch history — because
+largest table in the platform by row count (larger than watch history) because
 of the amplification, and the only one where retention is a capacity decision
 rather than a product one.
 
@@ -104,7 +104,7 @@ a message in flight for minutes, and whatever kills it loses the whole fan-out.
 
 | Operation        | Used by | Purpose                                         |
 | ---------------- | ------- | ----------------------------------------------- |
-| `GetUnreadCount` | —       | Badge counts, if another module ever needs them |
+| `GetUnreadCount` | none    | Badge counts, if another module ever needs them |
 
 Nothing consumes it today. It is documented as provided because the inbox is the
 one piece of state here another module might reasonably ask about, and defining
@@ -150,7 +150,7 @@ onto the bus as well.
 
 ### Fan-out
 
-1. `video.published` creates a `FanoutJob` — idempotent on video identifier, so
+1. `video.published` creates a `FanoutJob`, idempotent on video identifier, so
    redelivery finds the existing job and stops.
 2. A worker leases the job and walks `GetSubscriberIDs` a page at a time.
 3. For each page, filter by bell level and preferences, insert notifications in
@@ -172,12 +172,12 @@ cannot produce a duplicate in the inbox.
 | Level          | Receives                                                |
 | -------------- | ------------------------------------------------------- |
 | `all`          | Every publication from the channel                      |
-| `personalised` | Publications the viewer is likely to want — the default |
+| `personalised` | Publications the viewer is likely to want (the default) |
 | `none`         | Nothing, while remaining subscribed                     |
 
 A bell level outlives nothing. When a viewer unsubscribes, the level row this
-module holds for that channel is orphaned — `engagement` owns the relationship
-it hung off, and that relationship is gone — so it is dropped rather than kept.
+module holds for that channel is orphaned (`engagement` owns the relationship
+it hung off, and that relationship is gone), so it is dropped rather than kept.
 Resubscribing therefore starts from the default, which is what a viewer expects
 and what stops an unbounded set of levels for channels nobody follows any more.
 The handler is idempotent on the pair, so a redelivered unsubscribe is a no-op.
@@ -191,7 +191,7 @@ place is what makes the claim true.
 The call is batched per fan-out page rather than per recipient, for the same
 reason every other hydration in the platform is: a page of a thousand
 subscribers is one call, not a thousand. A subscriber with `none` is filtered out
-before the notification is written, not after — the amplification is large
+before the notification is written, not after: the amplification is large
 enough that writing rows nobody will see is a real cost.
 
 ## Telemetry
@@ -200,7 +200,7 @@ enough that writing rows nobody will see is a real cost.
 | ------------------------------------------- | ------------------------------------------ |
 | `streamy.notifications.fanout.duration`     | Event to last recipient written            |
 | `streamy.notifications.fanout.size`         | Recipients per fan-out                     |
-| `streamy.notifications.fanout.pages`        | Port calls per fan-out — the boundary cost |
+| `streamy.notifications.fanout.pages`        | Port calls per fan-out: the boundary cost  |
 | `streamy.notifications.fanout.resumptions`  | Jobs picked up after a worker died         |
 | `streamy.notifications.written`             | Rate, by kind                              |
 | `streamy.notifications.filtered`            | Suppressed by level or preferences         |

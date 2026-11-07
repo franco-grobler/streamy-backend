@@ -9,7 +9,7 @@ post:
   summary: Publish a held comment
   description: |
     This is where `streamy.comments.comment.created` is published for a held
-    comment — on publication, not on writing.
+    comment: on publication, not on writing.
   operationId: approveComment
   responses:
     "200":

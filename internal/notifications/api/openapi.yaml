@@ -12,7 +12,7 @@ info:
 
         It is purely event-driven on the way in, and carries the largest write
         amplification in the platform on the way out: one event about one video
-        becomes a row per subscriber. This HTTP surface is the reading half — the
+        becomes a row per subscriber. This HTTP surface is the reading half. The
         fan-out itself is a leased, resumable job walking
         `engagement.GetSubscriberIDs` a page at a time, not a loop inside an event
         handler.
@@ -419,7 +419,7 @@ paths:
                                             A subscriber's bell level for a channel. `personalised` filters using the same
                                             viewer signals `feed` maintains, read through a port rather than duplicated. A
                                             subscriber at `none` is filtered out before the notification is written, not
-                                            after — the amplification is large enough that writing rows nobody will see is
+                                            after: the amplification is large enough that writing rows nobody will see is
                                             a real cost.
                                         enum:
                                             - all
@@ -484,7 +484,7 @@ paths:
                                         A subscriber's bell level for a channel. `personalised` filters using the same
                                         viewer signals `feed` maintains, read through a port rather than duplicated. A
                                         subscriber at `none` is filtered out before the notification is written, not
-                                        after — the amplification is large enough that writing rows nobody will see is
+                                        after: the amplification is large enough that writing rows nobody will see is
                                         a real cost.
                                     enum:
                                         - all
@@ -528,7 +528,7 @@ paths:
                                             A subscriber's bell level for a channel. `personalised` filters using the same
                                             viewer signals `feed` maintains, read through a port rather than duplicated. A
                                             subscriber at `none` is filtered out before the notification is written, not
-                                            after — the amplification is large enough that writing rows nobody will see is
+                                            after: the amplification is large enough that writing rows nobody will see is
                                             a real cost.
                                         enum:
                                             - all
@@ -764,7 +764,7 @@ paths:
                                         A subscriber's bell level for a channel. `personalised` filters using the same
                                         viewer signals `feed` maintains, read through a port rather than duplicated. A
                                         subscriber at `none` is filtered out before the notification is written, not
-                                        after — the amplification is large enough that writing rows nobody will see is
+                                        after: the amplification is large enough that writing rows nobody will see is
                                         a real cost.
                                     enum:
                                         - all
@@ -792,7 +792,7 @@ paths:
                                             A subscriber's bell level for a channel. `personalised` filters using the same
                                             viewer signals `feed` maintains, read through a port rather than duplicated. A
                                             subscriber at `none` is filtered out before the notification is written, not
-                                            after — the amplification is large enough that writing rows nobody will see is
+                                            after: the amplification is large enough that writing rows nobody will see is
                                             a real cost.
                                         enum:
                                             - all

@@ -9,8 +9,9 @@ get:
   summary: Top-level comments on a video
   description: |
     One indexed query for parents. Authors are hydrated through a single batched
-    `users.GetChannels` call regardless of page size — the module's dominant
-    cost, and a good ordinary measurement of hydration across a boundary.
+    `users.GetChannels` call regardless of page size. That call is the module's
+    dominant cost, and a good ordinary measurement of hydration across a
+    boundary.
   operationId: listComments
   security:
     - {}
@@ -66,7 +67,7 @@ post:
   responses:
     "201":
       description: |
-        The comment. Its `state` says whether it was published or held — a
+        The comment. Its `state` says whether it was published or held. A
         held comment has not happened as far as the rest of the platform is
         concerned, and no event is published for it.
       content:

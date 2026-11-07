@@ -13,7 +13,7 @@ Last Updated: 2026-10-28
 
 The video module owns the record of a video: what it is called, who made it, who
 may see it, and where its source file went. It is the entry point of the whole
-creator pipeline — a video exists here before a byte has been uploaded, and
+creator pipeline: a video exists here before a byte has been uploaded, and
 everything downstream reacts to what happens to it.
 
 It also owns upload, because an upload session and the draft it produces are the
@@ -26,7 +26,7 @@ In scope: video metadata, resumable upload sessions, visibility and scheduling,
 captions, creator-supplied thumbnails, and categories.
 
 Out of scope: encoding, which is `transcode`'s; delivery, which is `playback`'s;
-and every counter shown on a video page — views, likes, comments — which belong
+and every counter shown on a video page (views, likes, comments), which belong
 to the modules that own the underlying interactions. This module knows nothing
 about how popular a video is.
 
@@ -188,7 +188,7 @@ another module keeps.
 | `streamy.video.visibility.changed` | Visibility moves in either direction | Everything that cached it |
 | `streamy.video.deleted`            | A video is removed                   | Every module holding rows |
 
-`visibility.changed` is published even when a video is being hidden — especially
+`visibility.changed` is published even when a video is being hidden, especially
 then. A video made private that stays in a feed or a search index is a privacy
 failure, and it is precisely the case where the monolith's shared database and
 the micro-services build's eventual consistency behave differently. The window

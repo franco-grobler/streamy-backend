@@ -57,7 +57,7 @@ components:
             description: |
                 An access token issued by `auth`, verified offline against the published
                 key set. Operator endpoints additionally require an operator claim,
-                which each module decides for itself — `auth` mints claims, it does not
+                which each module decides for itself: `auth` mints claims, it does not
                 interpret them.
 security:
     - bearerAuth: []
@@ -195,7 +195,7 @@ paths:
                                             type: array
                                             items:
                                                 type: object
-                                                description: One rendition within a job — the unit that is retried.
+                                                description: One rendition within a job (the unit that is retried).
                                                 allOf:
                                                     - $ref: '#/components/schemas/Model'
                                                     - type: object
@@ -461,7 +461,7 @@ paths:
                                             type: array
                                             items:
                                                 type: object
-                                                description: One rendition within a job — the unit that is retried.
+                                                description: One rendition within a job (the unit that is retried).
                                                 allOf:
                                                     - $ref: '#/components/schemas/Model'
                                                     - type: object
@@ -705,7 +705,7 @@ paths:
                                             type: array
                                             items:
                                                 type: object
-                                                description: One rendition within a job — the unit that is retried.
+                                                description: One rendition within a job (the unit that is retried).
                                                 allOf:
                                                     - $ref: '#/components/schemas/Model'
                                                     - type: object
@@ -874,7 +874,7 @@ paths:
                                 type: object
                                 description: |
                                     Queue depth and in-flight work. `depth` against `wait` is what reveals
-                                    starvation — in the monolith, encoding shares a process with request handling,
+                                    starvation: in the monolith, encoding shares a process with request handling,
                                     and a queue of encodes should show up as latency on unrelated endpoints.
                                 required:
                                     - depth
@@ -990,7 +990,7 @@ paths:
                                                         type: array
                                                         items:
                                                             type: object
-                                                            description: One rendition within a job — the unit that is retried.
+                                                            description: One rendition within a job (the unit that is retried).
                                                             allOf:
                                                                 - $ref: '#/components/schemas/Model'
                                                                 - type: object

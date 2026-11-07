@@ -113,7 +113,7 @@ func (x *SearchResponse) UnmarshalJSON(data []byte) error {
 // `personalised` says whether
 // the order came from `recommendations` or from the local fallback, so a
 // client
-// — and a measurement — can tell the two apart rather than inferring it.
+// (and a measurement) can tell the two apart rather than inferring it.
 type SuggestResponse struct {
 	Items []string `json:"items"`
 	// Personalised false for an anonymous caller, and false when the ranking call missed its
@@ -213,8 +213,8 @@ func (x *ReindexResponse) UnmarshalJSON(data []byte) error {
 // `lastEventAt` is the
 // `occurred_at` of the last event applied: events arrive unordered, so an
 // update
-// carrying an older timestamp than this is discarded rather than applied —
-// otherwise a redelivered `video.updated` from before a title change would
+// carrying an older timestamp than this is discarded rather than applied.
+// Otherwise a redelivered `video.updated` from before a title change would
 // silently revert it.
 type GetIndexDocumentResponse struct {
 	ID   schemas.UUID          `json:"id"`

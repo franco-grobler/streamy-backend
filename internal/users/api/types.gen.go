@@ -55,8 +55,8 @@ func (x *RegisterBody) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// RegisterResponse the caller's own profile — a person, as opposed to what
-// they publish.
+// RegisterResponse the caller's own profile (a person, as opposed to what
+// they publish).
 type RegisterResponse struct {
 	schemas.TimeStampedModel
 	DisplayName string                    `json:"displayName"`
@@ -443,8 +443,7 @@ func (x *ReplaceBrandingBody) UnmarshalJSON(data []byte) error {
 // is derived from the channel, never chosen by the client. `sizeBytes` is
 // advisory: object storage cannot enforce it on a pre-signed PUT, so
 // `PUT /channels/{id}/branding` checks the stored object against the same
-// limits — 6 MiB for an avatar, 10 MiB for a banner — and rejects one
-// over.
+// limits (6 MiB for an avatar, 10 MiB for a banner) and rejects one over.
 type CreateBrandingUploadBody struct {
 	Kind CreateBrandingUploadBodyKind `json:"kind"`
 	// ContentType the type the client will send. It is signed into the URL, so the store

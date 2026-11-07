@@ -28,9 +28,10 @@ type Handler interface {
 	//
 	// One indexed query for parents. Authors are hydrated through a single
 	// batched
-	// `users.GetChannels` call regardless of page size — the module's
-	// dominant
-	// cost, and a good ordinary measurement of hydration across a boundary.
+	// `users.GetChannels` call regardless of page size. That call is the
+	// module's
+	// dominant cost, and a good ordinary measurement of hydration across a
+	// boundary.
 	ListComments(ctx context.Context, req ListCommentsRequest) (*ListCommentsResponse, error)
 
 	// CreateComment: Add a top-level comment
@@ -98,7 +99,7 @@ type Handler interface {
 	//
 	// This is where `streamy.comments.comment.created` is published for a
 	// held
-	// comment — on publication, not on writing.
+	// comment: on publication, not on writing.
 	ApproveComment(ctx context.Context, req ApproveCommentRequest) (*CreateCommentResponse, error)
 
 	// RejectComment: Reject a held comment, and optionally block its author

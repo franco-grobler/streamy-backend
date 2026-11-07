@@ -9,7 +9,7 @@ info:
 
     Two concerns pull against each other and shape everything here: the manifest
     request must be cheap, and the heartbeat stream must never slow it down.
-    Most operations accept a token without demanding one — anonymous viewing is
+    Most operations accept a token without demanding one: anonymous viewing is
     the common case on a video platform.
 
     Serving the media bytes is object storage's and the CDN's job. View counts

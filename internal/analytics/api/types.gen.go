@@ -300,7 +300,7 @@ func (x *GetChannelSubscribersResponse) UnmarshalJSON(data []byte) error {
 // maintained on ingest and discarded once the daily rollup covers the same
 // period. Rollups run on a schedule, so the first hours of a publication
 // would
-// otherwise be empty — exactly the window a creator watches most closely.
+// otherwise be empty, exactly when a creator watches most closely.
 //
 // It is explicitly approximate, and says so.
 type GetChannelRealtimeResponse struct {
@@ -649,8 +649,8 @@ func (x *GetVideoEngagementResponse) UnmarshalJSON(data []byte) error {
 
 // RecordBeaconsBodyEventsItem one client-side beacon. Validated against a
 // small closed set of kinds, and
-// never trusted for anything a server-side event already covers — in
-// particular
+// never trusted for anything a server-side event already covers. In
+// particular,
 // it cannot report a view, because views come from `playback`, where the
 // threshold is enforced.
 type RecordBeaconsBodyEventsItem struct {

@@ -390,8 +390,8 @@ func (v MarkReadResponseKind) Valid() bool {
 // duplicated. A
 // subscriber at `none` is filtered out before the notification is written,
 // not
-// after — the amplification is large enough that writing rows nobody will
-// see is
+// after: the amplification is large enough that writing rows nobody will see
+// is
 // a real cost.
 type GetNotificationPreferencesResponseDefaultLevel string
 

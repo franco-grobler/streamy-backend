@@ -126,7 +126,7 @@ replies would orphan them.
 
 `GetChannels` on a thread page is the module's dominant cost. A page of twenty
 comments touches up to twenty distinct authors, which is one batched call in
-both builds and one round trip in micro-services — a good, ordinary measurement
+both builds and one round trip in micro-services: a good, ordinary measurement
 of hydration cost without any of playback's special constraints.
 
 ### Events published
@@ -143,8 +143,8 @@ notifying a creator of a comment nobody can see would be noise.
 
 `comment.flagged` reaches `notifications` and stops there. Moderation volume is
 platform behaviour rather than audience behaviour, so it belongs in
-[telemetry](./telemetry.md) — where this module already reports it as
-`streamy.comments.moderation.queue.depth` and `streamy.comments.reports` — and
+[telemetry](./telemetry.md), where this module already reports it as
+`streamy.comments.moderation.queue.depth` and `streamy.comments.reports`, and
 not in the creator's studio. This is the same line [transcode](./transcode.md)
 draws about encoding.
 
@@ -172,9 +172,9 @@ enforcement depend on that module being available.
 
 | Metric                                    | Purpose                                    |
 | ----------------------------------------- | ------------------------------------------ |
-| `streamy.comments.created`                | Rate, by outcome — published or held       |
+| `streamy.comments.created`                | Rate, by outcome: published or held        |
 | `streamy.comments.thread.duration`        | Cost of rendering a thread page            |
-| `streamy.comments.thread.hydration.calls` | Port calls per page — should be a constant |
+| `streamy.comments.thread.hydration.calls` | Port calls per page (should be a constant) |
 | `streamy.comments.moderation.queue.depth` | Backlog awaiting a creator                 |
 | `streamy.comments.moderation.latency`     | Held to decided                            |
 | `streamy.comments.reports`                | Rate, by reason                            |

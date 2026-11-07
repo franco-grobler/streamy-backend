@@ -16,7 +16,7 @@ properties:
     type: array
     description: |
       Providers whose hydration call failed. The page is still returned, without
-      the data that call would have supplied — a card with no view count rather
+      the data that call would have supplied: a card with no view count rather
       than a `500`. Each entry also increments
       `streamy.feed.degraded.responses`.
 
@@ -25,7 +25,7 @@ properties:
       the failure mode of guessing wrong is exposing a private video.
 
       `recommendations` is the other, and a harder one. It is the only serial
-      call on the page and a partial answer is not something it can give —
+      call on the page and a partial answer is not something it can give:
       without an order there is nothing to hydrate. A ranking failure therefore
       falls back to the cached page for this viewer and cursor if one is still
       held, and returns `503` if not. It never invents an order. When the cache

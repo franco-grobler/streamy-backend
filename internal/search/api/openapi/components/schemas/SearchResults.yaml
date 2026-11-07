@@ -15,7 +15,7 @@ properties:
     description: |
       Providers whose hydration call failed. The results are still returned,
       without the data that call would have supplied. In the monolith this is
-      always empty — the calls cannot fail independently — and reporting that
+      always empty (the calls cannot fail independently), and reporting that
       zero from instrumentation that is present and identical is the point.
     items:
       type: string

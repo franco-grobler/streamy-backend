@@ -4,7 +4,7 @@ description: |
   is derived from the channel, never chosen by the client. `sizeBytes` is
   advisory: object storage cannot enforce it on a pre-signed PUT, so
   `PUT /channels/{id}/branding` checks the stored object against the same
-  limits — 6 MiB for an avatar, 10 MiB for a banner — and rejects one over.
+  limits (6 MiB for an avatar, 10 MiB for a banner) and rejects one over.
 required:
   - kind
   - contentType

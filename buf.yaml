@@ -21,8 +21,8 @@ lint:
     - COMMENT_ENUM
   except:
     # STANDARD wants package streamy.video in a directory streamy/video. The
-    # layout is fixed by docs/design/index.md instead — pkg/contracts/<module>,
-    # one Go package per module — and a streamy/ level would exist only to
+    # layout is fixed by docs/design/index.md instead (pkg/contracts/<module>,
+    # one Go package per module), and a streamy/ level would exist only to
     # satisfy the rule, while making every Go import path say it twice.
     - PACKAGE_DIRECTORY_MATCH
     # STANDARD wants a version suffix (streamy.video.v1) on every package. The

@@ -12,7 +12,7 @@ Last Updated: 2026-09-07
 ### Purpose
 
 The playlists module owns ordered collections of videos: the ones a user builds
-deliberately, and the ones the platform maintains on their behalf — Watch Later
+deliberately, and the ones the platform maintains on their behalf: Watch Later
 and Liked Videos.
 
 ### Scope
@@ -95,7 +95,7 @@ Position is a sparse rational ordering rather than a dense integer sequence.
 Moving an item is then a single row update that assigns a value between its new
 neighbours, instead of renumbering everything after it. On a list of a few
 thousand videos, the dense scheme turns one move into thousands of writes, and
-in micro-services those writes are the same thousands — this is a case where the
+in micro-services those writes are the same thousands. This is a case where the
 right data structure removes an architectural difference rather than exposing
 one. A rebalance runs when the gaps become too small to subdivide.
 
@@ -153,10 +153,10 @@ silently missing has no way to tell whether they removed it themselves.
 | Metric                                   | Purpose                                          |
 | ---------------------------------------- | ------------------------------------------------ |
 | `streamy.playlists.items.added`          | Rate, by playlist kind                           |
-| `streamy.playlists.reorder.duration`     | Cost of a move — should not scale with list size |
+| `streamy.playlists.reorder.duration`     | Cost of a move (should not scale with list size) |
 | `streamy.playlists.rebalances`           | How often the sparse ordering runs out of room   |
 | `streamy.playlists.projection.lag`       | Rating written to Liked Videos updated           |
-| `streamy.playlists.page.hydration.calls` | Port calls per page — should be a constant       |
+| `streamy.playlists.page.hydration.calls` | Port calls per page (should be a constant)       |
 
 Analytics events: none. Playlists do appear in a creator's traffic-source
 figures, but that attribution comes from the surface a view started on, which

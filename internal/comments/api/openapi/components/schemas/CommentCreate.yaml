@@ -3,7 +3,7 @@ description: |
   A new comment or reply. It arrives `held` if the channel's policy holds
   everything, if it matches a blocked word, or if its author is blocked;
   otherwise it arrives `published`. Those checks are local rows, not a
-  cross-module call — a moderation decision that needed one would put another
+  cross-module call: a moderation decision that needed one would put another
   module on the write path of every comment on the platform.
 required:
   - text

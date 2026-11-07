@@ -1,7 +1,7 @@
 type: object
 description: |
-  What the platform thinks a viewer is interested in. Deliberately small — a
-  bounded number of categories and channels, weighted and decayed — because it
+  What the platform thinks a viewer is interested in. Deliberately small (a
+  bounded number of categories and channels, weighted and decayed) because it
   is read on every feed request, and a model that grew with watch history would
   make the hot path scale with how long someone has been on the platform.
 
@@ -14,7 +14,7 @@ properties:
   cold:
     type: boolean
     description: |
-      True when there are no signals to rank on — a new viewer, an anonymous
+      True when there are no signals to rank on: a new viewer, an anonymous
       one, or one who has just reset. A cold viewer is ranked on popularity,
       freshness and region alone, which is the anonymous ranking, and saying so
       is better than inventing an affinity out of nothing.

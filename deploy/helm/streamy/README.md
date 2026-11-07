@@ -217,8 +217,8 @@ Public images are linked at `storage.publicBaseURL` instead.
 
 ## Valkey
 
-Playback keeps every open session's live state — last heartbeat, position,
-watch time, what the next flush owes the database — in Valkey, so that the
+Playback keeps every open session's live state (last heartbeat, position,
+watch time, what the next flush owes the database) in Valkey, so that the
 replicas behind the Service, which each receive some of a session's
 heartbeats, apply them to one state atomically (see the live session state
 section of `docs/design/playback.md`). The chart bundles one Valkey
@@ -227,8 +227,8 @@ it; `valkey.address` points it at your own instead, with
 `valkey.auth.existingSecret` for a password.
 
 It is a Deployment with one replica, recreated rather than rolled, and no
-volume: Valkey holds nothing PostgreSQL cannot rebuild. A session it loses —
-on a restart, or after its TTL — is reseeded from the database on its next
+volume: Valkey holds nothing PostgreSQL cannot rebuild. A session it loses,
+on a restart or after its TTL, is reseeded from the database on its next
 heartbeat; only what changed since the last flush (a second or so of watch
 time) is lost. It runs with `maxmemory-policy noeviction`, so a full Valkey
 refuses writes rather than silently dropping what the database is owed;

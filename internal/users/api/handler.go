@@ -79,8 +79,8 @@ func NewService(
 // Register implements Handler.
 //
 // Without a token it runs the registration saga. With one, the caller has
-// signed in to auth with a credential that has no profile here — the state a
-// registration whose compensation failed leaves behind — and the profile is
+// signed in to auth with a credential that has no profile here (the state a
+// registration whose compensation failed leaves behind), and the profile is
 // created for that credential. Signing in is the proof of ownership: auth
 // alone can check a password, and its port deliberately cannot.
 func (s *Service) Register(ctx context.Context, req RegisterRequest) (*RegisterResponse, error) {

@@ -6,14 +6,14 @@ info:
     title: Playlists service
     description: |
         The playlists module owns ordered collections of videos: the ones a user
-        builds deliberately, and the ones the platform maintains on their behalf —
-        Watch Later and Liked Videos.
+        builds deliberately, and the ones the platform maintains on their behalf
+        (Watch Later and Liked Videos).
 
         Liked Videos is a projection maintained from `engagement`'s events rather
         than a view over its ratings. The duplication is deliberate: it means every
         list in the product is the same thing, with one implementation of ordering,
         visibility and pagination. There is deliberately no way to like a video
-        here — that is a write to `engagement`, and a second path to it would create
+        here: that is a write to `engagement`, and a second path to it would create
         two sources of truth for the same fact.
 
         System playlists are ordinary rows with a `kind` column, reachable both
@@ -940,7 +940,7 @@ paths:
             summary: Move an item to a position
             description: |
                 A single row update. The sparse ordering means a move does not scale with
-                list size — on a list of a few thousand videos a dense scheme would turn one
+                list size: on a list of a few thousand videos a dense scheme would turn one
                 move into thousands of writes.
             operationId: movePlaylistItem
             requestBody:
@@ -1292,7 +1292,7 @@ paths:
             summary: Save a video for later
             description: |
                 Idempotent, and reachable without first discovering the playlist's
-                identifier — which is the whole reason this path exists alongside
+                identifier, which is the whole reason this path exists alongside
                 `/playlists/{id}/items`.
             operationId: addToWatchLater
             responses:

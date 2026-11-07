@@ -297,8 +297,8 @@ func (x *Heartbeat) GetRecordedAt() *timestamppb.Timestamp {
 }
 
 // PlaybackHeartbeatRecorded is published on
-// streamy.playback.heartbeat.recorded. It is the firehose — by far the
-// highest-volume subject — so several heartbeats travel in one message, since
+// streamy.playback.heartbeat.recorded. It is the firehose, by far the
+// highest-volume subject, so several heartbeats travel in one message, since
 // per-heartbeat messages would spend more on framing and tracing than on the
 // payload.
 type PlaybackHeartbeatRecorded struct {

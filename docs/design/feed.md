@@ -23,23 +23,23 @@ not-interested endpoints, cursor paging, and the hydration that turns a ranked
 list of identifiers into a page.
 
 Out of scope: search; the underlying content and counters, which are hydrated
-from their owners; and the ranking itself — candidate generation, scoring,
+from their owners; and the ranking itself (candidate generation, scoring,
 viewer signals, trending computation and the suppression rows behind the
-not-interested endpoints — which belongs to
+not-interested endpoints), which belongs to
 [recommendations](./recommendations.md).
 
 That last exclusion is the module's defining one and it is worth being plain
 about. This module used to own its own ranking. Extracting it leaves `feed` as
 what it always mostly was: the widest hydration fan-out in the platform, in
 front of a page cache. Ranking is now one more provider it calls, and the
-architectural question this module answers is unchanged — what does it cost to
+architectural question this module answers is unchanged: what does it cost to
 assemble a page out of six other modules.
 
 ## Architectural Representation
 
 The widest fan-out on any read path in the platform. Building one home page
 touches `recommendations` for the order and then `video`, `users`, `engagement`
-and `comments` to hydrate it — five modules, five batched calls, before a single
+and `comments` to hydrate it: five modules, five batched calls, before a single
 row is rendered.
 
 That makes it the module where the architectural difference is largest and least
@@ -87,7 +87,7 @@ are being read, and offsets silently repeat and skip items as they do.
 
 The `feed` schema is declared in `internal/feed/models/schema.sql`.
 
-One table. This module holds no durable state of its own — every page it serves
+One table. This module holds no durable state of its own: every page it serves
 is assembled from a ranking it did not compute and content it does not own, and
 the cache is the only thing it has a reason to write down.
 
@@ -149,7 +149,7 @@ None. A feed is derived, and nothing downstream depends on it.
 
 Everything this module consumes now exists to keep `FeedCache` honest. The
 signals that used to be built from these events moved with the ranking, and the
-four that remain are cache invalidations — two of which are privacy
+four that remain are cache invalidations, two of which are privacy
 invalidations rather than cosmetic ones, on the same footing as `playback`'s.
 
 ### Degradation
@@ -182,8 +182,8 @@ being called rather than consuming the page's entire latency budget. Every
 degraded response increments `streamy.degraded.responses` with the provider that
 failed.
 
-In the monolith none of this can trigger. Reporting that as zero — from
-instrumentation that is present and identical — is a stronger result than not
+In the monolith none of this can trigger. Reporting that as zero (from
+instrumentation that is present and identical) is a stronger result than not
 having measured it, and it is the number the recovery experiments compare
 against.
 
@@ -191,10 +191,10 @@ against.
 
 | Metric                            | Purpose                                         |
 | --------------------------------- | ----------------------------------------------- |
-| `streamy.feed.build.duration`     | Total, by feed type — the headline figure       |
+| `streamy.feed.build.duration`     | Total, by feed type: the headline figure        |
 | `streamy.feed.ranking.duration`   | The `Recommend` call, as this module sees it    |
 | `streamy.feed.hydration.duration` | The five hydration calls, in parallel behind it |
-| `streamy.feed.hydration.calls`    | Calls per page — must stay constant             |
+| `streamy.feed.hydration.calls`    | Calls per page (must stay constant)             |
 | `streamy.feed.degraded.responses` | By failed provider                              |
 | `streamy.feed.cache.hits`         | Page cache effectiveness                        |
 

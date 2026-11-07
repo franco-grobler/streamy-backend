@@ -70,7 +70,7 @@ experiments.
 
 Creators reach this module through `/videos/{id}/transcode` on `video`, not
 directly. Keeping the creator-facing surface on `video` means the studio talks
-to one module about a video, and the extra hop is itself a measurement — it is a
+to one module about a video, and the extra hop is itself a measurement: it is a
 port call in one build and a function call in the other, for a piece of
 information the creator polls repeatedly.
 
@@ -79,7 +79,7 @@ information the creator polls repeatedly.
 | Model      | Description                                                              |
 | ---------- | ------------------------------------------------------------------------ |
 | Job        | One video's encoding work: state, attempts, worker lease, timings.       |
-| Task       | One rendition within a job — the unit that is retried.                   |
+| Task       | One rendition within a job: the unit that is retried.                    |
 | Rendition  | A finished variant: resolution, bitrate, codec, object key, duration.    |
 | Profile    | A ladder rung: target resolution, bitrate, codec, container.             |
 | MediaProbe | What the source turned out to be: duration, resolution, codecs, streams. |
@@ -87,7 +87,7 @@ information the creator polls repeatedly.
 The `transcode` schema is declared in `internal/transcode/models/schema.sql`.
 
 A job is decomposed into one task per profile because a failure is almost always
-specific to one rung — a 4K rendition running out of memory on a source that
+specific to one rung: a 4K rendition running out of memory on a source that
 encoded fine at 720p. Retrying the whole job would redo work that succeeded, and
 on a long encode that is the difference between a minute and an hour.
 
@@ -150,7 +150,7 @@ what allows it to be scaled and deployed independently of everything else.
 | `streamy.transcode.job.completed`  | Every task has succeeded          |
 | `streamy.transcode.job.failed`     | Attempts exhausted, with a reason |
 
-`job.progressed` is throttled — at most one message per job per few seconds,
+`job.progressed` is throttled to at most one message per job per few seconds,
 regardless of how often FFmpeg reports. An unthrottled encoder emits progress
 per frame, and a busy queue would flood the bus with data nobody reads at that
 resolution.
@@ -172,7 +172,7 @@ expensive enough to distort a whole run.
 | Metric                                | Purpose                                                    |
 | ------------------------------------- | ---------------------------------------------------------- |
 | `streamy.transcode.queue.depth`       | Backlog waiting, by profile                                |
-| `streamy.transcode.queue.wait`        | Enqueue to lease — the number that reveals starvation      |
+| `streamy.transcode.queue.wait`        | Enqueue to lease: the number that reveals starvation       |
 | `streamy.transcode.job.duration`      | By profile and source resolution                           |
 | `streamy.transcode.job.failures`      | By cause                                                   |
 | `streamy.transcode.lease.expirations` | Workers that died holding work                             |
@@ -182,9 +182,9 @@ expensive enough to distort a whole run.
 
 `streamy.transcode.queue.wait` is the module's headline metric. In the monolith,
 encoding shares a process with request handling, and a queue of encodes should
-show up as latency on unrelated endpoints — the classic argument for extracting
-a worker. Whether it actually does, and at what load, is one of the more
-concrete questions this project can answer.
+show up as latency on unrelated endpoints: the classic argument for extracting a
+worker. Whether it actually does, and at what load, is one of the more concrete
+questions this project can answer.
 
 Spans cover leasing, probing, each task, and packaging, continuing the trace
 from the upload that caused them via the event's `traceparent`. A creator's
@@ -192,5 +192,5 @@ upload and the encode it triggers are therefore one trace, minutes long, in both
 builds.
 
 Analytics events: none. Encoding is platform behaviour, not audience behaviour,
-and belongs in [telemetry](./telemetry.md) rather than the creator's studio —
+and belongs in [telemetry](./telemetry.md) rather than the creator's studio,
 beyond the processing status `video` already shows.

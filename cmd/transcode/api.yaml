@@ -22,7 +22,7 @@ components:
       description: |
         An access token issued by `auth`, verified offline against the published
         key set. Operator endpoints additionally require an operator claim,
-        which each module decides for itself — `auth` mints claims, it does not
+        which each module decides for itself: `auth` mints claims, it does not
         interpret them.
 
 security:

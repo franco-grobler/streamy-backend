@@ -43,8 +43,8 @@ get:
             $ref: ../components/schemas/Error.yaml
     "404":
       description: |
-        The video is not in the candidate pool — which, for a video that should
-        be rankable, is itself the answer.
+        The video is not in the candidate pool. For a video that should be
+        rankable, that is itself the answer.
       content:
         application/json:
           schema:

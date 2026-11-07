@@ -12,7 +12,7 @@ info:
         asks it how to order the completions it offers.
 
         Feeds are not served here. This HTTP surface is the transparency a viewer is
-        owed about their own model, and the controls an experiment needs — the
+        owed about their own model, and the controls an experiment needs. The
         ranking itself is reached through a port, for the same reason `transcode`
         keeps its creator-facing status on `video`.
 
@@ -62,7 +62,7 @@ components:
             description: |
                 An access token issued by `auth`, verified offline against the published
                 key set. Operator endpoints additionally require an operator claim,
-                which each module decides for itself — `auth` mints claims, it does not
+                which each module decides for itself: `auth` mints claims, it does not
                 interpret them.
 security:
     - bearerAuth: []
@@ -72,7 +72,7 @@ paths:
             summary: The caller's own preference model
             description: |
                 A preference model a viewer cannot see is one they cannot correct. This
-                returns the same signals the ranking reads — nothing is held back for
+                returns the same signals the ranking reads; nothing is held back for
                 ranking that is hidden here.
             operationId: getOwnSignals
             responses:
@@ -85,8 +85,8 @@ paths:
                             schema:
                                 type: object
                                 description: |
-                                    What the platform thinks a viewer is interested in. Deliberately small — a
-                                    bounded number of categories and channels, weighted and decayed — because it
+                                    What the platform thinks a viewer is interested in. Deliberately small (a
+                                    bounded number of categories and channels, weighted and decayed) because it
                                     is read on every feed request, and a model that grew with watch history would
                                     make the hot path scale with how long someone has been on the platform.
 
@@ -99,7 +99,7 @@ paths:
                                     cold:
                                         type: boolean
                                         description: |
-                                            True when there are no signals to rank on — a new viewer, an anonymous
+                                            True when there are no signals to rank on: a new viewer, an anonymous
                                             one, or one who has just reset. A cold viewer is ranked on popularity,
                                             freshness and region alone, which is the anonymous ranking, and saying so
                                             is better than inventing an affinity out of nothing.
@@ -204,8 +204,8 @@ paths:
                             schema:
                                 type: object
                                 description: |
-                                    What the platform thinks a viewer is interested in. Deliberately small — a
-                                    bounded number of categories and channels, weighted and decayed — because it
+                                    What the platform thinks a viewer is interested in. Deliberately small (a
+                                    bounded number of categories and channels, weighted and decayed) because it
                                     is read on every feed request, and a model that grew with watch history would
                                     make the hot path scale with how long someone has been on the platform.
 
@@ -218,7 +218,7 @@ paths:
                                     cold:
                                         type: boolean
                                         description: |
-                                            True when there are no signals to rank on — a new viewer, an anonymous
+                                            True when there are no signals to rank on: a new viewer, an anonymous
                                             one, or one who has just reset. A cold viewer is ranked on popularity,
                                             freshness and region alone, which is the anonymous ranking, and saying so
                                             is better than inventing an affinity out of nothing.
@@ -492,7 +492,7 @@ paths:
                                                         type: object
                                                         description: |
                                                             The weights of the scoring pass. Configuration rather than code, so an
-                                                            experiment switches arms with a `PUT` rather than a rebuild — the same binary
+                                                            experiment switches arms with a `PUT` rather than a rebuild: the same binary
                                                             produces both arms, and the comparison is not confounded by a deployment
                                                             landing between them.
                                                         properties:
@@ -573,7 +573,7 @@ paths:
                     application/json:
                         schema:
                             type: object
-                            description: Switches the active ranking profile — the experiment arm.
+                            description: Switches the active ranking profile (the experiment arm).
                             required:
                                 - name
                             properties:
@@ -610,7 +610,7 @@ paths:
                                             type: object
                                             description: |
                                                 The weights of the scoring pass. Configuration rather than code, so an
-                                                experiment switches arms with a `PUT` rather than a rebuild — the same binary
+                                                experiment switches arms with a `PUT` rather than a rebuild: the same binary
                                                 produces both arms, and the comparison is not confounded by a deployment
                                                 landing between them.
                                             properties:
@@ -754,8 +754,8 @@ paths:
                             schema:
                                 type: object
                                 description: |
-                                    A rebuild in progress. Workers take a lease with an expiry — the same
-                                    mechanism `transcode` and `notifications` use — so a worker that dies holds a
+                                    A rebuild in progress. Workers take a lease with an expiry (the same
+                                    mechanism `transcode` and `notifications` use), so a worker that dies holds a
                                     lease that expires rather than leaving the job running forever.
                                 required:
                                     - id
@@ -850,8 +850,8 @@ paths:
                             schema:
                                 type: object
                                 description: |
-                                    A rebuild in progress. Workers take a lease with an expiry — the same
-                                    mechanism `transcode` and `notifications` use — so a worker that dies holds a
+                                    A rebuild in progress. Workers take a lease with an expiry (the same
+                                    mechanism `transcode` and `notifications` use), so a worker that dies holds a
                                     lease that expires rather than leaving the job running forever.
                                 required:
                                     - id
@@ -1028,8 +1028,8 @@ paths:
                                                 type: string
                 "404":
                     description: |
-                        The video is not in the candidate pool — which, for a video that should
-                        be rankable, is itself the answer.
+                        The video is not in the candidate pool. For a video that should be
+                        rankable, that is itself the answer.
                     content:
                         application/json:
                             schema:

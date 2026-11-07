@@ -38,8 +38,8 @@ type Config struct {
 	Jobs         JobsConfig
 	Suggest      SuggestConfig
 
-	// Categories are video's fixed categories — constants in its seed
-	// migration — with the words that tie a search completion to one. They
+	// Categories are video's fixed categories (constants in its seed
+	// migration), with the words that tie a search completion to one. They
 	// label affinities and order suggestions; this module holds no other
 	// text.
 	Categories []Category

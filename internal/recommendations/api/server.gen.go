@@ -28,8 +28,7 @@ type Handler interface {
 	//
 	// A preference model a viewer cannot see is one they cannot correct.
 	// This
-	// returns the same signals the ranking reads — nothing is held back
-	// for
+	// returns the same signals the ranking reads; nothing is held back for
 	// ranking that is hidden here.
 	GetOwnSignals(ctx context.Context, req GetOwnSignalsRequest) (*GetOwnSignalsResponse, error)
 

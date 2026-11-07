@@ -1,7 +1,7 @@
 type: object
 description: |
   A viewer's subscription to a channel. Subscriptions live here rather than in
-  `users` because a subscription is not a property of a channel — it is a
+  `users` because a subscription is not a property of a channel; it is a
   relationship created by a viewer, written at viewer scale rather than channel
   scale.
 

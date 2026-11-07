@@ -187,7 +187,7 @@ func (x *GetUnreadCountResponse) GetCount() int64 {
 
 // NotificationsNotificationSent is published on
 // streamy.notifications.notification.sent once per batch of notifications
-// written — one message per fan-out page, not per recipient, so that the
+// written: one message per fan-out page, not per recipient, so that the
 // platform's largest write amplification is not repeated on the bus.
 type NotificationsNotificationSent struct {
 	state protoimpl.MessageState `protogen:"open.v1"`

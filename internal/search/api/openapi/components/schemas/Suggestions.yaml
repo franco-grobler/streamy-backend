@@ -2,7 +2,7 @@ type: object
 description: |
   Prefix completions, for a query as it is typed. `personalised` says whether
   the order came from `recommendations` or from the local fallback, so a client
-  — and a measurement — can tell the two apart rather than inferring it.
+  (and a measurement) can tell the two apart rather than inferring it.
 required:
   - items
 properties:

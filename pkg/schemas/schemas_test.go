@@ -51,7 +51,7 @@ func TestModelExposesItsID(t *testing.T) {
 // Every identifier in every module's API refers to this schema rather than
 // declaring `format: uuid` itself. The alias is what makes that worth doing: a
 // regeneration that dropped the x-go-type annotation would map the format to
-// openapi_types.UUID — github.com/google/uuid — and reintroduce as a direct
+// openapi_types.UUID (github.com/google/uuid) and reintroduce as a direct
 // dependency the package the standard library replaced. Asserting the alias
 // holds fails that regeneration here rather than in a module nobody is looking
 // at.

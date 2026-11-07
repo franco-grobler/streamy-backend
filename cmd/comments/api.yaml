@@ -9,7 +9,7 @@ info:
 
     The tree is two levels, not arbitrarily deep. A reply to a reply attaches to
     the same top-level parent and records who it answers. That is what makes the
-    read path bounded — one indexed query for parents and one for their replies,
+    read path bounded: one indexed query for parents and one for their replies,
     never a recursive walk of unknown depth.
 
     Comment ratings live here rather than in `engagement`, so that reading a

@@ -1,5 +1,5 @@
 type: object
-description: Switches the active ranking profile — the experiment arm.
+description: Switches the active ranking profile (the experiment arm).
 required:
   - name
 properties:
