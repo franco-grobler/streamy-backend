@@ -115,7 +115,7 @@ func newEnv(t *testing.T, config engagement.Config) *env {
 		DSN:  db.DSN,
 		Bus:  memory,
 		Auth: authn.New(engagementtest.Verifier{}, ""),
-	}, Ports{Video: video})
+	}, Ports{Video: video, Users: engagementtest.NewUsers()})
 	require.NoError(t, err)
 
 	mux := http.NewServeMux()
@@ -152,15 +152,17 @@ func (e *env) history(t *testing.T, viewer uuid.UUID) []models.HistoryEntry {
 func TestNewRequiresItsDependencies(t *testing.T) {
 	db := pgtest.New(t)
 	auth := authn.New(engagementtest.Verifier{}, "")
-	video := engagementtest.NewVideo()
+	video, users := engagementtest.NewVideo(), engagementtest.NewUsers()
+	ports := Ports{Video: video, Users: users}
 
 	cases := map[string]struct {
 		deps  platform.Deps
 		ports Ports
 	}{
-		"database": {deps: platform.Deps{Auth: auth}, ports: Ports{Video: video}},
-		"authn":    {deps: platform.Deps{DB: db.DB}, ports: Ports{Video: video}},
-		"video":    {deps: platform.Deps{DB: db.DB, Auth: auth}},
+		"database": {deps: platform.Deps{Auth: auth}, ports: ports},
+		"authn":    {deps: platform.Deps{DB: db.DB}, ports: ports},
+		"video":    {deps: platform.Deps{DB: db.DB, Auth: auth}, ports: Ports{Users: users}},
+		"users":    {deps: platform.Deps{DB: db.DB, Auth: auth}, ports: Ports{Video: video}},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -169,7 +171,7 @@ func TestNewRequiresItsDependencies(t *testing.T) {
 		})
 	}
 
-	m, err := New(engagement.Config{}, platform.Deps{DB: db.DB, Auth: auth}, Ports{Video: video})
+	m, err := New(engagement.Config{}, platform.Deps{DB: db.DB, Auth: auth}, ports)
 	require.NoError(t, err)
 	assert.Equal(t, "engagement", m.Name())
 	assert.Equal(t, "engagement", Migrations().Schema)

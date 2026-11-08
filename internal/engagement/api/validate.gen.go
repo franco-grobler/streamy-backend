@@ -121,4 +121,20 @@ func (listHistoryResponseItemsItem ListHistoryResponseItemsItem) Validate(v *val
 			v.Field("positionSeconds").Fail("greater_than_equal", "Input should be >= 0", "ge", 0)
 		}
 	}
+	if val, ok := listHistoryResponseItemsItem.Video.Get(); ok {
+		val.Validate(v.Field("video"))
+	}
+}
+
+// Validate checks ListHistoryResponseItemsItemVideo against the constraints
+// in the specification.
+func (listHistoryResponseItemsItemVideo ListHistoryResponseItemsItemVideo) Validate(v *validate.V) {
+	for _, name := range listHistoryResponseItemsItemVideo.missingFields {
+		v.Field(name).Fail("missing", "Field required")
+	}
+	if val, ok := listHistoryResponseItemsItemVideo.DurationSeconds.Get(); ok {
+		if val < 1 {
+			v.Field("durationSeconds").Fail("greater_than_equal", "Input should be >= 1", "ge", 1)
+		}
+	}
 }

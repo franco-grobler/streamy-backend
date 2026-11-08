@@ -1,0 +1,37 @@
+type: object
+description: |
+  The watched video, as `video` publishes it, with its channel's name and
+  avatar from `users`, carried the way a feed item carries them. A page is
+  hydrated with one batched call to each provider, never one per entry.
+
+  The channel's name, handle and avatar are absent when `users` could not be
+  reached or no longer has the channel.
+required:
+  - title
+properties:
+  title:
+    type: string
+  thumbnailUrl:
+    type: string
+    format: uri
+    description: Absent when the video has no thumbnail.
+  durationSeconds:
+    type: integer
+    format: int32
+    minimum: 1
+    description: Absent until the source has been probed.
+  publishedAt:
+    type: string
+    format: date-time
+    description: Absent when the video has not been published.
+  channelId:
+    $ref: "../../../../../../pkg/schemas/openapi.yaml#/components/schemas/UUID"
+  channelTitle:
+    type: string
+  channelHandle:
+    type: string
+    description: The channel's handle, including its leading `@`.
+  channelAvatarUrl:
+    type: string
+    format: uri
+    description: Absent when the channel has no avatar.

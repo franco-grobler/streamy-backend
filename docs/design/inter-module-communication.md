@@ -162,7 +162,7 @@ surface that satisfies its consumers.
 | Provider          | Port operations                                                                          | Consumed by                                                                      |
 | ----------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
 | `auth`            | `CreateCredential`, `DeleteCredential`                                                   | `users`                                                                          |
-| `users`           | `GetChannels`, `GetChannelByHandle`, `GetChannelForUser`, `GetViewerPreferences`         | `video`, `comments`, `feed`, `search`, `notifications`, `analytics`, `playlists` |
+| `users`           | `GetChannels`, `GetChannelByHandle`, `GetChannelForUser`, `GetViewerPreferences`         | `video`, `comments`, `feed`, `search`, `notifications`, `analytics`, `playlists`, `engagement` |
 | `video`           | `GetVideos`, `IsVisibleTo`                                                               | `playback`, `playlists`, `feed`, `search`, `engagement`, `comments`, `analytics` |
 | `transcode`       | `GetJobStatus`, `GetRenditions`                                                          | `video`, `playback`                                                              |
 | `engagement`      | `GetVideoStats`, `GetViewerState`, `GetSubscriberIDs`                                    | `feed`, `playback`, `comments`, `notifications`                         |

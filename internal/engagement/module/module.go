@@ -48,6 +48,8 @@ const (
 type Ports struct {
 	// Video answers whether a video exists and who may watch it.
 	Video videocontract.Port
+	// Users hydrates the channels a listing shows.
+	Users userscontract.Port
 }
 
 // Module is the engagement module.
@@ -76,6 +78,8 @@ func New(config engagement.Config, deps platform.Deps, ports Ports) (*Module, er
 		return nil, errors.New("engagement: an authenticator is required")
 	case ports.Video == nil:
 		return nil, errors.New("engagement: the video port is required")
+	case ports.Users == nil:
+		return nil, errors.New("engagement: the users port is required")
 	}
 
 	ob, err := outbox.New(schema)
@@ -97,7 +101,7 @@ func New(config engagement.Config, deps platform.Deps, ports Ports) (*Module, er
 		logger: logger,
 		outbox: ob,
 		store:  store,
-		handler: api.NewService(store, store, store, ports.Video, api.Options{
+		handler: api.NewService(store, store, store, ports.Video, ports.Users, api.Options{
 			PublicSubscriberLists: config.Subscribers.PublicLists,
 		}),
 	}, nil

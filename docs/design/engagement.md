@@ -138,7 +138,8 @@ costs.
 | Provider | Operations    | Why                                                      |
 | -------- | ------------- | -------------------------------------------------------- |
 | `video`  | `GetVideos`   | Hydrate history and reject writes against deleted videos |
-| `video`  | `IsVisibleTo` | Do not record history for something unwatchable          |
+| `video`  | `IsVisibleTo` | Do not record or describe history that is unwatchable    |
+| `users`  | `GetChannels` | Hydrate the channels a listing shows                     |
 
 ### Events published
 

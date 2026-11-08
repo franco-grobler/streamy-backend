@@ -1,8 +1,17 @@
 type: object
 description: |
-  A video a viewer watched, and when. Watch history is the fastest-growing table
-  in the platform and the one with the least long-term value, so it is retained
-  on a rolling window and pruned by a sweep.
+  A video a viewer watched, and when, with the video itself. Watch history is
+  the fastest-growing table in the platform and the one with the least
+  long-term value, so it is retained on a rolling window and pruned by a
+  sweep.
+
+  The entry for a deleted video is left out of the page, as its
+  `video.deleted` is about to remove it. One for a video the caller may no
+  longer watch (made private since) is kept, marked `unavailable` and without
+  its `video`, so nothing the owner hid is described, the viewer can still
+  remove the entry, and it is shown in full again if the video is made
+  watchable. When the `video` module cannot be reached the entry is served
+  as stored, with neither `video` nor `unavailable`.
 required:
   - videoId
   - watchedAt
@@ -16,3 +25,10 @@ properties:
     type: number
     format: double
     minimum: 0
+  unavailable:
+    type: boolean
+    description: |
+      True when the video exists but the caller may not watch it, false when
+      `video` is present, and absent when that could not be established.
+  video:
+    $ref: "./HistoryVideo.yaml"

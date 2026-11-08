@@ -330,15 +330,28 @@ func (v SetVideoRatingBodyRating) Valid() bool {
 	return false
 }
 
-// ListHistoryResponseItemsItem a video a viewer watched, and when. Watch
-// history is the fastest-growing table
-// in the platform and the one with the least long-term value, so it is
-// retained
-// on a rolling window and pruned by a sweep.
+// ListHistoryResponseItemsItem a video a viewer watched, and when, with the
+// video itself. Watch history is
+// the fastest-growing table in the platform and the one with the least
+// long-term value, so it is retained on a rolling window and pruned by a
+// sweep.
+//
+// The entry for a deleted video is left out of the page, as its
+// `video.deleted` is about to remove it. One for a video the caller may no
+// longer watch (made private since) is kept, marked `unavailable` and
+// without
+// its `video`, so nothing the owner hid is described, the viewer can still
+// remove the entry, and it is shown in full again if the video is made
+// watchable. When the `video` module cannot be reached the entry is served
+// as stored, with neither `video` nor `unavailable`.
 type ListHistoryResponseItemsItem struct {
 	VideoID         schemas.UUID               `json:"videoId"`
 	WatchedAt       time.Time                  `json:"watchedAt"`
 	PositionSeconds optional.Optional[float64] `json:"positionSeconds,omitzero"`
+	// Unavailable true when the video exists but the caller may not watch it, false when
+	Unavailable optional.Optional[bool] `json:"unavailable,omitzero"`
+	// Video the watched video, as `video` publishes it, with its channel's name and
+	Video optional.Optional[ListHistoryResponseItemsItemVideo] `json:"video,omitzero"`
 
 	// missingFields records the required properties absent
 	// from the JSON that produced this value, so validation
@@ -365,6 +378,60 @@ func (x *ListHistoryResponseItemsItem) UnmarshalJSON(data []byte) error {
 	for _, name := range []string{
 		"videoId",
 		"watchedAt",
+	} {
+		if _, ok := present[name]; !ok {
+			x.missingFields = append(x.missingFields, name)
+		}
+	}
+	return nil
+}
+
+// ListHistoryResponseItemsItemVideo the watched video, as `video` publishes
+// it, with its channel's name and
+// avatar from `users`, carried the way a feed item carries them. A page is
+// hydrated with one batched call to each provider, never one per entry.
+//
+// The channel's name, handle and avatar are absent when `users` could not be
+// reached or no longer has the channel.
+type ListHistoryResponseItemsItemVideo struct {
+	Title string `json:"title"`
+	// ThumbnailURL absent when the video has no thumbnail.
+	ThumbnailURL optional.Optional[string] `json:"thumbnailUrl,omitzero"`
+	// DurationSeconds absent until the source has been probed.
+	DurationSeconds optional.Optional[int32] `json:"durationSeconds,omitzero"`
+	// PublishedAt absent when the video has not been published.
+	PublishedAt  optional.Optional[time.Time]    `json:"publishedAt,omitzero"`
+	ChannelID    optional.Optional[schemas.UUID] `json:"channelId,omitzero"`
+	ChannelTitle optional.Optional[string]       `json:"channelTitle,omitzero"`
+	// ChannelHandle the channel's handle, including its leading `@`.
+	ChannelHandle optional.Optional[string] `json:"channelHandle,omitzero"`
+	// ChannelAvatarURL absent when the channel has no avatar.
+	ChannelAvatarURL optional.Optional[string] `json:"channelAvatarUrl,omitzero"`
+
+	// missingFields records the required properties absent
+	// from the JSON that produced this value, so validation
+	// can report them by name rather than guessing from a
+	// zero value that may have been sent deliberately.
+	missingFields []string `json:"-"`
+}
+
+// UnmarshalJSON decodes ListHistoryResponseItemsItemVideo and records which
+// required properties were absent.
+func (x *ListHistoryResponseItemsItemVideo) UnmarshalJSON(data []byte) error {
+	// The alias drops this method, so decoding does not recurse.
+	type alias ListHistoryResponseItemsItemVideo
+	var decoded alias
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*x = ListHistoryResponseItemsItemVideo(decoded)
+
+	var present map[string]json.RawMessage
+	if err := json.Unmarshal(data, &present); err != nil {
+		return err
+	}
+	for _, name := range []string{
+		"title",
 	} {
 		if _, ok := present[name]; !ok {
 			x.missingFields = append(x.missingFields, name)

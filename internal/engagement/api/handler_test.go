@@ -12,6 +12,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/franco-grobler/streamy-backend/internal/engagement/api"
 	"github.com/franco-grobler/streamy-backend/internal/engagement/engagementtest"
@@ -27,6 +28,7 @@ type env struct {
 	db     *pgtest.DB
 	store  *services.Store
 	video  *engagementtest.Video
+	users  *engagementtest.Users
 	server http.Handler
 }
 
@@ -38,10 +40,11 @@ func newEnv(t *testing.T, opts api.Options) *env {
 	require.NoError(t, err)
 	store := services.NewStore(db.DB, ob)
 	video := engagementtest.NewVideo()
+	users := engagementtest.NewUsers()
 
 	return &env{
-		db: db, store: store, video: video,
-		server: api.NewServer(api.NewService(store, store, store, video, opts),
+		db: db, store: store, video: video, users: users,
+		server: api.NewServer(api.NewService(store, store, store, video, users, opts),
 			engagementtest.Authenticator{}),
 	}
 }
@@ -454,6 +457,148 @@ func TestHistoryEndpoints(t *testing.T) {
 	}
 }
 
+// A page of history carries each entry's video and its channel, from one
+// call to each provider: a deleted video's entry is dropped, one the viewer
+// may no longer watch is kept undescribed, and a channel users no longer has
+// leaves only its identifier.
+func TestHistoryEntriesCarryTheirVideos(t *testing.T) {
+	e := newEnv(t, api.Options{})
+	viewer, other := uuid.NewV7(), uuid.NewV7()
+	channel, orphanChannel := e.users.Add("alpha"), uuid.NewV7()
+	published := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+
+	full := uuid.NewV7()
+	e.video.Put(&videocontract.Video{
+		Id:              full.String(),
+		ChannelId:       channel.String(),
+		Title:           "Full",
+		ThumbnailUrl:    "https://img.example/full.jpg",
+		DurationSeconds: 61,
+		PublishedAt:     timestamppb.New(published),
+		Visibility:      videocontract.Visibility_VISIBILITY_PUBLIC,
+	}, other)
+	sibling := uuid.NewV7()
+	e.video.Put(&videocontract.Video{
+		Id: sibling.String(), ChannelId: channel.String(), Title: "Sibling",
+	}, other)
+	orphaned := e.video.Add(orphanChannel)
+	unattributed := uuid.NewV7()
+	e.video.Put(&videocontract.Video{Id: unattributed.String(), Title: "Unattributed"}, other)
+	hidden := e.video.AddWith(channel, other, videocontract.Visibility_VISIBILITY_PRIVATE)
+	own := e.video.AddWith(channel, viewer, videocontract.Visibility_VISIBILITY_PRIVATE)
+	deleted := e.video.Add(channel)
+
+	now := time.Now()
+	order := []uuid.UUID{full, sibling, orphaned, unattributed, hidden, own, deleted}
+	for i, v := range order {
+		e.view(t, viewer, v, now.Add(-time.Duration(i)*time.Minute))
+	}
+	e.video.Remove(deleted)
+
+	code, page := e.do(t, http.MethodGet, "/users/me/history", nil, viewer.String())
+	require.Equal(t, http.StatusOK, code, page)
+	items := page["items"].([]any)
+	require.Len(t, items, 6, "the deleted video's entry is dropped")
+	byID := map[string]map[string]any{}
+	for _, it := range items {
+		entry := it.(map[string]any)
+		byID[entry["videoId"].(string)] = entry
+	}
+	assert.NotContains(t, byID, deleted.String())
+
+	assert.Equal(t, false, byID[full.String()]["unavailable"])
+	assert.Equal(t, map[string]any{
+		"title":            "Full",
+		"thumbnailUrl":     "https://img.example/full.jpg",
+		"durationSeconds":  float64(61),
+		"publishedAt":      "2026-03-04T05:06:07Z",
+		"channelId":        channel.String(),
+		"channelTitle":     "alpha",
+		"channelHandle":    "@alpha",
+		"channelAvatarUrl": "https://img.example/alpha.png",
+	}, byID[full.String()]["video"])
+
+	assert.Equal(t, map[string]any{
+		"title":            "Sibling",
+		"channelId":        channel.String(),
+		"channelTitle":     "alpha",
+		"channelHandle":    "@alpha",
+		"channelAvatarUrl": "https://img.example/alpha.png",
+	}, byID[sibling.String()]["video"], "what the video lacks is absent, not empty")
+
+	assert.Equal(t, map[string]any{"title": "", "channelId": orphanChannel.String()},
+		byID[orphaned.String()]["video"], "users no longer has the channel")
+
+	assert.Equal(t, map[string]any{"title": "Unattributed"}, byID[unattributed.String()]["video"])
+
+	assert.Equal(t, true, byID[hidden.String()]["unavailable"])
+	assert.NotContains(t, byID[hidden.String()], "video", "nothing the owner hid is described")
+	assert.Equal(t, false, byID[own.String()]["unavailable"], "the owner may watch their own")
+	assert.Contains(t, byID[own.String()], "video")
+
+	get, visible := e.video.Calls()
+	assert.Equal(t, 1, get, "one GetVideos for the page")
+	assert.Equal(t, 1, visible, "one IsVisibleTo for the page")
+	calls, asked := e.users.Calls()
+	assert.Equal(t, 1, calls, "one GetChannels for the page")
+	assert.ElementsMatch(t, []string{channel.String(), orphanChannel.String()}, asked,
+		"only the shown videos' channels, each once")
+
+	// An empty page asks nobody.
+	code, page = e.do(t, http.MethodGet, "/users/me/history", nil, other.String())
+	require.Equal(t, http.StatusOK, code)
+	assert.Empty(t, page["items"])
+	get, visible = e.video.Calls()
+	calls, _ = e.users.Calls()
+	assert.Equal(t, []int{1, 1, 1}, []int{get, visible, calls})
+}
+
+// Each provider failing degrades the page rather than failing it, and never
+// describes a video whose visibility is unknown.
+func TestHistoryHydrationDegrades(t *testing.T) {
+	e := newEnv(t, api.Options{})
+	viewer := uuid.NewV7()
+	channel := e.users.Add("alpha")
+	kept, deleted := e.video.Add(channel), e.video.Add(channel)
+	e.view(t, viewer, kept, time.Now())
+	e.view(t, viewer, deleted, time.Now().Add(-time.Minute))
+	e.video.Remove(deleted)
+
+	list := func() []map[string]any {
+		t.Helper()
+		code, page := e.do(t, http.MethodGet, "/users/me/history", nil, viewer.String())
+		require.Equal(t, http.StatusOK, code, page)
+		var out []map[string]any
+		for _, it := range page["items"].([]any) {
+			out = append(out, it.(map[string]any))
+		}
+		return out
+	}
+
+	e.users.SetErr(engagementtest.Unavailable)
+	items := list()
+	require.Len(t, items, 1)
+	assert.Equal(t, false, items[0]["unavailable"])
+	assert.Equal(t, map[string]any{"title": "", "channelId": channel.String()}, items[0]["video"],
+		"the video without its channel's name")
+	e.users.SetErr(nil)
+
+	e.video.SetErrs(nil, engagementtest.Unavailable)
+	items = list()
+	require.Len(t, items, 1, "a deleted video is still known to be gone")
+	assert.Equal(t, kept.String(), items[0]["videoId"])
+	assert.NotContains(t, items[0], "video", "not described while visibility is unknown")
+	assert.NotContains(t, items[0], "unavailable")
+
+	e.video.SetErrs(engagementtest.Unavailable, nil)
+	items = list()
+	require.Len(t, items, 2, "served as stored")
+	for _, it := range items {
+		assert.NotContains(t, it, "video")
+		assert.NotContains(t, it, "unavailable")
+	}
+}
+
 func TestErasedAccountsAreForbidden(t *testing.T) {
 	e := newEnv(t, api.Options{})
 	user := uuid.NewV7()
@@ -526,7 +671,7 @@ func TestStatsViewerRatingFailureIsAnInternalError(t *testing.T) {
 // The generated server refuses anonymous calls to these before they reach the
 // handler; called directly, the handler still refuses them itself.
 func TestHandlersRequireACallerWhenCalledDirectly(t *testing.T) {
-	s := api.NewService(nil, nil, nil, nil, api.Options{})
+	s := api.NewService(nil, nil, nil, nil, nil, api.Options{})
 	ctx := t.Context()
 
 	calls := map[string]func() error{

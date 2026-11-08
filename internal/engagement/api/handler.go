@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"sync"
 	"uuid"
 
 	"github.com/franco-grobler/go-api-gen/runtime/apierr"
@@ -12,6 +13,7 @@ import (
 	"github.com/franco-grobler/streamy-backend/internal/engagement"
 	"github.com/franco-grobler/streamy-backend/internal/engagement/models"
 	"github.com/franco-grobler/streamy-backend/pkg/authn"
+	userscontract "github.com/franco-grobler/streamy-backend/pkg/contracts/users"
 	videocontract "github.com/franco-grobler/streamy-backend/pkg/contracts/video"
 	"github.com/franco-grobler/streamy-backend/pkg/schemas"
 )
@@ -33,6 +35,7 @@ type Service struct {
 	subscriptions models.Subscriptions
 	history       models.History
 	video         videocontract.Port
+	users         userscontract.Port
 	opts          Options
 }
 
@@ -42,6 +45,7 @@ func NewService(
 	subscriptions models.Subscriptions,
 	history models.History,
 	video videocontract.Port,
+	users userscontract.Port,
 	opts Options,
 ) *Service {
 	return &Service{
@@ -49,6 +53,7 @@ func NewService(
 		subscriptions: subscriptions,
 		history:       history,
 		video:         video,
+		users:         users,
 		opts:          opts,
 	}
 }
@@ -151,9 +156,10 @@ func (s *Service) GetVideoStats(
 
 // Subscribe implements Handler.
 //
-// The channel is not looked up: engagement consumes no users port, and a
-// subscription to a channel that does not exist is harmless and removed by
-// the profile.deleted cascade if it ever did. So 404 is never returned.
+// The channel is not looked up: a subscription to a channel that does not
+// exist is harmless and removed by the profile.deleted cascade if it ever
+// did, and a write that waited on users would fail whenever users did. So
+// 404 is never returned.
 func (s *Service) Subscribe(ctx context.Context, req SubscribeRequest) (*SubscribeResponse, error) {
 	caller, err := authn.Require(ctx)
 	if err != nil {
@@ -260,9 +266,13 @@ func (s *Service) ListSubscriptions(
 
 // ListHistory implements Handler.
 //
-// The page is hydrated with one GetVideos call so that a video deleted since
-// it was watched does not linger until its video.deleted is consumed. When
-// video is unavailable the page degrades to the history as stored.
+// The page is hydrated with one GetVideos and one IsVisibleTo call, made
+// together, then one GetChannels for the channels of the videos shown. A
+// video deleted since it was watched is dropped, so it does not linger until
+// its video.deleted is consumed; one the caller may no longer watch is kept
+// and marked unavailable, undescribed. When video is unavailable the page
+// degrades to the history as stored, and when users is, to the videos
+// without their channels' names.
 func (s *Service) ListHistory(
 	ctx context.Context,
 	req ListHistoryRequest,
@@ -279,37 +289,132 @@ func (s *Service) ListHistory(
 		return nil, problem(err)
 	}
 
-	var found map[string]*videocontract.Video
-	if len(page.Items) > 0 {
-		ids := make([]string, len(page.Items))
-		for i, e := range page.Items {
-			ids[i] = e.VideoID.String()
-		}
+	w := s.watched(ctx, caller.UserID, page.Items)
 
-		res, err := s.video.GetVideos(ctx, &videocontract.GetVideosRequest{VideoIds: ids})
-		if err != nil {
-			engagement.Logger.WarnContext(ctx, "video: GetVideos failed; history unhydrated",
-				"error", err)
-		} else {
-			found = res.GetVideos()
+	var channelIDs []string
+	if w.described() {
+		for _, e := range page.Items {
+			v := w.videos[e.VideoID.String()]
+			if v.GetChannelId() != "" && w.visible[e.VideoID.String()] {
+				channelIDs = append(channelIDs, v.GetChannelId())
+			}
 		}
 	}
+	channels, _ := s.channels(ctx, channelIDs)
 
 	out := &ListHistoryResponse{
 		Items:      make([]ListHistoryResponseItemsItem, 0, len(page.Items)),
 		NextCursor: next(page.Next),
 	}
 	for _, e := range page.Items {
-		if found != nil && found[e.VideoID.String()] == nil {
+		id := e.VideoID.String()
+		if w.videosOK && w.videos[id] == nil {
 			continue
 		}
-		out.Items = append(out.Items, ListHistoryResponseItemsItem{
-			VideoID:   e.VideoID,
-			WatchedAt: e.WatchedAt,
-		})
+
+		item := ListHistoryResponseItemsItem{VideoID: e.VideoID, WatchedAt: e.WatchedAt}
+		switch {
+		case !w.described():
+		case !w.visible[id]:
+			item.Unavailable = optional.Some(true)
+		default:
+			item.Unavailable = optional.Some(false)
+			item.Video = optional.Some(historyVideo(w.videos[id], channels))
+		}
+		out.Items = append(out.Items, item)
 	}
 
 	return out, nil
+}
+
+// watchedVideos is what video said about a page of history. Each ok is
+// false when its call failed.
+type watchedVideos struct {
+	videos    map[string]*videocontract.Video
+	videosOK  bool
+	visible   map[string]bool
+	visibleOK bool
+}
+
+// described reports whether both calls answered, without which no entry is
+// described: a video's details are only shown once it is known that the
+// viewer may still watch it.
+func (w watchedVideos) described() bool { return w.videosOK && w.visibleOK }
+
+// watched looks up a page's videos and whether the viewer may watch each,
+// with the two calls made together.
+func (s *Service) watched(
+	ctx context.Context,
+	viewer uuid.UUID,
+	entries []models.HistoryEntry,
+) watchedVideos {
+	if len(entries) == 0 {
+		return watchedVideos{}
+	}
+
+	ids := make([]string, len(entries))
+	for i, e := range entries {
+		ids[i] = e.VideoID.String()
+	}
+
+	var (
+		w  watchedVideos
+		wg sync.WaitGroup
+	)
+	wg.Go(func() {
+		res, err := s.video.GetVideos(ctx, &videocontract.GetVideosRequest{VideoIds: ids})
+		if err != nil {
+			engagement.Logger.WarnContext(ctx, "video: GetVideos failed; history unhydrated",
+				"error", err)
+			return
+		}
+		w.videos, w.videosOK = res.GetVideos(), true
+	})
+	wg.Go(func() {
+		res, err := s.video.IsVisibleTo(ctx, &videocontract.IsVisibleToRequest{
+			ViewerId: viewer.String(),
+			VideoIds: ids,
+		})
+		if err != nil {
+			engagement.Logger.WarnContext(ctx,
+				"video: IsVisibleTo failed; history served undescribed", "error", err)
+			return
+		}
+		w.visible, w.visibleOK = res.GetVisible(), true
+	})
+	wg.Wait()
+
+	return w
+}
+
+// historyVideo describes a watched video, with its channel's name and avatar
+// when users had the channel.
+func historyVideo(
+	v *videocontract.Video,
+	channels map[string]*userscontract.Channel,
+) ListHistoryResponseItemsItemVideo {
+	out := ListHistoryResponseItemsItemVideo{Title: v.GetTitle()}
+	if id, err := uuid.Parse(v.GetChannelId()); err == nil {
+		out.ChannelID = optional.Some(id)
+	}
+	if u := v.GetThumbnailUrl(); u != "" {
+		out.ThumbnailURL = optional.Some(u)
+	}
+	if d := v.GetDurationSeconds(); d > 0 {
+		out.DurationSeconds = optional.Some(d)
+	}
+	if at := v.GetPublishedAt(); at != nil && at.IsValid() {
+		out.PublishedAt = optional.Some(at.AsTime().UTC())
+	}
+	if c := channels[v.GetChannelId()]; c != nil {
+		out.ChannelTitle = optional.Some(c.GetTitle())
+		out.ChannelHandle = optional.Some(c.GetHandle())
+		if u := c.GetAvatarUrl(); u != "" {
+			out.ChannelAvatarURL = optional.Some(u)
+		}
+	}
+
+	return out
 }
 
 // ClearHistory implements Handler.

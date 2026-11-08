@@ -76,6 +76,18 @@ type Handler interface {
 	ListSubscriptions(ctx context.Context, req ListSubscriptionsRequest) (*ListSubscriptionsResponse, error)
 
 	// ListHistory: Watch history, most recent first
+	//
+	// Each entry carries its video's title, thumbnail, duration and channel,
+	// so
+	// a page is one request whatever its size. The videos come from `video`
+	// in
+	// one batched `GetVideos` call per page, checked with one batched
+	// `IsVisibleTo` so that a video the caller can no longer watch is not
+	// described, and their channels from `users` in one `GetChannels` call.
+	//
+	// A page can hold fewer entries than `limit`, or none, when the videos
+	// of
+	// some were deleted; `nextCursor` still leads on.
 	ListHistory(ctx context.Context, req ListHistoryRequest) (*ListHistoryResponse, error)
 
 	// ClearHistory: Clear the caller's watch history

@@ -727,6 +727,15 @@ paths:
     /users/me/history:
         get:
             summary: Watch history, most recent first
+            description: |
+                Each entry carries its video's title, thumbnail, duration and channel, so
+                a page is one request whatever its size. The videos come from `video` in
+                one batched `GetVideos` call per page, checked with one batched
+                `IsVisibleTo` so that a video the caller can no longer watch is not
+                described, and their channels from `users` in one `GetChannels` call.
+
+                A page can hold fewer entries than `limit`, or none, when the videos of
+                some were deleted; `nextCursor` still leads on.
             operationId: listHistory
             parameters:
                 - name: cursor
@@ -757,9 +766,18 @@ paths:
                                         items:
                                             type: object
                                             description: |
-                                                A video a viewer watched, and when. Watch history is the fastest-growing table
-                                                in the platform and the one with the least long-term value, so it is retained
-                                                on a rolling window and pruned by a sweep.
+                                                A video a viewer watched, and when, with the video itself. Watch history is
+                                                the fastest-growing table in the platform and the one with the least
+                                                long-term value, so it is retained on a rolling window and pruned by a
+                                                sweep.
+
+                                                The entry for a deleted video is left out of the page, as its
+                                                `video.deleted` is about to remove it. One for a video the caller may no
+                                                longer watch (made private since) is kept, marked `unavailable` and without
+                                                its `video`, so nothing the owner hid is described, the viewer can still
+                                                remove the entry, and it is shown in full again if the video is made
+                                                watchable. When the `video` module cannot be reached the entry is served
+                                                as stored, with neither `video` nor `unavailable`.
                                             required:
                                                 - videoId
                                                 - watchedAt
@@ -773,6 +791,49 @@ paths:
                                                     type: number
                                                     format: double
                                                     minimum: 0
+                                                unavailable:
+                                                    type: boolean
+                                                    description: |
+                                                        True when the video exists but the caller may not watch it, false when
+                                                        `video` is present, and absent when that could not be established.
+                                                video:
+                                                    type: object
+                                                    description: |
+                                                        The watched video, as `video` publishes it, with its channel's name and
+                                                        avatar from `users`, carried the way a feed item carries them. A page is
+                                                        hydrated with one batched call to each provider, never one per entry.
+
+                                                        The channel's name, handle and avatar are absent when `users` could not be
+                                                        reached or no longer has the channel.
+                                                    required:
+                                                        - title
+                                                    properties:
+                                                        title:
+                                                            type: string
+                                                        thumbnailUrl:
+                                                            type: string
+                                                            format: uri
+                                                            description: Absent when the video has no thumbnail.
+                                                        durationSeconds:
+                                                            type: integer
+                                                            format: int32
+                                                            minimum: 1
+                                                            description: Absent until the source has been probed.
+                                                        publishedAt:
+                                                            type: string
+                                                            format: date-time
+                                                            description: Absent when the video has not been published.
+                                                        channelId:
+                                                            $ref: '#/components/schemas/UUID'
+                                                        channelTitle:
+                                                            type: string
+                                                        channelHandle:
+                                                            type: string
+                                                            description: The channel's handle, including its leading `@`.
+                                                        channelAvatarUrl:
+                                                            type: string
+                                                            format: uri
+                                                            description: Absent when the channel has no avatar.
                                     nextCursor:
                                         type: string
                                         description: Absent on the last page.
