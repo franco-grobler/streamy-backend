@@ -157,6 +157,23 @@ func TestCountryChangeUpdatesTheChannel(t *testing.T) {
 	c, err = f.store.GetChannel(ctx, c.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "FR", *c.Country)
+
+	// Clearing it is a change too, once: clearing nothing is not.
+	noCountry := models.ProfileUpdate{Country: models.Cleared[string]()}
+	_, err = f.store.UpdateProfile(ctx, p.ID, noCountry)
+	require.NoError(t, err)
+	_, err = f.store.UpdateProfile(ctx, p.ID, noCountry)
+	require.NoError(t, err)
+
+	updates = userstest.Only[userscontract.UsersChannelUpdated](t,
+		userstest.Events(t, f.db), userscontract.SubjectChannelUpdated)
+	require.Len(t, updates, 2)
+	assert.Equal(t, []userscontract.ChannelField{userscontract.ChannelField_CHANNEL_FIELD_COUNTRY},
+		updates[1].GetChangedFields())
+
+	c, err = f.store.GetChannel(ctx, c.ID)
+	require.NoError(t, err)
+	assert.Nil(t, c.Country, "the channel has no country once its owner has none")
 }
 
 func TestPreferences(t *testing.T) {

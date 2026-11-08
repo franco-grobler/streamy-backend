@@ -1,7 +1,8 @@
 type: object
 description: |
   A partial update. Every property is optional; an omitted one is left alone,
-  which is what distinguishes this from a replacement.
+  which is what distinguishes this from a replacement. `description` and
+  `country` may also be `null`, which clears them.
 minProperties: 1
 properties:
   displayName:
@@ -10,8 +11,12 @@ properties:
     maxLength: 100
   description:
     type: string
+    nullable: true
+    description: The profile's description; `null` clears it.
     maxLength: 5000
   country:
     type: string
+    nullable: true
+    description: ISO 3166-1 alpha-2 country code; `null` clears it.
     minLength: 2
     maxLength: 2

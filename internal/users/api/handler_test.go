@@ -443,6 +443,15 @@ func TestUpdateOwnProfile(t *testing.T) {
 	assert.Nil(t, h.store.lastProfileUpdate.DisplayName, "absent is left alone")
 	assert.Equal(t, models.Field[string]{}, h.store.lastProfileUpdate.Country)
 
+	code, body = h.do(t, http.MethodPatch, "/users/me", map[string]any{"country": nil}, &id)
+	require.Equal(t, http.StatusOK, code, body)
+	assert.Equal(t, models.Cleared[string](), h.store.lastProfileUpdate.Country, "null clears")
+	assert.Equal(t, models.Field[string]{}, h.store.lastProfileUpdate.Description)
+
+	code, body = h.do(t, http.MethodPatch, "/users/me", map[string]any{"country": "f"}, &id)
+	assert.Equal(t, http.StatusUnprocessableEntity, code, "a country given is still two letters")
+	assert.Contains(t, mustJSON(t, body), "country")
+
 	code, body = h.do(t, http.MethodPatch, "/users/me", map[string]any{"displayName": nil}, &id)
 	assert.Equal(t, http.StatusUnprocessableEntity, code, body)
 
