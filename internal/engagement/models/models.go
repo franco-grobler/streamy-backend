@@ -78,4 +78,6 @@ var (
 	ErrInvalidCursor = errors.New("engagement: the cursor is invalid")
 	// ErrErased is a write by a user whose account was deleted.
 	ErrErased = errors.New("engagement: the account was deleted")
+	// ErrNotSubscribed is a subscription asked for that does not exist.
+	ErrNotSubscribed = errors.New("engagement: not subscribed to the channel")
 )

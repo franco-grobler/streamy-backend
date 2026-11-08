@@ -50,3 +50,36 @@ delete:
         application/json:
           schema:
             $ref: ../components/schemas/Error.yaml
+
+get:
+  summary: The caller's subscription to a channel
+  description: |
+    Whether the caller subscribes to this one channel, answered without
+    listing every subscription they hold. The subscription when they do, and
+    a 404 whose `resource` is `subscription` when they do not.
+
+    The channel is not looked up, as subscribing does not look it up either:
+    a channel that does not exist has no subscribers, so it is answered with
+    the same 404.
+  operationId: getSubscription
+  responses:
+    "200":
+      description: The caller subscribes to the channel.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Subscription.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: |
+        The caller does not subscribe to the channel. The problem's `resource`
+        is `subscription`.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
