@@ -46,10 +46,12 @@ type Channels interface {
 	GetChannelByHandle(ctx context.Context, handle string) (*Channel, error)
 	GetChannelForUser(ctx context.Context, userID uuid.UUID) (*Channel, error)
 	UpdateChannel(ctx context.Context, id uuid.UUID, u ChannelUpdate) (*Channel, error)
+	// ReplaceBranding records the branding images whose keys are given; a
+	// nil key keeps the channel's current image.
 	ReplaceBranding(
 		ctx context.Context,
 		id uuid.UUID,
-		avatarKey, bannerKey string,
+		avatarKey, bannerKey *string,
 	) (*Channel, error)
 	// CheckHandle returns nil when the handle may be claimed, and a
 	// *HandleUnavailableError when it may not.

@@ -230,7 +230,7 @@ func TestDeleteErasesTheAccount(t *testing.T) {
 	p := f.register(t, "ada", nil)
 	c, err := f.store.CreateChannel(ctx, p.ID, models.NewChannel{Handle: "@ada", Title: "Ada"})
 	require.NoError(t, err)
-	_, err = f.store.ReplaceBranding(ctx, c.ID, "images/a.jpg", "images/b.jpg")
+	_, err = f.store.ReplaceBranding(ctx, c.ID, ptr("images/a.jpg"), ptr("images/b.jpg"))
 	require.NoError(t, err)
 	_, err = f.store.ReplacePreferences(ctx, p.ID, models.Preferences{Language: "en", Region: "GB"})
 	require.NoError(t, err)

@@ -575,18 +575,37 @@ func replaceLinks(ctx context.Context, tx *sql.Tx, id uuid.UUID, links []models.
 }
 
 // ReplaceBranding implements models.Channels. The keys are the channel's
-// own, so they rarely change; the new version is what makes it news.
+// own, so they rarely change; the new version is what makes it news. A nil
+// key keeps that image, and channel.updated names only the images replaced.
+//
+// The two images share one version, so replacing one also gives the other a
+// new URL, for the same image: a cache in front of the store fetches it once
+// more, and nothing is served stale.
 func (s *Store) ReplaceBranding(
 	ctx context.Context,
 	id uuid.UUID,
-	avatarKey, bannerKey string,
+	avatarKey, bannerKey *string,
 ) (*models.Channel, error) {
+	var changed []userscontract.ChannelField
+	if avatarKey != nil {
+		changed = append(changed, userscontract.ChannelField_CHANNEL_FIELD_AVATAR)
+	}
+	if bannerKey != nil {
+		changed = append(changed, userscontract.ChannelField_CHANNEL_FIELD_BANNER)
+	}
+	if len(changed) == 0 {
+		return nil, errors.New("replace branding: no image to replace")
+	}
+
 	var updated *models.Channel
 
 	err := pg.InTx(ctx, s.db, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, `
 			update users.channels set
-				avatar_key = $2, banner_key = $3, branding_updated_at = now(), updated_at = now()
+				avatar_key = coalesce($2, avatar_key),
+				banner_key = coalesce($3, banner_key),
+				branding_updated_at = now(),
+				updated_at = now()
 			where id = $1`, id.String(), avatarKey, bannerKey)
 		if err != nil {
 			return fmt.Errorf("replace branding: %w", err)
@@ -599,10 +618,7 @@ func (s *Store) ReplaceBranding(
 			ctx,
 			tx,
 			userscontract.SubjectChannelUpdated,
-			channelUpdated(id.String(),
-				userscontract.ChannelField_CHANNEL_FIELD_AVATAR,
-				userscontract.ChannelField_CHANNEL_FIELD_BANNER,
-			),
+			channelUpdated(id.String(), changed...),
 		); err != nil {
 			return err
 		}

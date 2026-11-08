@@ -71,7 +71,11 @@ type Handler interface {
 	// UpdateChannel: Update a channel
 	UpdateChannel(ctx context.Context, req UpdateChannelRequest) (*CreateChannelResponse, error)
 
-	// ReplaceBranding: Replace a channel's avatar and banner
+	// ReplaceBranding: Replace a channel's avatar, banner or both
+	//
+	// Records the images uploaded through
+	// `POST /channels/{id}/branding/uploads`. Only the images whose keys are
+	// given are checked and replaced; an omitted one is kept as it is.
 	ReplaceBranding(ctx context.Context, req ReplaceBrandingRequest) (*CreateChannelResponse, error)
 
 	// CreateBrandingUpload: Get a pre-signed URL to upload a channel's

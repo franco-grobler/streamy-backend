@@ -396,25 +396,25 @@ func (x *UpdateChannelBody) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// ReplaceBrandingBody avatar and banner, replaced together. The images
-// themselves are uploaded to
-// object storage; this carries the resulting keys. See
-// docs/design/storage.md.
+// ReplaceBrandingBody the channel's avatar, its banner, or both. The images
+// themselves are
+// uploaded to object storage; this carries the resulting keys. See
+// docs/design/storage.md. An omitted key keeps that image, so one image
+// can be replaced alone, but at least one key must be given. Neither may
+// be `null`: an image can be replaced but not removed.
 type ReplaceBrandingBody struct {
-	// AvatarKey object key of the avatar image.
-	AvatarKey string `json:"avatarKey"`
-	// BannerKey object key of the banner image.
-	BannerKey string `json:"bannerKey"`
+	// AvatarKey object key of the avatar image. Omit it to keep the avatar.
+	AvatarKey optional.Optional[string] `json:"avatarKey,omitzero"`
+	// BannerKey object key of the banner image. Omit it to keep the banner.
+	BannerKey optional.Optional[string] `json:"bannerKey,omitzero"`
 
-	// missingFields records the required properties absent
-	// from the JSON that produced this value, so validation
-	// can report them by name rather than guessing from a
-	// zero value that may have been sent deliberately.
-	missingFields []string `json:"-"`
+	// propertyCount is the number of keys in the JSON object
+	// that produced this value, unknown ones included, which is
+	// what minProperties and maxProperties count.
+	propertyCount int `json:"-"`
 }
 
-// UnmarshalJSON decodes ReplaceBrandingBody and records which required
-// properties were absent.
+// UnmarshalJSON decodes ReplaceBrandingBody and counts the keys it held.
 func (x *ReplaceBrandingBody) UnmarshalJSON(data []byte) error {
 	// The alias drops this method, so decoding does not recurse.
 	type alias ReplaceBrandingBody
@@ -428,14 +428,7 @@ func (x *ReplaceBrandingBody) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, &present); err != nil {
 		return err
 	}
-	for _, name := range []string{
-		"avatarKey",
-		"bannerKey",
-	} {
-		if _, ok := present[name]; !ok {
-			x.missingFields = append(x.missingFields, name)
-		}
-	}
+	x.propertyCount = len(present)
 	return nil
 }
 

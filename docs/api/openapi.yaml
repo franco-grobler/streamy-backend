@@ -14484,7 +14484,11 @@ paths:
                 $ref: '#/components/schemas/UUID'
         put:
             tags: [Users service]
-            summary: Replace a channel's avatar and banner
+            summary: Replace a channel's avatar, banner or both
+            description: |
+                Records the images uploaded through
+                `POST /channels/{id}/branding/uploads`. Only the images whose keys are
+                given are checked and replaced; an omitted one is kept as it is.
             operationId: replaceBranding
             requestBody:
                 required: true
@@ -14493,19 +14497,20 @@ paths:
                         schema:
                             type: object
                             description: |
-                                Avatar and banner, replaced together. The images themselves are uploaded to
-                                object storage; this carries the resulting keys. See docs/design/storage.md.
-                            required:
-                                - avatarKey
-                                - bannerKey
+                                The channel's avatar, its banner, or both. The images themselves are
+                                uploaded to object storage; this carries the resulting keys. See
+                                docs/design/storage.md. An omitted key keeps that image, so one image
+                                can be replaced alone, but at least one key must be given. Neither may
+                                be `null`: an image can be replaced but not removed.
+                            minProperties: 1
                             properties:
                                 avatarKey:
                                     type: string
-                                    description: Object key of the avatar image.
+                                    description: Object key of the avatar image. Omit it to keep the avatar.
                                     minLength: 1
                                 bannerKey:
                                     type: string
-                                    description: Object key of the banner image.
+                                    description: Object key of the banner image. Omit it to keep the banner.
                                     minLength: 1
             responses:
                 "200":
@@ -14626,6 +14631,29 @@ paths:
                                                 type: string
                 "404":
                     description: No such channel.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                description: A structured error response.
+                                required:
+                                    - message
+                                properties:
+                                    message:
+                                        type: string
+                                    fields:
+                                        type: object
+                                        description: Field specific validation messages, keyed by field name.
+                                        additionalProperties:
+                                            type: array
+                                            items:
+                                                type: string
+                "422":
+                    description: |
+                        The body failed validation: it gives neither key, a `null` key, or
+                        a key that is not the channel's own. Or a given image was not
+                        uploaded, is not a JPEG, PNG or WebP image, or is larger than its
+                        kind allows.
                     content:
                         application/json:
                             schema:
