@@ -1,5 +1,9 @@
 get:
   summary: Channels the caller subscribes to
+  description: |
+    Newest first, each subscription with its channel's title, handle and
+    avatar, so a page is one request whatever its size. The channels come from
+    `users` in one batched call per page.
   operationId: listSubscriptions
   parameters:
     - name: cursor

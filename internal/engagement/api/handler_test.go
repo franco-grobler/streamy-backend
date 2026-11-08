@@ -17,6 +17,7 @@ import (
 	"github.com/franco-grobler/streamy-backend/internal/engagement/engagementtest"
 	"github.com/franco-grobler/streamy-backend/internal/engagement/models"
 	"github.com/franco-grobler/streamy-backend/internal/engagement/services"
+	userscontract "github.com/franco-grobler/streamy-backend/pkg/contracts/users"
 	videocontract "github.com/franco-grobler/streamy-backend/pkg/contracts/video"
 	"github.com/franco-grobler/streamy-backend/pkg/outbox"
 	"github.com/franco-grobler/streamy-backend/pkg/pg"
@@ -237,7 +238,9 @@ func TestVideoOutagesDegradeReadsAndRefuseWrites(t *testing.T) {
 func TestSubscriptions(t *testing.T) {
 	e := newEnv(t, api.Options{})
 	viewer := uuid.NewV7().String()
-	channels := []string{uuid.NewV7().String(), uuid.NewV7().String(), uuid.NewV7().String()}
+	channels := []string{
+		e.users.Add("a").String(), e.users.Add("b").String(), e.users.Add("c").String(),
+	}
 
 	for _, c := range channels {
 		code, body := e.do(t, http.MethodPut, "/channels/"+c+"/subscription", nil, viewer)
@@ -288,6 +291,73 @@ func TestSubscriptions(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, code)
 	code, _ = e.do(t, http.MethodGet, "/users/me/subscriptions", nil, "")
 	assert.Equal(t, http.StatusUnauthorized, code)
+}
+
+// A page of subscriptions carries each channel, from one GetChannels call: a
+// channel users no longer has is left out, and the page degrades to bare
+// subscriptions when users cannot be reached.
+func TestSubscriptionsCarryTheirChannels(t *testing.T) {
+	e := newEnv(t, api.Options{})
+	viewer := uuid.NewV7().String()
+	pictured := e.users.Add("pictured")
+	plain := uuid.NewV7()
+	e.users.Put(&userscontract.Channel{Id: plain.String(), Title: "Plain", Handle: "@plain"})
+	gone := e.users.Add("gone")
+	for _, c := range []uuid.UUID{pictured, plain, gone} {
+		code, body := e.do(t, http.MethodPut, "/channels/"+c.String()+"/subscription", nil, viewer)
+		require.Equal(t, http.StatusOK, code, body)
+	}
+	e.users.Remove(gone)
+
+	code, page := e.do(t, http.MethodGet, "/users/me/subscriptions", nil, viewer)
+	require.Equal(t, http.StatusOK, code, page)
+	items := page["items"].([]any)
+	require.Len(t, items, 2, "the channel that is gone is left out")
+	newest, oldest := items[0].(map[string]any), items[1].(map[string]any)
+	assert.Equal(t, plain.String(), newest["channelId"])
+	assert.NotEmpty(t, newest["id"])
+	assert.NotEmpty(t, newest["subscribedAt"])
+	assert.Equal(t, map[string]any{"title": "Plain", "handle": "@plain"}, newest["channel"],
+		"no avatar, so none is sent")
+	assert.Equal(t, pictured.String(), oldest["channelId"])
+	assert.Equal(t, map[string]any{
+		"title":     "pictured",
+		"handle":    "@pictured",
+		"avatarUrl": "https://img.example/pictured.png",
+	}, oldest["channel"])
+
+	calls, asked := e.users.Calls()
+	assert.Equal(t, 1, calls, "one GetChannels for the page")
+	assert.ElementsMatch(t, []string{pictured.String(), plain.String(), gone.String()}, asked)
+
+	// A first page of one is the channel that is gone, left out; the cursor
+	// still carries on past it.
+	code, page = e.do(t, http.MethodGet, "/users/me/subscriptions?limit=1", nil, viewer)
+	require.Equal(t, http.StatusOK, code, page)
+	assert.Empty(t, page["items"])
+	code, page = e.do(t, http.MethodGet,
+		"/users/me/subscriptions?limit=1&cursor="+page["nextCursor"].(string), nil, viewer)
+	require.Equal(t, http.StatusOK, code, page)
+	require.Len(t, page["items"], 1)
+	assert.Equal(t, plain.String(), page["items"].([]any)[0].(map[string]any)["channelId"])
+
+	e.users.SetErr(engagementtest.Unavailable)
+	code, page = e.do(t, http.MethodGet, "/users/me/subscriptions", nil, viewer)
+	require.Equal(t, http.StatusOK, code, page)
+	items = page["items"].([]any)
+	require.Len(t, items, 3, "served without channels, none left out")
+	for _, it := range items {
+		assert.NotContains(t, it, "channel")
+	}
+	e.users.SetErr(nil)
+
+	// An empty page asks nobody.
+	before, _ := e.users.Calls()
+	code, page = e.do(t, http.MethodGet, "/users/me/subscriptions", nil, uuid.NewV7().String())
+	require.Equal(t, http.StatusOK, code)
+	assert.Empty(t, page["items"])
+	after, _ := e.users.Calls()
+	assert.Equal(t, before, after)
 }
 
 func TestPublicSubscriberLists(t *testing.T) {

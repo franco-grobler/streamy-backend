@@ -1,5 +1,13 @@
 type: object
-description: A cursor-paginated page of subscriptions.
+description: |
+  A cursor-paginated page of subscriptions, newest first, each with the
+  `channel` it is to.
+
+  A channel that no longer exists is left out of the page: channels go only
+  with their owner's account, and that account's `profile.deleted` removes the
+  subscription anyway, so what is dropped is a row on its way out. The page can
+  then hold fewer items than `limit`, or none, while `nextCursor` still leads
+  on.
 required:
   - items
 properties:

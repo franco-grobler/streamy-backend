@@ -216,6 +216,12 @@ func (s *Service) GetSubscribers(
 }
 
 // ListSubscriptions implements Handler.
+//
+// The page is hydrated with one GetChannels call. A channel users no longer
+// has is left out: channels go only with their owner's account, and that
+// account's profile.deleted removes the subscription too, so the row is on
+// its way out. When users is unavailable the page degrades to the
+// subscriptions without their channels.
 func (s *Service) ListSubscriptions(
 	ctx context.Context,
 	req ListSubscriptionsRequest,
@@ -232,15 +238,39 @@ func (s *Service) ListSubscriptions(
 		return nil, problem(err)
 	}
 
+	ids := make([]string, len(page.Items))
+	for i, sub := range page.Items {
+		ids[i] = sub.ChannelID.String()
+	}
+	channels, hydrated := s.channels(ctx, ids)
+
 	res := &ListSubscriptionsResponse{
 		Items:      make([]SubscribeResponse, 0, len(page.Items)),
 		NextCursor: next(page.Next),
 	}
 	for i := range page.Items {
-		res.Items = append(res.Items, *subscription(&page.Items[i]))
+		item := subscription(&page.Items[i])
+		if hydrated {
+			c := channels[item.ChannelID.String()]
+			if c == nil {
+				continue
+			}
+			item.Channel = optional.Some(subscribedChannel(c))
+		}
+		res.Items = append(res.Items, *item)
 	}
 
 	return res, nil
+}
+
+// subscribedChannel is the part of a channel a subscriptions row shows.
+func subscribedChannel(c *userscontract.Channel) SubscribeResponseChannel {
+	out := SubscribeResponseChannel{Title: c.GetTitle(), Handle: c.GetHandle()}
+	if u := c.GetAvatarUrl(); u != "" {
+		out.AvatarURL = optional.Some(u)
+	}
+
+	return out
 }
 
 // ListHistory implements Handler.

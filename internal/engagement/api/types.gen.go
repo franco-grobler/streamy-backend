@@ -114,6 +114,8 @@ type SubscribeResponse struct {
 	schemas.Model
 	ChannelID    schemas.UUID `json:"channelId"`
 	SubscribedAt time.Time    `json:"subscribedAt"`
+	// Channel the channel subscribed to, on each item of `GET /users/me/subscriptions`
+	Channel optional.Optional[SubscribeResponseChannel] `json:"channel,omitzero"`
 
 	// missingFields records the required properties absent
 	// from the JSON that produced this value, so validation
@@ -200,7 +202,18 @@ func (x *GetSubscribersResponse) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// ListSubscriptionsResponse a cursor-paginated page of subscriptions.
+// ListSubscriptionsResponse a cursor-paginated page of subscriptions, newest
+// first, each with the
+// `channel` it is to.
+//
+// A channel that no longer exists is left out of the page: channels go only
+// with their owner's account, and that account's `profile.deleted` removes
+// the
+// subscription anyway, so what is dropped is a row on its way out. The page
+// can
+// then hold fewer items than `limit`, or none, while `nextCursor` still
+// leads
+// on.
 type ListSubscriptionsResponse struct {
 	Items []SubscribeResponse `json:"items"`
 	// NextCursor absent on the last page.
@@ -328,6 +341,50 @@ func (v SetVideoRatingBodyRating) Valid() bool {
 		return true
 	}
 	return false
+}
+
+// SubscribeResponseChannel a channel as `users` publishes it, with what a
+// row naming the channel needs
+// to show it and link to it. `users` owns channels, so engagement hydrates
+// these with one batched `GetChannels` call per page, never one per row.
+type SubscribeResponseChannel struct {
+	Title string `json:"title"`
+	// Handle the claimed handle, including its leading `@`.
+	Handle string `json:"handle"`
+	// AvatarURL absent when the channel has no avatar.
+	AvatarURL optional.Optional[string] `json:"avatarUrl,omitzero"`
+
+	// missingFields records the required properties absent
+	// from the JSON that produced this value, so validation
+	// can report them by name rather than guessing from a
+	// zero value that may have been sent deliberately.
+	missingFields []string `json:"-"`
+}
+
+// UnmarshalJSON decodes SubscribeResponseChannel and records which required
+// properties were absent.
+func (x *SubscribeResponseChannel) UnmarshalJSON(data []byte) error {
+	// The alias drops this method, so decoding does not recurse.
+	type alias SubscribeResponseChannel
+	var decoded alias
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*x = SubscribeResponseChannel(decoded)
+
+	var present map[string]json.RawMessage
+	if err := json.Unmarshal(data, &present); err != nil {
+		return err
+	}
+	for _, name := range []string{
+		"title",
+		"handle",
+	} {
+		if _, ok := present[name]; !ok {
+			x.missingFields = append(x.missingFields, name)
+		}
+	}
+	return nil
 }
 
 // ListHistoryResponseItemsItem a video a viewer watched, and when. Watch

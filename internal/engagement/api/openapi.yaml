@@ -367,6 +367,30 @@ paths:
                                         subscribedAt:
                                             type: string
                                             format: date-time
+                                        channel:
+                                            description: |
+                                                The channel subscribed to, on each item of `GET /users/me/subscriptions`
+                                                only. Absent there when `users` could not be reached: the page is
+                                                then served without its channels rather than failing.
+                                            allOf:
+                                                - type: object
+                                                  description: |
+                                                    A channel as `users` publishes it, with what a row naming the channel needs
+                                                    to show it and link to it. `users` owns channels, so engagement hydrates
+                                                    these with one batched `GetChannels` call per page, never one per row.
+                                                  required:
+                                                    - title
+                                                    - handle
+                                                  properties:
+                                                    title:
+                                                        type: string
+                                                    handle:
+                                                        type: string
+                                                        description: The claimed handle, including its leading `@`.
+                                                    avatarUrl:
+                                                        type: string
+                                                        format: uri
+                                                        description: Absent when the channel has no avatar.
                 "401":
                     description: The caller is not authenticated.
                     content:
@@ -552,6 +576,10 @@ paths:
     /users/me/subscriptions:
         get:
             summary: Channels the caller subscribes to
+            description: |
+                Newest first, each subscription with its channel's title, handle and
+                avatar, so a page is one request whatever its size. The channels come from
+                `users` in one batched call per page.
             operationId: listSubscriptions
             parameters:
                 - name: cursor
@@ -573,7 +601,15 @@ paths:
                         application/json:
                             schema:
                                 type: object
-                                description: A cursor-paginated page of subscriptions.
+                                description: |
+                                    A cursor-paginated page of subscriptions, newest first, each with the
+                                    `channel` it is to.
+
+                                    A channel that no longer exists is left out of the page: channels go only
+                                    with their owner's account, and that account's `profile.deleted` removes the
+                                    subscription anyway, so what is dropped is a row on its way out. The page can
+                                    then hold fewer items than `limit`, or none, while `nextCursor` still leads
+                                    on.
                                 required:
                                     - items
                                 properties:
@@ -603,6 +639,30 @@ paths:
                                                     subscribedAt:
                                                         type: string
                                                         format: date-time
+                                                    channel:
+                                                        description: |
+                                                            The channel subscribed to, on each item of `GET /users/me/subscriptions`
+                                                            only. Absent there when `users` could not be reached: the page is
+                                                            then served without its channels rather than failing.
+                                                        allOf:
+                                                            - type: object
+                                                              description: |
+                                                                A channel as `users` publishes it, with what a row naming the channel needs
+                                                                to show it and link to it. `users` owns channels, so engagement hydrates
+                                                                these with one batched `GetChannels` call per page, never one per row.
+                                                              required:
+                                                                - title
+                                                                - handle
+                                                              properties:
+                                                                title:
+                                                                    type: string
+                                                                handle:
+                                                                    type: string
+                                                                    description: The claimed handle, including its leading `@`.
+                                                                avatarUrl:
+                                                                    type: string
+                                                                    format: uri
+                                                                    description: Absent when the channel has no avatar.
                                     nextCursor:
                                         type: string
                                         description: Absent on the last page.
