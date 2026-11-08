@@ -27,6 +27,16 @@ type Profiles interface {
 	ReplacePreferences(ctx context.Context, id uuid.UUID, p Preferences) (*Preferences, error)
 }
 
+// Viewers answers, for other modules, the preferences they apply on a
+// viewer's behalf. It reads many viewers at once, because a fan-out asks
+// about a batch of them.
+type Viewers interface {
+	// RestrictedModes reports whether restricted mode is on for each of ids
+	// that has a profile, taking fallback for a profile that has never saved
+	// its preferences. An identifier with no profile is absent.
+	RestrictedModes(ctx context.Context, ids []uuid.UUID, fallback bool) (map[uuid.UUID]bool, error)
+}
+
 // Channels reads and writes channels and their handles.
 type Channels interface {
 	CreateChannel(ctx context.Context, owner uuid.UUID, c NewChannel) (*Channel, error)

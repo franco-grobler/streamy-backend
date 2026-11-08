@@ -189,6 +189,38 @@ func TestPreferences(t *testing.T) {
 	assert.Equal(t, bare, *got)
 }
 
+func TestRestrictedModes(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	unsaved := f.register(t, "ada", nil)
+	on := f.register(t, "bob", nil)
+	off := f.register(t, "cy", nil)
+	unknown := uuid.NewV7()
+
+	_, err := f.store.ReplacePreferences(ctx, on.ID,
+		models.Preferences{Language: "en", Region: "GB", RestrictedMode: true})
+	require.NoError(t, err)
+	_, err = f.store.ReplacePreferences(ctx, off.ID,
+		models.Preferences{Language: "en", Region: "GB", RestrictedMode: false})
+	require.NoError(t, err)
+
+	ids := []uuid.UUID{unsaved.ID, on.ID, off.ID, on.ID, unknown}
+
+	got, err := f.store.RestrictedModes(ctx, ids, false)
+	require.NoError(t, err)
+	assert.Equal(t, map[uuid.UUID]bool{unsaved.ID: false, on.ID: true, off.ID: false}, got,
+		"a duplicate collapses and a viewer with no profile is absent")
+
+	got, err = f.store.RestrictedModes(ctx, ids, true)
+	require.NoError(t, err)
+	assert.Equal(t, map[uuid.UUID]bool{unsaved.ID: true, on.ID: true, off.ID: false}, got,
+		"the fallback applies only to a viewer who never saved preferences")
+
+	got, err = f.store.RestrictedModes(ctx, []uuid.UUID{unknown}, true)
+	require.NoError(t, err)
+	assert.Empty(t, got, "no profile at all")
+}
+
 func TestCreateChannel(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
@@ -440,6 +472,7 @@ func TestStoreDatabaseFailures(t *testing.T) {
 	)
 	_, failures["GetChannel"] = f.store.GetChannel(ctx, id)
 	_, failures["GetChannels"] = f.store.GetChannels(ctx, []uuid.UUID{id})
+	_, failures["RestrictedModes"] = f.store.RestrictedModes(ctx, []uuid.UUID{id}, false)
 	_, failures["UpdateChannel"] = f.store.UpdateChannel(ctx, id, models.ChannelUpdate{})
 	_, failures["ReplaceBranding"] = f.store.ReplaceBranding(ctx, id, "a", "b")
 	failures["CheckHandle"] = f.store.CheckHandle(ctx, "@abc")
@@ -450,6 +483,11 @@ func TestStoreDatabaseFailures(t *testing.T) {
 			assert.False(t, errors.Is(err, models.ErrNotFound))
 		})
 	}
+
+	// Nobody to ask about is answered without the database.
+	none, err := f.store.RestrictedModes(ctx, nil, false)
+	require.NoError(t, err)
+	assert.Empty(t, none)
 }
 
 func TestHandleHelpers(t *testing.T) {

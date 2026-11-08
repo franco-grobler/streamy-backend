@@ -37,3 +37,9 @@ func (r resilient) GetChannelForUser(ctx context.Context, req *GetChannelForUser
 		return r.next.GetChannelForUser(ctx, req)
 	})
 }
+
+func (r resilient) GetViewerPreferences(ctx context.Context, req *GetViewerPreferencesRequest) (*GetViewerPreferencesResponse, error) {
+	return resilience.Read(ctx, r.policy, "GetViewerPreferences", func(ctx context.Context) (*GetViewerPreferencesResponse, error) {
+		return r.next.GetViewerPreferences(ctx, req)
+	})
+}

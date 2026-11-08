@@ -22,6 +22,7 @@ import (
 var (
 	_ models.Profiles = (*Store)(nil)
 	_ models.Channels = (*Store)(nil)
+	_ models.Viewers  = (*Store)(nil)
 )
 
 // HandleRules decide which handles may be claimed.
@@ -218,6 +219,42 @@ func (s *Store) ReplacePreferences(
 	}
 
 	return &p, nil
+}
+
+// RestrictedModes implements models.Viewers, in one query however many
+// viewers are asked about.
+func (s *Store) RestrictedModes(
+	ctx context.Context,
+	ids []uuid.UUID,
+	fallback bool,
+) (map[uuid.UUID]bool, error) {
+	found := make(map[uuid.UUID]bool, len(ids))
+	if len(ids) == 0 {
+		return found, nil
+	}
+
+	var profiles, restricted []uuid.UUID
+	err := s.db.QueryRowContext(ctx, `
+		select
+			array_agg(p.auth_id),
+			array_agg(p.auth_id) filter (where coalesce(f.restricted_mode, $2))
+		from users.profiles p
+		left join users.preferences f on f.auth_id = p.auth_id
+		where p.auth_id = any($1::uuid[])`,
+		pg.UUIDs(ids), fallback,
+	).Scan(pg.UUIDArray(&profiles), pg.UUIDArray(&restricted))
+	if err != nil {
+		return nil, fmt.Errorf("get restricted modes: %w", err)
+	}
+
+	for _, id := range profiles {
+		found[id] = false
+	}
+	for _, id := range restricted {
+		found[id] = true
+	}
+
+	return found, nil
 }
 
 const selectChannel = `

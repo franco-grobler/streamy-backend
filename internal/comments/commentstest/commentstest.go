@@ -45,6 +45,10 @@ var Unavailable = status.Error(codes.Unavailable, "the provider is unavailable")
 
 // Users is a fake users port holding channels in memory.
 type Users struct {
+	// Embedded for the operations this module does not consume, such as
+	// GetViewerPreferences: calling one panics.
+	userscontract.Port
+
 	mu       sync.Mutex
 	channels map[string]*userscontract.Channel
 	byUser   map[string]string

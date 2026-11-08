@@ -1,6 +1,6 @@
 // The published contract of the users module: channel lookups for the seven
-// modules that display a channel, and the lifecycle events of profiles and
-// channels.
+// modules that display a channel, the preferences other modules apply on a
+// viewer's behalf, and the lifecycle events of profiles and channels.
 syntax = "proto3";
 
 package streamy.users;
@@ -9,8 +9,9 @@ import "google/protobuf/timestamp.proto";
 
 option go_package = "github.com/franco-grobler/streamy-backend/pkg/contracts/users;users";
 
-// UsersService answers who published something. users consumes only auth,
-// so any module may call it without creating a cycle.
+// UsersService answers who published something, and what a viewer asked to be
+// shown. users consumes only auth, so any module may call it without creating
+// a cycle.
 service UsersService {
   // GetChannels hydrates a list of channels in one call. Every consumer uses
   // it on a list, and a per-item version would turn a thirty-item page into
@@ -23,6 +24,12 @@ service UsersService {
   // GetChannelForUser finds the channel a signed-in user publishes as, so that
   // an upload or a report can be attributed to the caller.
   rpc GetChannelForUser(GetChannelForUserRequest) returns (GetChannelForUserResponse);
+
+  // GetViewerPreferences answers the preferences other modules apply on a
+  // viewer's behalf, such as restricted mode. A request path asks about its
+  // one viewer, but the call takes a list, like every hydration port, so that
+  // a fan-out over many viewers costs one call rather than one per viewer.
+  rpc GetViewerPreferences(GetViewerPreferencesRequest) returns (GetViewerPreferencesResponse);
 }
 
 // Channel is the published view of a channel: what another module needs to
@@ -81,6 +88,35 @@ message GetChannelForUserRequest {
 message GetChannelForUserResponse {
   // Absent when the user has not created a channel yet.
   Channel channel = 1;
+}
+
+// ViewerPreferences is the part of a viewer's preferences that other modules
+// apply on the viewer's behalf. The rest (language, region, autoplay and the
+// playback defaults) stays inside the module until another module needs it,
+// and is added then, additively.
+message ViewerPreferences {
+  // The viewer asked not to be shown restricted videos.
+  bool restricted_mode = 1;
+}
+
+// GetViewerPreferencesRequest names the viewers to answer for.
+message GetViewerPreferencesRequest {
+  // The public UUIDs of the viewers, as issued by auth. Duplicates are
+  // tolerated and collapse to one entry.
+  repeated string viewer_ids = 1;
+}
+
+// GetViewerPreferencesResponse maps each viewer to their preferences.
+message GetViewerPreferencesResponse {
+  // Keyed by viewer UUID. A viewer who has never saved preferences is present,
+  // with the defaults this module is configured with, so a caller never needs
+  // to know them. A viewer with no profile is absent.
+  //
+  // A caller with no answer for a signed-in viewer, because the call failed or
+  // the viewer is absent, applies restricted mode: guessing wrong the other
+  // way shows the viewer what they asked not to see. An anonymous viewer has
+  // no preferences to ask for.
+  map<string, ViewerPreferences> preferences = 1;
 }
 
 // ChannelField names a part of a channel that an update can change.
