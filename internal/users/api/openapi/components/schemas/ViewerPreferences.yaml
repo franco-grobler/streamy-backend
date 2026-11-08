@@ -20,6 +20,13 @@ properties:
     maxLength: 2
   restrictedMode:
     type: boolean
+    description: |
+      Stored and returned, but not applied yet.
+
+      Videos carry no maturity flag for it to filter on, so search, the feeds,
+      recommendations, playlists and playback list and play the same videos
+      whether it is on or off. A client should not present it as hiding
+      anything until this description says otherwise.
   autoplay:
     type: boolean
   defaultQuality:
