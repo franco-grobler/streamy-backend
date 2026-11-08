@@ -113,6 +113,19 @@ func (registerDeviceResponse RegisterDeviceResponse) Validate(v *validate.V) {
 	}
 }
 
+// Validate checks GetNotificationLevelResponse against the constraints in
+// the specification.
+func (getNotificationLevelResponse GetNotificationLevelResponse) Validate(v *validate.V) {
+	for _, name := range getNotificationLevelResponse.missingFields {
+		v.Field(name).Fail("missing", "Field required")
+	}
+	if !validate.Absent(getNotificationLevelResponse.missingFields, "level") {
+		if !validate.OneOfString(string(getNotificationLevelResponse.Level), "all", "personalised", "none") {
+			v.Field("level").Fail("enum", "Input should be one of \"all\", \"personalised\", \"none\"")
+		}
+	}
+}
+
 // Validate checks SetNotificationLevelBody against the constraints in the
 // specification.
 func (setNotificationLevelBody SetNotificationLevelBody) Validate(v *validate.V) {
@@ -121,19 +134,6 @@ func (setNotificationLevelBody SetNotificationLevelBody) Validate(v *validate.V)
 	}
 	if !validate.Absent(setNotificationLevelBody.missingFields, "level") {
 		if !validate.OneOfString(string(setNotificationLevelBody.Level), "all", "personalised", "none") {
-			v.Field("level").Fail("enum", "Input should be one of \"all\", \"personalised\", \"none\"")
-		}
-	}
-}
-
-// Validate checks SetNotificationLevelResponse against the constraints in
-// the specification.
-func (setNotificationLevelResponse SetNotificationLevelResponse) Validate(v *validate.V) {
-	for _, name := range setNotificationLevelResponse.missingFields {
-		v.Field(name).Fail("missing", "Field required")
-	}
-	if !validate.Absent(setNotificationLevelResponse.missingFields, "level") {
-		if !validate.OneOfString(string(setNotificationLevelResponse.Level), "all", "personalised", "none") {
 			v.Field("level").Fail("enum", "Input should be one of \"all\", \"personalised\", \"none\"")
 		}
 	}

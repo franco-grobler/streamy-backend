@@ -67,6 +67,7 @@ running it disappearing halfway through.
 | `/notifications/{id}`                      | DELETE | Required | Dismiss one.                      |
 | `/users/me/notification-preferences`       | GET    | Required | Global preferences.               |
 | `/users/me/notification-preferences`       | PUT    | Required | Replace them.                     |
+| `/channels/{id}/notification-subscription` | GET    | Required | The bell level for a channel.     |
 | `/channels/{id}/notification-subscription` | PUT    | Required | Set the bell level for a channel. |
 | `/channels/{id}/notification-subscription` | DELETE | Required | Reset to the default.             |
 | `/users/me/devices`                        | POST   | Required | Register a device for push.       |
@@ -75,6 +76,10 @@ running it disappearing halfway through.
 `/notifications/unread-count` is separate from `/notifications` because clients
 poll the badge far more often than they open the inbox, and it is served from a
 counter rather than a count over the inbox table.
+
+`GET /channels/{id}/notification-subscription` answers 404 for a channel with no
+level of its own: one the viewer never set, or `DELETE` reset, follows their
+default level.
 
 ### Models
 

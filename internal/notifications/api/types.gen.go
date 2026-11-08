@@ -283,6 +283,47 @@ func (x *RegisterDeviceResponse) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// GetNotificationLevelResponse a viewer's bell level for one channel. This
+// module holds the level; the
+// subscription relationship itself belongs to `engagement`.
+type GetNotificationLevelResponse struct {
+	ChannelID schemas.UUID `json:"channelId"`
+	// Level a subscriber's bell level for a channel. `personalised` filters using the same
+	Level GetNotificationPreferencesResponseDefaultLevel `json:"level"`
+
+	// missingFields records the required properties absent
+	// from the JSON that produced this value, so validation
+	// can report them by name rather than guessing from a
+	// zero value that may have been sent deliberately.
+	missingFields []string `json:"-"`
+}
+
+// UnmarshalJSON decodes GetNotificationLevelResponse and records which
+// required properties were absent.
+func (x *GetNotificationLevelResponse) UnmarshalJSON(data []byte) error {
+	// The alias drops this method, so decoding does not recurse.
+	type alias GetNotificationLevelResponse
+	var decoded alias
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*x = GetNotificationLevelResponse(decoded)
+
+	var present map[string]json.RawMessage
+	if err := json.Unmarshal(data, &present); err != nil {
+		return err
+	}
+	for _, name := range []string{
+		"channelId",
+		"level",
+	} {
+		if _, ok := present[name]; !ok {
+			x.missingFields = append(x.missingFields, name)
+		}
+	}
+	return nil
+}
+
 type SetNotificationLevelBody struct {
 	// Level a subscriber's bell level for a channel. `personalised` filters using the same
 	Level GetNotificationPreferencesResponseDefaultLevel `json:"level"`
@@ -310,47 +351,6 @@ func (x *SetNotificationLevelBody) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	for _, name := range []string{
-		"level",
-	} {
-		if _, ok := present[name]; !ok {
-			x.missingFields = append(x.missingFields, name)
-		}
-	}
-	return nil
-}
-
-// SetNotificationLevelResponse a viewer's bell level for one channel. This
-// module holds the level; the
-// subscription relationship itself belongs to `engagement`.
-type SetNotificationLevelResponse struct {
-	ChannelID schemas.UUID `json:"channelId"`
-	// Level a subscriber's bell level for a channel. `personalised` filters using the same
-	Level GetNotificationPreferencesResponseDefaultLevel `json:"level"`
-
-	// missingFields records the required properties absent
-	// from the JSON that produced this value, so validation
-	// can report them by name rather than guessing from a
-	// zero value that may have been sent deliberately.
-	missingFields []string `json:"-"`
-}
-
-// UnmarshalJSON decodes SetNotificationLevelResponse and records which
-// required properties were absent.
-func (x *SetNotificationLevelResponse) UnmarshalJSON(data []byte) error {
-	// The alias drops this method, so decoding does not recurse.
-	type alias SetNotificationLevelResponse
-	var decoded alias
-	if err := json.Unmarshal(data, &decoded); err != nil {
-		return err
-	}
-	*x = SetNotificationLevelResponse(decoded)
-
-	var present map[string]json.RawMessage
-	if err := json.Unmarshal(data, &present); err != nil {
-		return err
-	}
-	for _, name := range []string{
-		"channelId",
 		"level",
 	} {
 		if _, ok := present[name]; !ok {

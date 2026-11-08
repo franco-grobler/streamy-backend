@@ -8231,6 +8231,86 @@ paths:
               required: true
               schema:
                 $ref: '#/components/schemas/UUID'
+        get:
+            tags: [Notifications service]
+            summary: Read the bell level for a channel
+            description: |
+                The level the caller set for this channel with `PUT`. A channel with no
+                level of its own follows the caller's default (`defaultLevel` in their
+                notification preferences) and answers 404: one they never set, and one
+                `DELETE` reset. Only this module's own record is read, so a channel that
+                does not exist answers 404 too, having no level.
+            operationId: getNotificationLevel
+            responses:
+                "200":
+                    description: The caller's level for this channel.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                description: |
+                                    A viewer's bell level for one channel. This module holds the level; the
+                                    subscription relationship itself belongs to `engagement`.
+                                required:
+                                    - channelId
+                                    - level
+                                properties:
+                                    channelId:
+                                        $ref: '#/components/schemas/UUID'
+                                    level:
+                                        type: string
+                                        description: |
+                                            A subscriber's bell level for a channel. `personalised` filters using the same
+                                            viewer signals `feed` maintains, read through a port rather than duplicated. A
+                                            subscriber at `none` is filtered out before the notification is written, not
+                                            after: the amplification is large enough that writing rows nobody will see is
+                                            a real cost.
+                                        enum:
+                                            - all
+                                            - personalised
+                                            - none
+                "401":
+                    description: The caller is not authenticated.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                description: A structured error response.
+                                required:
+                                    - message
+                                properties:
+                                    message:
+                                        type: string
+                                    fields:
+                                        type: object
+                                        description: Field specific validation messages, keyed by field name.
+                                        additionalProperties:
+                                            type: array
+                                            items:
+                                                type: string
+                "404":
+                    description: |
+                        The channel has no level of its own, so it follows the caller's
+                        default level.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                description: A structured error response.
+                                required:
+                                    - message
+                                properties:
+                                    message:
+                                        type: string
+                                    fields:
+                                        type: object
+                                        description: Field specific validation messages, keyed by field name.
+                                        additionalProperties:
+                                            type: array
+                                            items:
+                                                type: string
+            security:
+                - bearerAuth: []
         put:
             tags: [Notifications service]
             summary: Set the bell level for a channel
