@@ -85,6 +85,14 @@ type Handler interface {
 	// GetChannelAbout: A channel's about page
 	GetChannelAbout(ctx context.Context, req GetChannelAboutRequest) (*GetChannelAboutResponse, error)
 
+	// GetOwnChannel: The caller's own channel
+	//
+	// The channel the caller publishes under, so a client can tell
+	// someone who has a channel from someone who has yet to create one
+	// without trying `POST /channels`. A `404` means the caller has no
+	// channel.
+	GetOwnChannel(ctx context.Context, req GetOwnChannelRequest) (*CreateChannelResponse, error)
+
 	// GetChannelByHandle: Resolve a handle to a channel
 	GetChannelByHandle(ctx context.Context, req GetChannelByHandleRequest) (*CreateChannelResponse, error)
 
@@ -248,6 +256,14 @@ type GetChannelAboutRequest struct {
 type GetChannelAboutPathParams struct {
 	// ID the channel's identifier.
 	ID schemas.UUID
+}
+
+// GetOwnChannelRequest is the decoded input to GetOwnChannel.
+type GetOwnChannelRequest struct {
+
+	// Raw is the underlying request, for a handler that needs the transport:
+	// authentication context, the remote address, cancellation.
+	Raw *http.Request
 }
 
 // GetChannelByHandleRequest is the decoded input to GetChannelByHandle.
@@ -528,6 +544,21 @@ func authorizeGetChannelAbout(a Authenticator, r *http.Request) (context.Context
 	return r.Context(), nil
 }
 
+// authorizeGetOwnChannel applies the security getOwnChannel declares:
+// bearerAuth.
+func authorizeGetOwnChannel(a Authenticator, r *http.Request) (context.Context, error) {
+	var failed error
+
+	// bearerAuth
+	if ctx, err := authAll(a, r, authStep{authBearerAuth, nil}); err == nil {
+		return ctx, nil
+	} else if failed == nil {
+		failed = err
+	}
+
+	return nil, failed
+}
+
 // authorizeGetChannelByHandle applies the security getChannelByHandle
 // declares: nothing, or bearerAuth.
 func authorizeGetChannelByHandle(a Authenticator, r *http.Request) (context.Context, error) {
@@ -623,6 +654,7 @@ func register(mux *http.ServeMux, h Handler, a Authenticator) {
 	mux.Handle("PUT /channels/{id}/branding", handleReplaceBranding(h, a))
 	mux.Handle("POST /channels/{id}/branding/uploads", handleCreateBrandingUpload(h, a))
 	mux.Handle("GET /channels/{id}/about", handleGetChannelAbout(h, a))
+	mux.Handle("GET /users/me/channel", handleGetOwnChannel(h, a))
 	mux.Handle("GET /handles/{handle}", handleGetChannelByHandle(h, a))
 	mux.Handle("GET /handles/{handle}/available", handleCheckHandle(h, a))
 }
@@ -1086,6 +1118,32 @@ func handleGetChannelAbout(h Handler, a Authenticator) http.Handler {
 
 		var result *GetChannelAboutResponse
 		result, err = h.GetChannelAbout(r.Context(), req)
+		if err != nil {
+			apierr.Fail(r, err)
+			return
+		}
+		httpx.WriteJSON(w, r, 200, result)
+	})
+}
+
+func handleGetOwnChannel(h Handler, a Authenticator) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, err := authorizeGetOwnChannel(a, r)
+		if err != nil {
+			apierr.Fail(r, err)
+			return
+		}
+		r = r.WithContext(ctx)
+
+		req := GetOwnChannelRequest{Raw: r}
+		v := validate.New()
+		if v.Failed() {
+			apierr.Fail(r, apierr.FromValidator(v))
+			return
+		}
+
+		var result *CreateChannelResponse
+		result, err = h.GetOwnChannel(r.Context(), req)
 		if err != nil {
 			apierr.Fail(r, err)
 			return

@@ -46,6 +46,9 @@ paths:
     $ref: "../../internal/users/api/openapi/paths/channels-id-branding-uploads.yaml"
   /channels/{id}/about:
     $ref: "../../internal/users/api/openapi/paths/channels-id-about.yaml"
+  # After /channels, whose operation the Channel response type is named for.
+  /users/me/channel:
+    $ref: "../../internal/users/api/openapi/paths/users-me-channel.yaml"
   /handles/{handle}:
     $ref: "../../internal/users/api/openapi/paths/handles.yaml"
   /handles/{handle}/available:
