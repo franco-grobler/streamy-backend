@@ -267,6 +267,55 @@ func TestAccountLifecycle(t *testing.T) {
 	require.NoError(t, <-done)
 }
 
+func TestPortAnswersViewerPreferences(t *testing.T) {
+	e := newEnv(t)
+
+	register := func(name string) string {
+		t.Helper()
+		code, profile := e.do(t, http.MethodPost, "/users", map[string]any{
+			"username": name, "password": "a long enough password", "displayName": name,
+		}, "")
+		require.Equal(t, http.StatusCreated, code, profile)
+		return profile["id"].(string)
+	}
+	restricted, unsaved := register("ada"), register("bob")
+
+	code, saved := e.do(t, http.MethodPut, "/users/me/preferences", map[string]any{
+		"language": "en", "region": "GB", "restrictedMode": true, "autoplay": true,
+	}, restricted)
+	require.Equal(t, http.StatusOK, code, saved)
+
+	ask := func() map[string]*userscontract.ViewerPreferences {
+		t.Helper()
+		res, err := e.module.Port().GetViewerPreferences(
+			t.Context(),
+			&userscontract.GetViewerPreferencesRequest{
+				ViewerIds: []string{restricted, unsaved, restricted, uuid.NewV7().String()},
+			},
+		)
+		require.NoError(t, err)
+		return res.GetPreferences()
+	}
+
+	got := ask()
+	require.Len(t, got, 2, "duplicates collapse and a viewer with no profile is absent")
+	assert.True(t, got[restricted].GetRestrictedMode())
+
+	// A viewer who never saved preferences is answered with the defaults they
+	// see in their own settings.
+	code, own := e.do(t, http.MethodGet, "/users/me/preferences", nil, unsaved)
+	require.Equal(t, http.StatusOK, code, own)
+	assert.Equal(t, own["restrictedMode"], got[unsaved].GetRestrictedMode())
+	assert.False(t, got[unsaved].GetRestrictedMode())
+
+	// With restricted mode on by default, it is on for them too, and a saved
+	// choice still wins.
+	e.module.defaults.RestrictedMode = true
+	got = ask()
+	assert.True(t, got[unsaved].GetRestrictedMode())
+	assert.True(t, got[restricted].GetRestrictedMode())
+}
+
 func TestRunSweepsQueuedCleanups(t *testing.T) {
 	e := newEnv(t)
 	id := uuid.NewV7().String()
@@ -337,6 +386,19 @@ func TestPortRefusesMalformedRequests(t *testing.T) {
 	)
 	require.NoError(t, err)
 	assert.Nil(t, none.GetChannel(), "a user without a channel is an answer")
+
+	_, err = port.GetViewerPreferences(
+		t.Context(),
+		&userscontract.GetViewerPreferencesRequest{ViewerIds: []string{"nope"}},
+	)
+	assert.Equal(t, codes.InvalidArgument, status.Code(err))
+
+	nobody, err := port.GetViewerPreferences(
+		t.Context(),
+		&userscontract.GetViewerPreferencesRequest{},
+	)
+	require.NoError(t, err)
+	assert.Empty(t, nobody.GetPreferences())
 }
 
 func TestPortReportsDatabaseFailuresAsInternal(t *testing.T) {
@@ -359,6 +421,12 @@ func TestPortReportsDatabaseFailuresAsInternal(t *testing.T) {
 	_, err = port.GetChannelForUser(
 		t.Context(),
 		&userscontract.GetChannelForUserRequest{UserId: uuid.NewV7().String()},
+	)
+	assert.Equal(t, codes.Internal, status.Code(err))
+
+	_, err = port.GetViewerPreferences(
+		t.Context(),
+		&userscontract.GetViewerPreferencesRequest{ViewerIds: []string{uuid.NewV7().String()}},
 	)
 	assert.Equal(t, codes.Internal, status.Code(err))
 }

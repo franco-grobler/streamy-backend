@@ -43,11 +43,6 @@ func (markReadResponse MarkReadResponse) Validate(v *validate.V) {
 		v.Field(name).Fail("missing", "Field required")
 	}
 	markReadResponse.Model.Validate(v)
-	if !validate.Absent(markReadResponse.missingFields, "kind") {
-		if !validate.OneOfString(string(markReadResponse.Kind), "video-published", "comment-reply", "comment-on-video", "comment-flagged", "transcode-failed", "new-subscriber") {
-			v.Field("kind").Fail("enum", "Input should be one of \"video-published\", \"comment-reply\", \"comment-on-video\", \"comment-flagged\", \"transcode-failed\", \"new-subscriber\"")
-		}
-	}
 }
 
 // Validate checks GetNotificationPreferencesResponse against the constraints
@@ -136,17 +131,6 @@ func (setNotificationLevelBody SetNotificationLevelBody) Validate(v *validate.V)
 		if !validate.OneOfString(string(setNotificationLevelBody.Level), "all", "personalised", "none") {
 			v.Field("level").Fail("enum", "Input should be one of \"all\", \"personalised\", \"none\"")
 		}
-	}
-}
-
-// Validate checks MarkReadResponseKind against the constraints in the
-// specification.
-func (markReadResponseKind MarkReadResponseKind) Validate(v *validate.V) {
-	if !markReadResponseKind.Valid() {
-		v.Fail("enum", "Input should be one of video-published, comment-reply, comment-on-video, comment-flagged, transcode-failed, new-subscriber")
-	}
-	if !validate.OneOfString(string(markReadResponseKind), "video-published", "comment-reply", "comment-on-video", "comment-flagged", "transcode-failed", "new-subscriber") {
-		v.Fail("enum", "Input should be one of \"video-published\", \"comment-reply\", \"comment-on-video\", \"comment-flagged\", \"transcode-failed\", \"new-subscriber\"")
 	}
 }
 

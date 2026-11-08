@@ -24,8 +24,10 @@ type Profile struct {
 // Image is a branding image in object storage.
 type Image struct {
 	Key string
-	// Version is when the image was last replaced. Keys are derived from the
-	// channel and never change, so this is what makes a new image a new URL.
+	// Version is when the channel's branding was last replaced. Keys are
+	// derived from the channel and never change, so this is what makes a new
+	// image a new URL. The avatar and banner share it, so replacing one
+	// gives the other a new URL too, for the same image.
 	Version time.Time
 }
 

@@ -352,6 +352,10 @@ func (s *Service) UpdateChannel(
 // An object that fails the checks is deleted. Keys are never taken from the
 // client as names, so one channel cannot point its branding at another's
 // objects.
+//
+// Each image is replaced alone or with the other: an omitted key keeps the
+// channel's current image, and only the given keys are checked. A null key
+// is refused, since an image can be replaced but not removed.
 func (s *Service) ReplaceBranding(
 	ctx context.Context,
 	req ReplaceBrandingRequest,
@@ -361,40 +365,63 @@ func (s *Service) ReplaceBranding(
 	}
 
 	id := req.Path.ID.String()
-	wanted := map[string]string{
-		"avatarKey": blob.Keys.ChannelImage(id, "avatar"),
-		"bannerKey": blob.Keys.ChannelImage(id, "banner"),
+	images := []struct {
+		name, kind string
+		key        optional.Optional[string]
+	}{
+		{"avatarKey", "avatar", req.Body.AvatarKey},
+		{"bannerKey", "banner", req.Body.BannerKey},
 	}
-	given := map[string]string{"avatarKey": req.Body.AvatarKey, "bannerKey": req.Body.BannerKey}
 
 	var problem *apierr.Problem
-	kinds := map[string]string{"avatarKey": "avatar", "bannerKey": "banner"}
-	for _, name := range []string{"avatarKey", "bannerKey"} {
-		fail := func(slug, msg string) {
-			if problem == nil {
-				problem = apierr.Validation()
-			}
-			problem = problem.Field("body", name).Fail(slug, msg, "expected", wanted[name])
+	fail := func(name, slug, msg string, extra ...any) {
+		if problem == nil {
+			problem = apierr.Validation()
 		}
+		problem = problem.Field("body", name).Fail(slug, msg, extra...)
+	}
 
-		if given[name] != wanted[name] {
-			fail("key_mismatch", "Key should be the channel's own image key")
+	// The keys to record, by kind; an absent kind is kept.
+	replaced := map[string]*string{}
+	for _, img := range images {
+		if img.key.IsNull() {
+			fail(img.name, "not_nullable", "Input should not be null")
+			continue
+		}
+		given, ok := img.key.Get()
+		if !ok {
 			continue
 		}
 
-		slug, msg, err := s.checkImage(ctx, kinds[name], wanted[name])
+		wanted := blob.Keys.ChannelImage(id, img.kind)
+		if given != wanted {
+			fail(img.name, "key_mismatch", "Key should be the channel's own image key",
+				"expected", wanted)
+			continue
+		}
+
+		slug, msg, err := s.checkImage(ctx, img.kind, wanted)
 		if err != nil {
 			return nil, err
 		}
 		if slug != "" {
-			fail(slug, msg)
+			fail(img.name, slug, msg, "expected", wanted)
+			continue
 		}
+
+		replaced[img.kind] = &wanted
 	}
 	if problem != nil {
 		return nil, problem
 	}
+	if len(replaced) == 0 {
+		// minProperties counts unknown keys too, so a body can pass it
+		// and still name neither image.
+		return nil, apierr.Validation().Field("body").
+			Fail("missing", "Give avatarKey, bannerKey or both")
+	}
 
-	c, err := s.channels.ReplaceBranding(ctx, req.Path.ID, wanted["avatarKey"], wanted["bannerKey"])
+	c, err := s.channels.ReplaceBranding(ctx, req.Path.ID, replaced["avatar"], replaced["banner"])
 	if err != nil {
 		return nil, notFound(err, "channel", req.Path.ID)
 	}

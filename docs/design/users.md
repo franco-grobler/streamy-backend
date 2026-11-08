@@ -75,7 +75,7 @@ survive a partial failure, and both behave differently in the two architectures.
 | `/channels/{id}`                  | GET    | Optional | A channel by identifier.                           |
 | `/channels/{id}`                  | PATCH  | Owner    | Update title, description, keywords, links.        |
 | `/channels/{id}/branding/uploads` | POST   | Owner    | A pre-signed URL to upload an avatar or banner to. |
-| `/channels/{id}/branding`         | PUT    | Owner    | Replace avatar and banner.                         |
+| `/channels/{id}/branding`         | PUT    | Owner    | Replace the avatar, the banner or both.            |
 | `/channels/{id}/about`            | GET    | Optional | Description, links, join date, country.            |
 | `/handles/{handle}`               | GET    | Optional | Resolve a handle such as `@streamy`.               |
 | `/handles/{handle}/available`     | GET    | Required | Check a handle before claiming it.                 |
@@ -94,15 +94,20 @@ content type (`image/jpeg`, `image/png` or `image/webp`) and the size, and
 returns the channel's own key (`blob.Keys.ChannelImage`), a `PUT` URL with the
 content type signed into it, the headers to send, and when it expires
 (`branding.uploadTTL`, 15 minutes). The client sends the image straight to
-object storage and then passes both keys to `PUT /channels/{id}/branding`. An
-avatar may be at most 6 MiB and a banner 10 MiB. A pre-signed `PUT` cannot
-enforce a size, so the declared one is advisory: `PUT /channels/{id}/branding`
-checks each stored object and rejects with `422` one that is not one of those
-image types or is over its limit, deleting it. The key always ends in `.jpg`,
-because it is derived from the channel rather than the file; the stored
-object's content type is what it is served as. Uploading replaces the image at
-the key in place, and the `?v=` version on the image URL busts caches once the
-branding is confirmed.
+object storage and then passes its key to `PUT /channels/{id}/branding`. Either
+key may be omitted, which keeps that image, so one image can be replaced without
+uploading the other again; a body must give at least one, and neither may be
+`null`, because an image can be replaced but not removed. An avatar may be at
+most 6 MiB and a banner 10 MiB. A pre-signed `PUT` cannot enforce a size, so the
+declared one is advisory: `PUT /channels/{id}/branding` checks each stored
+object and rejects with `422` one that is not one of those image types or is
+over its limit, deleting it. The key always ends in `.jpg`, because it is
+derived from the channel rather than the file; the stored object's content type
+is what it is served as. Uploading replaces the image at the key in place, and
+the `?v=` version on the image URL busts caches once the branding is confirmed.
+The avatar and banner share that version, so replacing one also gives the other
+a new URL for the same image: a cache fetches it once more, and nothing is
+served stale.
 
 `DELETE /users/me` returns `202`, not `204`. The erasure is a cascade across
 twelve modules driven by an event, and claiming it is complete when the request
@@ -131,17 +136,44 @@ audience cannot have its handle taken the moment it is freed.
 
 ### Ports provided
 
-| Operation            | Used by                                                                          |
-| -------------------- | -------------------------------------------------------------------------------- |
-| `GetChannels`        | `video`, `comments`, `feed`, `search`, `notifications`, `analytics`, `playlists` |
-| `GetChannelByHandle` | `feed`, `search`                                                                 |
-| `GetChannelForUser`  | `video`, `analytics`                                                             |
+| Operation              | Used by                                                                          |
+| ---------------------- | -------------------------------------------------------------------------------- |
+| `GetChannels`          | `video`, `comments`, `feed`, `search`, `notifications`, `analytics`, `playlists` |
+| `GetChannelByHandle`   | `feed`, `search`                                                                 |
+| `GetChannelForUser`    | `video`, `analytics`                                                             |
+| `GetViewerPreferences` | None yet                                                                         |
 
 `GetChannels` takes a slice of identifiers and returns a map. Every consumer
 uses it to hydrate a list, and a per-item version would turn a thirty-item feed
 page into thirty round trips in one architecture and thirty function calls in
 the other: a difference of two orders of magnitude that says nothing about the
 architectures and everything about the interface.
+
+`GetViewerPreferences` answers the preferences another module applies on a
+viewer's behalf. Today that is restricted mode alone; the rest of
+`ViewerPreferences` stays inside the module until a consumer needs it. A viewer
+who has never saved preferences is answered with the configured defaults, so
+no consumer has to know them. It is batched like `GetChannels`: a request path
+asks about its one viewer, and a fan-out over many viewers asks once.
+
+A caller with no answer for a signed-in viewer, because `users` is unavailable
+or holds no profile for them, applies restricted mode. The two ways of guessing
+are not equally bad. Failing safe hides some videos, for as long as the outage
+lasts, from viewers who did not ask for that; failing open shows a viewer who
+turned restricted mode on (often for a child, or on a shared device) what they
+asked not to see. It is the reasoning that makes a failed `video.IsVisibleTo`
+drop a video rather than show it, and like that rule it degrades a page rather
+than failing it. An anonymous viewer has no preferences, and nothing to ask.
+
+The answer is not cached beyond the request that asked. A viewer who turns
+restricted mode on expects the next page to reflect it, which is the argument
+that makes `recommendations.SetSuppression` a call rather than an event, and
+the read is one indexed query that can run alongside a page's first call
+rather than adding a serial hop.
+
+No module consumes it yet. Videos carry no maturity flag for restricted mode to
+filter on, and which videos it hides is a product decision still to be made.
+Until then `restrictedMode` is stored and returned, and nothing applies it.
 
 ### Ports consumed
 

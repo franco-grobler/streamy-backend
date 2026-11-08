@@ -220,8 +220,19 @@ func TestSubscriptionsAreIdempotent(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, map[uuid.UUID]bool{channel: true, other: false}, subscribed)
 
+	got, err := s.GetSubscription(ctx, subscriber, channel)
+	require.NoError(t, err)
+	assert.Equal(t, *first, *got, "the one subscription, as Subscribe returned it")
+	_, err = s.GetSubscription(ctx, subscriber, other)
+	require.ErrorIs(t, err, models.ErrNotSubscribed)
+	_, err = s.GetSubscription(ctx, other, channel)
+	require.ErrorIs(t, err, models.ErrNotSubscribed, "another viewer's is not theirs")
+
 	require.NoError(t, s.Unsubscribe(ctx, subscriber, channel))
 	require.NoError(t, s.Unsubscribe(ctx, subscriber, channel))
+
+	_, err = s.GetSubscription(ctx, subscriber, channel)
+	require.ErrorIs(t, err, models.ErrNotSubscribed, "gone once unsubscribed")
 
 	n, err = s.SubscriberCount(ctx, channel)
 	require.NoError(t, err)
@@ -394,9 +405,15 @@ func TestHistory(t *testing.T) {
 	assert.Len(t, page.Items, 3)
 
 	// Paused: views are counted, history is not written.
+	stored, err := s.HistoryPaused(ctx, viewer)
+	require.NoError(t, err)
+	assert.False(t, stored, "a viewer who never paused is recorded")
 	paused, err := s.SetHistoryPaused(ctx, viewer, true)
 	require.NoError(t, err)
 	assert.True(t, paused)
+	stored, err = s.HistoryPaused(ctx, viewer)
+	require.NoError(t, err)
+	assert.True(t, stored)
 	extra := uuid.NewV7()
 	inTx(t, db, func(tx *sql.Tx) error {
 		return s.RecordView(ctx, tx, models.View{
@@ -413,9 +430,20 @@ func TestHistory(t *testing.T) {
 	resumed, err := s.SetHistoryPaused(ctx, viewer, false)
 	require.NoError(t, err)
 	assert.False(t, resumed)
+	stored, err = s.HistoryPaused(ctx, viewer)
+	require.NoError(t, err)
+	assert.False(t, stored)
 
 	// Cleared: a view from before the clear arriving after it stays out.
+	// Clearing writes the settings row too, and leaves the setting alone.
+	_, err = s.SetHistoryPaused(ctx, viewer, true)
+	require.NoError(t, err)
 	require.NoError(t, s.ClearHistory(ctx, viewer))
+	stored, err = s.HistoryPaused(ctx, viewer)
+	require.NoError(t, err)
+	assert.True(t, stored, "clearing does not resume")
+	_, err = s.SetHistoryPaused(ctx, viewer, false)
+	require.NoError(t, err)
 	inTx(t, db, func(tx *sql.Tx) error {
 		return s.RecordView(ctx, tx, models.View{
 			VideoID: extra, ViewerID: &viewer, RecordHistory: true, OccurredAt: base,
@@ -562,6 +590,9 @@ func TestDeleteProfileCascadesThroughTheCounters(t *testing.T) {
 	page, err := s.ListHistory(ctx, gone, "", 10)
 	require.NoError(t, err)
 	assert.Empty(t, page.Items)
+	paused, err := s.HistoryPaused(ctx, gone)
+	require.NoError(t, err)
+	assert.False(t, paused, "the setting went with the account")
 
 	drift, err := s.Reconcile(ctx)
 	require.NoError(t, err)
@@ -677,6 +708,9 @@ func TestStoreFailuresAreReported(t *testing.T) {
 	require.Error(t, err)
 	_, err = s.SubscriberIDs(ctx, id, "", 1)
 	require.Error(t, err)
+	_, err = s.GetSubscription(ctx, id, id)
+	require.Error(t, err)
+	require.NotErrorIs(t, err, models.ErrNotSubscribed)
 	_, err = s.ListSubscriptions(ctx, id, "", 1)
 	require.Error(t, err)
 	_, err = s.Subscribed(ctx, id, []uuid.UUID{id})
@@ -686,6 +720,8 @@ func TestStoreFailuresAreReported(t *testing.T) {
 	require.Error(t, s.DeleteHistoryEntry(ctx, id, id))
 	require.Error(t, s.ClearHistory(ctx, id))
 	_, err = s.SetHistoryPaused(ctx, id, true)
+	require.Error(t, err)
+	_, err = s.HistoryPaused(ctx, id)
 	require.Error(t, err)
 	_, err = s.Reconcile(ctx)
 	require.Error(t, err)

@@ -1,16 +1,17 @@
 type: object
 description: |
-  Avatar and banner, replaced together. The images themselves are uploaded to
-  object storage; this carries the resulting keys. See docs/design/storage.md.
-required:
-  - avatarKey
-  - bannerKey
+  The channel's avatar, its banner, or both. The images themselves are
+  uploaded to object storage; this carries the resulting keys. See
+  docs/design/storage.md. An omitted key keeps that image, so one image
+  can be replaced alone, but at least one key must be given. Neither may
+  be `null`: an image can be replaced but not removed.
+minProperties: 1
 properties:
   avatarKey:
     type: string
-    description: Object key of the avatar image.
+    description: Object key of the avatar image. Omit it to keep the avatar.
     minLength: 1
   bannerKey:
     type: string
-    description: Object key of the banner image.
+    description: Object key of the banner image. Omit it to keep the banner.
     minLength: 1

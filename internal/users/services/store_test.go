@@ -2,6 +2,7 @@ package services_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"testing"
 	"time"
@@ -187,6 +188,38 @@ func TestPreferences(t *testing.T) {
 	got, err = f.store.GetPreferences(ctx, p.ID)
 	require.NoError(t, err)
 	assert.Equal(t, bare, *got)
+}
+
+func TestRestrictedModes(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	unsaved := f.register(t, "ada", nil)
+	on := f.register(t, "bob", nil)
+	off := f.register(t, "cy", nil)
+	unknown := uuid.NewV7()
+
+	_, err := f.store.ReplacePreferences(ctx, on.ID,
+		models.Preferences{Language: "en", Region: "GB", RestrictedMode: true})
+	require.NoError(t, err)
+	_, err = f.store.ReplacePreferences(ctx, off.ID,
+		models.Preferences{Language: "en", Region: "GB", RestrictedMode: false})
+	require.NoError(t, err)
+
+	ids := []uuid.UUID{unsaved.ID, on.ID, off.ID, on.ID, unknown}
+
+	got, err := f.store.RestrictedModes(ctx, ids, false)
+	require.NoError(t, err)
+	assert.Equal(t, map[uuid.UUID]bool{unsaved.ID: false, on.ID: true, off.ID: false}, got,
+		"a duplicate collapses and a viewer with no profile is absent")
+
+	got, err = f.store.RestrictedModes(ctx, ids, true)
+	require.NoError(t, err)
+	assert.Equal(t, map[uuid.UUID]bool{unsaved.ID: true, on.ID: true, off.ID: false}, got,
+		"the fallback applies only to a viewer who never saved preferences")
+
+	got, err = f.store.RestrictedModes(ctx, []uuid.UUID{unknown}, true)
+	require.NoError(t, err)
+	assert.Empty(t, got, "no profile at all")
 }
 
 func TestCreateChannel(t *testing.T) {
@@ -395,7 +428,7 @@ func TestReplaceBranding(t *testing.T) {
 	c, err := f.store.CreateChannel(ctx, ada.ID, models.NewChannel{Handle: "@ada", Title: "Ada"})
 	require.NoError(t, err)
 
-	branded, err := f.store.ReplaceBranding(ctx, c.ID, "avatar-key", "banner-key")
+	branded, err := f.store.ReplaceBranding(ctx, c.ID, ptr("avatar-key"), ptr("banner-key"))
 	require.NoError(t, err)
 	require.NotNil(t, branded.Avatar)
 	require.NotNil(t, branded.Banner)
@@ -416,8 +449,76 @@ func TestReplaceBranding(t *testing.T) {
 		userscontract.ChannelField_CHANNEL_FIELD_BANNER,
 	}, updates[0].GetChangedFields())
 
-	_, err = f.store.ReplaceBranding(ctx, uuid.NewV7(), "a", "b")
+	_, err = f.store.ReplaceBranding(ctx, uuid.NewV7(), ptr("a"), ptr("b"))
 	require.ErrorIs(t, err, models.ErrNotFound)
+}
+
+func TestReplaceBrandingOneImage(t *testing.T) {
+	f := newFixture(t)
+	ctx := t.Context()
+	ada := f.register(t, "ada", nil)
+	c, err := f.store.CreateChannel(ctx, ada.ID, models.NewChannel{Handle: "@ada", Title: "Ada"})
+	require.NoError(t, err)
+
+	// The first image a channel sets leaves the other unset.
+	avatarOnly, err := f.store.ReplaceBranding(ctx, c.ID, ptr("avatar-key"), nil)
+	require.NoError(t, err)
+	require.NotNil(t, avatarOnly.Avatar)
+	assert.Equal(t, "avatar-key", avatarOnly.Avatar.Key)
+	assert.Nil(t, avatarOnly.Banner, "no banner until one is set")
+
+	// A later banner keeps the avatar.
+	both, err := f.store.ReplaceBranding(ctx, c.ID, nil, ptr("banner-key"))
+	require.NoError(t, err)
+	require.NotNil(t, both.Avatar)
+	require.NotNil(t, both.Banner)
+	assert.Equal(t, "avatar-key", both.Avatar.Key, "an omitted image is kept")
+	assert.Equal(t, "banner-key", both.Banner.Key)
+	assert.False(t, both.Banner.Version.Before(avatarOnly.Avatar.Version))
+
+	updates := userstest.Only[userscontract.UsersChannelUpdated](t,
+		userstest.Events(t, f.db), userscontract.SubjectChannelUpdated)
+	require.Len(t, updates, 2)
+	assert.Equal(t, []userscontract.ChannelField{userscontract.ChannelField_CHANNEL_FIELD_AVATAR},
+		updates[0].GetChangedFields(), "only the image replaced is news")
+	assert.Equal(t, []userscontract.ChannelField{userscontract.ChannelField_CHANNEL_FIELD_BANNER},
+		updates[1].GetChangedFields())
+
+	// Naming neither image is a caller's mistake, refused before any write.
+	_, err = f.store.ReplaceBranding(ctx, c.ID, nil, nil)
+	require.Error(t, err)
+	assert.Len(t, userstest.Only[userscontract.UsersChannelUpdated](t,
+		userstest.Events(t, f.db), userscontract.SubjectChannelUpdated), 2,
+		"nothing more was published")
+}
+
+// A write that fails rolls the replacement back, its event included.
+func TestReplaceBrandingWriteFailures(t *testing.T) {
+	sabotage := map[string]string{
+		"update": `alter table users.channels rename column banner_key to banner_gone`,
+		"event":  `alter table users.outbox rename to outbox_gone`,
+	}
+
+	for name, statement := range sabotage {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			ada := f.register(t, "ada", nil)
+			c, err := f.store.CreateChannel(t.Context(), ada.ID,
+				models.NewChannel{Handle: "@ada", Title: "Ada"})
+			require.NoError(t, err)
+			f.db.MustExec(t, statement)
+
+			_, err = f.store.ReplaceBranding(t.Context(), c.ID, ptr("avatar-key"), nil)
+			require.Error(t, err)
+			assert.NotErrorIs(t, err, models.ErrNotFound)
+
+			var avatar sql.NullString
+			require.NoError(t, f.db.QueryRowContext(t.Context(),
+				`select avatar_key from users.channels where id = $1`, c.ID.String(),
+			).Scan(&avatar))
+			assert.False(t, avatar.Valid, "nothing was recorded")
+		})
+	}
 }
 
 // A closed database stands in for one that has gone away: every query fails
@@ -440,8 +541,9 @@ func TestStoreDatabaseFailures(t *testing.T) {
 	)
 	_, failures["GetChannel"] = f.store.GetChannel(ctx, id)
 	_, failures["GetChannels"] = f.store.GetChannels(ctx, []uuid.UUID{id})
+	_, failures["RestrictedModes"] = f.store.RestrictedModes(ctx, []uuid.UUID{id}, false)
 	_, failures["UpdateChannel"] = f.store.UpdateChannel(ctx, id, models.ChannelUpdate{})
-	_, failures["ReplaceBranding"] = f.store.ReplaceBranding(ctx, id, "a", "b")
+	_, failures["ReplaceBranding"] = f.store.ReplaceBranding(ctx, id, ptr("a"), ptr("b"))
 	failures["CheckHandle"] = f.store.CheckHandle(ctx, "@abc")
 
 	for name, err := range failures {
@@ -450,6 +552,11 @@ func TestStoreDatabaseFailures(t *testing.T) {
 			assert.False(t, errors.Is(err, models.ErrNotFound))
 		})
 	}
+
+	// Nobody to ask about is answered without the database.
+	none, err := f.store.RestrictedModes(ctx, nil, false)
+	require.NoError(t, err)
+	assert.Empty(t, none)
 }
 
 func TestHandleHelpers(t *testing.T) {

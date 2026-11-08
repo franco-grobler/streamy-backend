@@ -389,11 +389,6 @@ func (getVideoTrafficSourcesResponseItemsItem GetVideoTrafficSourcesResponseItem
 	for _, name := range getVideoTrafficSourcesResponseItemsItem.missingFields {
 		v.Field(name).Fail("missing", "Field required")
 	}
-	if !validate.Absent(getVideoTrafficSourcesResponseItemsItem.missingFields, "source") {
-		if !validate.OneOfString(string(getVideoTrafficSourcesResponseItemsItem.Source), "feed", "search", "related", "playlist", "channel-page", "external") {
-			v.Field("source").Fail("enum", "Input should be one of \"feed\", \"search\", \"related\", \"playlist\", \"channel-page\", \"external\"")
-		}
-	}
 }
 
 // Validate checks GetVideoDemographicsResponseGeographyItem against the
@@ -442,16 +437,5 @@ func (getChannelOverviewResponsePeriodGranularity GetChannelOverviewResponsePeri
 	}
 	if !validate.OneOfString(string(getChannelOverviewResponsePeriodGranularity), "hour", "day") {
 		v.Fail("enum", "Input should be one of \"hour\", \"day\"")
-	}
-}
-
-// Validate checks GetVideoTrafficSourcesResponseItemsItemSource against the
-// constraints in the specification.
-func (getVideoTrafficSourcesResponseItemsItemSource GetVideoTrafficSourcesResponseItemsItemSource) Validate(v *validate.V) {
-	if !getVideoTrafficSourcesResponseItemsItemSource.Valid() {
-		v.Fail("enum", "Input should be one of feed, search, related, playlist, channel-page, external")
-	}
-	if !validate.OneOfString(string(getVideoTrafficSourcesResponseItemsItemSource), "feed", "search", "related", "playlist", "channel-page", "external") {
-		v.Fail("enum", "Input should be one of \"feed\", \"search\", \"related\", \"playlist\", \"channel-page\", \"external\"")
 	}
 }

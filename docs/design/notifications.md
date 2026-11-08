@@ -81,6 +81,11 @@ counter rather than a count over the inbox table.
 level of its own: one the viewer never set, or `DELETE` reset, follows their
 default level.
 
+A notification's kind is one of an open set. The specification lists today's
+kinds in `x-extensible-enum` rather than `enum`, and a new one ships without a
+version change, so a client built before it shows the entry plainly instead of
+failing the inbox page that holds it.
+
 ### Models
 
 | Model                    | Description                                                   |

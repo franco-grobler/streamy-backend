@@ -38,6 +38,9 @@ type Subscriptions interface {
 		cursor string,
 		limit int,
 	) (Page[uuid.UUID], error)
+	// GetSubscription returns the subscriber's subscription to one channel,
+	// or ErrNotSubscribed when there is none.
+	GetSubscription(ctx context.Context, subscriber, channel uuid.UUID) (*Subscription, error)
 	// ListSubscriptions is the subscriber's own list, newest first.
 	ListSubscriptions(
 		ctx context.Context,
@@ -67,4 +70,6 @@ type History interface {
 	ClearHistory(ctx context.Context, viewer uuid.UUID) error
 	// SetHistoryPaused stores the setting and returns it.
 	SetHistoryPaused(ctx context.Context, viewer uuid.UUID, paused bool) (bool, error)
+	// HistoryPaused reads the setting: false for a viewer who never set it.
+	HistoryPaused(ctx context.Context, viewer uuid.UUID) (bool, error)
 }

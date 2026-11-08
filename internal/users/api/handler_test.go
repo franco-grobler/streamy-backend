@@ -72,6 +72,9 @@ type fakeStore struct {
 	lastChannelUpdate models.ChannelUpdate
 	handleErr         error
 	err               error
+
+	// lastBranding is the avatar and banner keys last recorded.
+	lastBranding [2]*string
 }
 
 func newFakeStore() *fakeStore {
@@ -184,15 +187,20 @@ func (f *fakeStore) UpdateChannel(
 func (f *fakeStore) ReplaceBranding(
 	ctx context.Context,
 	id uuid.UUID,
-	avatar, banner string,
+	avatar, banner *string,
 ) (*models.Channel, error) {
 	c, err := f.GetChannel(ctx, id)
 	if err != nil {
 		return nil, err
 	}
+	f.lastBranding = [2]*string{avatar, banner}
 	now := time.UnixMilli(1_700_000_000_000)
-	c.Avatar = &models.Image{Key: avatar, Version: now}
-	c.Banner = &models.Image{Key: banner, Version: now}
+	if avatar != nil {
+		c.Avatar = &models.Image{Key: *avatar, Version: now}
+	}
+	if banner != nil {
+		c.Banner = &models.Image{Key: *banner, Version: now}
+	}
 	return c, nil
 }
 
@@ -717,9 +725,97 @@ func TestReplaceBranding(t *testing.T) {
 	stranger := uuid.NewV7()
 	code, _ = h.do(t, http.MethodPut, path, branding, &stranger)
 	assert.Equal(t, http.StatusForbidden, code)
+}
 
-	code, _ = h.do(t, http.MethodPut, path, map[string]any{"avatarKey": avatar}, &owner)
-	assert.Equal(t, http.StatusUnprocessableEntity, code, "both images are required")
+func TestReplaceBrandingOneImage(t *testing.T) {
+	h := newHarness(t)
+	owner := h.withProfile(nil)
+	c := h.withChannel(owner)
+	path := "/channels/" + c.ID.String() + "/branding"
+	avatar := blob.Keys.ChannelImage(c.ID.String(), "avatar")
+	banner := blob.Keys.ChannelImage(c.ID.String(), "banner")
+
+	// Only the avatar is uploaded: a banner that was never sent is not
+	// looked for.
+	_, err := h.images.Put(t.Context(), avatar, strings.NewReader("jpeg"),
+		blob.PutOptions{ContentType: "image/jpeg", Size: 4})
+	require.NoError(t, err)
+
+	code, body := h.do(t, http.MethodPut, path, map[string]any{"avatarKey": avatar}, &owner)
+	require.Equal(t, http.StatusOK, code, body)
+	assert.Equal(t, "http://cdn.test/blob/"+avatar+"?v=1700000000000", body["avatarUrl"])
+	assert.NotContains(t, body, "bannerUrl", "the channel had no banner and still has none")
+	require.NotNil(t, h.store.lastBranding[0])
+	assert.Equal(t, avatar, *h.store.lastBranding[0])
+	assert.Nil(t, h.store.lastBranding[1], "an omitted key keeps the image")
+
+	_, err = h.images.Put(t.Context(), banner, strings.NewReader("png"),
+		blob.PutOptions{ContentType: "image/png", Size: 3})
+	require.NoError(t, err)
+
+	code, body = h.do(t, http.MethodPut, path, map[string]any{"bannerKey": banner}, &owner)
+	require.Equal(t, http.StatusOK, code, body)
+	assert.Equal(t, "http://cdn.test/blob/"+banner+"?v=1700000000000", body["bannerUrl"])
+	assert.Contains(t, body, "avatarUrl", "the avatar is kept")
+	assert.Nil(t, h.store.lastBranding[0])
+	require.NotNil(t, h.store.lastBranding[1])
+	assert.Equal(t, banner, *h.store.lastBranding[1])
+
+	// A lone key is still checked: another channel's is refused.
+	other := blob.Keys.ChannelImage(uuid.NewV7().String(), "banner")
+	code, body = h.do(t, http.MethodPut, path, map[string]any{"bannerKey": other}, &owner)
+	require.Equal(t, http.StatusUnprocessableEntity, code, body)
+	assert.Contains(t, mustJSON(t, body), "key_mismatch")
+}
+
+func TestReplaceBrandingRefusals(t *testing.T) {
+	h := newHarness(t)
+	owner := h.withProfile(nil)
+	c := h.withChannel(owner)
+	path := "/channels/" + c.ID.String() + "/branding"
+	avatar := blob.Keys.ChannelImage(c.ID.String(), "avatar")
+	_, err := h.images.Put(t.Context(), avatar, strings.NewReader("jpeg"),
+		blob.PutOptions{ContentType: "image/jpeg", Size: 4})
+	require.NoError(t, err)
+
+	cases := map[string]struct {
+		body map[string]any
+		slug string
+		loc  []any
+	}{
+		"no keys":       {map[string]any{}, "too_short", []any{"body"}},
+		"only unknowns": {map[string]any{"logoKey": avatar}, "missing", []any{"body"}},
+		"null avatar": {
+			map[string]any{"avatarKey": nil},
+			"not_nullable",
+			[]any{"body", "avatarKey"},
+		},
+		"null banner": {
+			map[string]any{"avatarKey": avatar, "bannerKey": nil},
+			"not_nullable",
+			[]any{"body", "bannerKey"},
+		},
+		"empty key": {
+			map[string]any{"avatarKey": ""},
+			"string_too_short",
+			[]any{"body", "avatarKey"},
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			h.store.lastBranding = [2]*string{}
+
+			code, body := h.do(t, http.MethodPut, path, tc.body, &owner)
+			require.Equal(t, http.StatusUnprocessableEntity, code, body)
+
+			errs, _ := body["errors"].([]any)
+			require.Len(t, errs, 1, body)
+			first, _ := errs[0].(map[string]any)
+			assert.Equal(t, tc.slug, first["type"])
+			assert.Equal(t, tc.loc, first["loc"])
+			assert.Equal(t, [2]*string{}, h.store.lastBranding, "nothing recorded")
+		})
+	}
 }
 
 func TestReplaceBrandingStorageFailure(t *testing.T) {

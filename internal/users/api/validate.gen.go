@@ -282,16 +282,16 @@ func (updateChannelBody UpdateChannelBody) Validate(v *validate.V) {
 // Validate checks ReplaceBrandingBody against the constraints in the
 // specification.
 func (replaceBrandingBody ReplaceBrandingBody) Validate(v *validate.V) {
-	for _, name := range replaceBrandingBody.missingFields {
-		v.Field(name).Fail("missing", "Field required")
+	if replaceBrandingBody.propertyCount < 1 {
+		v.Fail("too_short", "Object should have at least 1 property", "min_length", 1)
 	}
-	if !validate.Absent(replaceBrandingBody.missingFields, "avatarKey") {
-		if utf8.RuneCountInString(string(replaceBrandingBody.AvatarKey)) < 1 {
+	if val, ok := replaceBrandingBody.AvatarKey.Get(); ok {
+		if utf8.RuneCountInString(string(val)) < 1 {
 			v.Field("avatarKey").Fail("string_too_short", "String should have at least 1 character", "min_length", 1)
 		}
 	}
-	if !validate.Absent(replaceBrandingBody.missingFields, "bannerKey") {
-		if utf8.RuneCountInString(string(replaceBrandingBody.BannerKey)) < 1 {
+	if val, ok := replaceBrandingBody.BannerKey.Get(); ok {
+		if utf8.RuneCountInString(string(val)) < 1 {
 			v.Field("bannerKey").Fail("string_too_short", "String should have at least 1 character", "min_length", 1)
 		}
 	}

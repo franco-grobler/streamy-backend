@@ -75,7 +75,7 @@ func decodeCursor(cursor string) (*uuid.UUID, error) {
 func toNotification(n models.Notification, d models.Display) MarkReadResponse {
 	out := MarkReadResponse{
 		Model:     schemas.Model{ID: n.ID},
-		Kind:      MarkReadResponseKind(n.Kind),
+		Kind:      string(n.Kind),
 		Read:      n.Read(),
 		CreatedAt: n.CreatedAt,
 		VideoID:   optional.FromPtr(n.VideoID),

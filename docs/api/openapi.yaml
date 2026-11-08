@@ -1741,7 +1741,24 @@ paths:
                                             properties:
                                                 source:
                                                     type: string
-                                                    enum: [feed, search, related, playlist, channel-page, external]
+                                                    description: |
+                                                        Where the views came from, as one of an open set of sources.
+
+                                                        The sources today are the surfaces a viewer clicks a video on
+                                                        (`feed`, `search`, `related`, `playlist` and `channel-page`), and
+                                                        `external` for views no click on the platform led to, as
+                                                        `x-extensible-enum` lists them.
+
+                                                        A new source is added without a version change, so a client must
+                                                        accept one it does not know and show it under the name it arrived
+                                                        with, rather than reject the report.
+                                                    x-extensible-enum:
+                                                        - feed
+                                                        - search
+                                                        - related
+                                                        - playlist
+                                                        - channel-page
+                                                        - external
                                                 views:
                                                     type: integer
                                                     format: int64
@@ -6311,6 +6328,89 @@ paths:
                                                 type: string
             security:
                 - bearerAuth: []
+        get:
+            tags: [Engagement service]
+            summary: The caller's subscription to a channel
+            description: |
+                Whether the caller subscribes to this one channel, answered without
+                listing every subscription they hold. The subscription when they do, and
+                a 404 whose `resource` is `subscription` when they do not.
+
+                The channel is not looked up, as subscribing does not look it up either:
+                a channel that does not exist has no subscribers, so it is answered with
+                the same 404.
+            operationId: getSubscription
+            responses:
+                "200":
+                    description: The caller subscribes to the channel.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                description: |
+                                    A viewer's subscription to a channel. Subscriptions live here rather than in
+                                    `users` because a subscription is not a property of a channel; it is a
+                                    relationship created by a viewer, written at viewer scale rather than channel
+                                    scale.
+
+                                    It carries no notification level. A subscription and a bell level look like
+                                    one fact and are two: this module owns the relationship, and
+                                    `notifications` owns the delivery preference, which only means anything to
+                                    the module doing the delivering. A client that wants both asks both.
+                                allOf:
+                                    - $ref: '#/components/schemas/Model'
+                                    - type: object
+                                      required:
+                                        - channelId
+                                        - subscribedAt
+                                      properties:
+                                        channelId:
+                                            $ref: '#/components/schemas/UUID'
+                                        subscribedAt:
+                                            type: string
+                                            format: date-time
+                "401":
+                    description: The caller is not authenticated.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                description: A structured error response.
+                                required:
+                                    - message
+                                properties:
+                                    message:
+                                        type: string
+                                    fields:
+                                        type: object
+                                        description: Field specific validation messages, keyed by field name.
+                                        additionalProperties:
+                                            type: array
+                                            items:
+                                                type: string
+                "404":
+                    description: |
+                        The caller does not subscribe to the channel. The problem's `resource`
+                        is `subscription`.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                description: A structured error response.
+                                required:
+                                    - message
+                                properties:
+                                    message:
+                                        type: string
+                                    fields:
+                                        type: object
+                                        description: Field specific validation messages, keyed by field name.
+                                        additionalProperties:
+                                            type: array
+                                            items:
+                                                type: string
+            security:
+                - bearerAuth: []
     /channels/{id}/subscribers:
         parameters:
             - name: id
@@ -6715,6 +6815,48 @@ paths:
                                             type: array
                                             items:
                                                 type: string
+                "401":
+                    description: The caller is not authenticated.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                description: A structured error response.
+                                required:
+                                    - message
+                                properties:
+                                    message:
+                                        type: string
+                                    fields:
+                                        type: object
+                                        description: Field specific validation messages, keyed by field name.
+                                        additionalProperties:
+                                            type: array
+                                            items:
+                                                type: string
+            security:
+                - bearerAuth: []
+        get:
+            tags: [Engagement service]
+            summary: Whether watch history is being recorded
+            description: |
+                The setting `PUT` stores, so a history page can say on opening whether
+                recording is paused and offer the opposite. A viewer who has never paused
+                is being recorded, so `paused` is false until they do.
+            operationId: getHistoryPaused
+            responses:
+                "200":
+                    description: The stored setting.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                description: Whether history is being recorded for this viewer.
+                                required:
+                                    - paused
+                                properties:
+                                    paused:
+                                        type: boolean
                 "401":
                     description: The caller is not authenticated.
                     content:
@@ -7562,9 +7704,17 @@ paths:
                                                     kind:
                                                         type: string
                                                         description: |
-                                                            What happened. Each kind is produced by one consumed event: a publication, a
-                                                            comment, a flag, a failed encode, or a new subscriber.
-                                                        enum:
+                                                            What happened, as one of an open set of kinds.
+
+                                                            Each kind is produced by one consumed event: a publication, a comment, a
+                                                            flag, a failed encode, or a new subscriber. The kinds today are
+                                                            `video-published`, `comment-reply`, `comment-on-video`, `comment-flagged`,
+                                                            `transcode-failed` and `new-subscriber`, as `x-extensible-enum` lists them.
+
+                                                            A new kind is added without a version change, so a client must accept one it
+                                                            does not know and show the entry plainly, by its title and body, rather than
+                                                            reject the page that holds it.
+                                                        x-extensible-enum:
                                                             - video-published
                                                             - comment-reply
                                                             - comment-on-video
@@ -7807,9 +7957,17 @@ paths:
                                         kind:
                                             type: string
                                             description: |
-                                                What happened. Each kind is produced by one consumed event: a publication, a
-                                                comment, a flag, a failed encode, or a new subscriber.
-                                            enum:
+                                                What happened, as one of an open set of kinds.
+
+                                                Each kind is produced by one consumed event: a publication, a comment, a
+                                                flag, a failed encode, or a new subscriber. The kinds today are
+                                                `video-published`, `comment-reply`, `comment-on-video`, `comment-flagged`,
+                                                `transcode-failed` and `new-subscriber`, as `x-extensible-enum` lists them.
+
+                                                A new kind is added without a version change, so a client must accept one it
+                                                does not know and show the entry plainly, by its title and body, rather than
+                                                reject the page that holds it.
+                                            x-extensible-enum:
                                                 - video-published
                                                 - comment-reply
                                                 - comment-on-video
@@ -13740,6 +13898,13 @@ paths:
                                         maxLength: 2
                                     restrictedMode:
                                         type: boolean
+                                        description: |
+                                            Stored and returned, but not applied yet.
+
+                                            Videos carry no maturity flag for it to filter on, so search, the feeds,
+                                            recommendations, playlists and playback list and play the same videos
+                                            whether it is on or off. A client should not present it as hiding
+                                            anything until this description says otherwise.
                                     autoplay:
                                         type: boolean
                                     defaultQuality:
@@ -13806,6 +13971,13 @@ paths:
                                     maxLength: 2
                                 restrictedMode:
                                     type: boolean
+                                    description: |
+                                        Stored and returned, but not applied yet.
+
+                                        Videos carry no maturity flag for it to filter on, so search, the feeds,
+                                        recommendations, playlists and playback list and play the same videos
+                                        whether it is on or off. A client should not present it as hiding
+                                        anything until this description says otherwise.
                                 autoplay:
                                     type: boolean
                                 defaultQuality:
@@ -13845,6 +14017,13 @@ paths:
                                         maxLength: 2
                                     restrictedMode:
                                         type: boolean
+                                        description: |
+                                            Stored and returned, but not applied yet.
+
+                                            Videos carry no maturity flag for it to filter on, so search, the feeds,
+                                            recommendations, playlists and playback list and play the same videos
+                                            whether it is on or off. A client should not present it as hiding
+                                            anything until this description says otherwise.
                                     autoplay:
                                         type: boolean
                                     defaultQuality:
@@ -14385,7 +14564,11 @@ paths:
                 $ref: '#/components/schemas/UUID'
         put:
             tags: [Users service]
-            summary: Replace a channel's avatar and banner
+            summary: Replace a channel's avatar, banner or both
+            description: |
+                Records the images uploaded through
+                `POST /channels/{id}/branding/uploads`. Only the images whose keys are
+                given are checked and replaced; an omitted one is kept as it is.
             operationId: replaceBranding
             requestBody:
                 required: true
@@ -14394,19 +14577,20 @@ paths:
                         schema:
                             type: object
                             description: |
-                                Avatar and banner, replaced together. The images themselves are uploaded to
-                                object storage; this carries the resulting keys. See docs/design/storage.md.
-                            required:
-                                - avatarKey
-                                - bannerKey
+                                The channel's avatar, its banner, or both. The images themselves are
+                                uploaded to object storage; this carries the resulting keys. See
+                                docs/design/storage.md. An omitted key keeps that image, so one image
+                                can be replaced alone, but at least one key must be given. Neither may
+                                be `null`: an image can be replaced but not removed.
+                            minProperties: 1
                             properties:
                                 avatarKey:
                                     type: string
-                                    description: Object key of the avatar image.
+                                    description: Object key of the avatar image. Omit it to keep the avatar.
                                     minLength: 1
                                 bannerKey:
                                     type: string
-                                    description: Object key of the banner image.
+                                    description: Object key of the banner image. Omit it to keep the banner.
                                     minLength: 1
             responses:
                 "200":
@@ -14527,6 +14711,29 @@ paths:
                                                 type: string
                 "404":
                     description: No such channel.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                description: A structured error response.
+                                required:
+                                    - message
+                                properties:
+                                    message:
+                                        type: string
+                                    fields:
+                                        type: object
+                                        description: Field specific validation messages, keyed by field name.
+                                        additionalProperties:
+                                            type: array
+                                            items:
+                                                type: string
+                "422":
+                    description: |
+                        The body failed validation: it gives neither key, a `null` key, or
+                        a key that is not the channel's own. Or a given image was not
+                        uploaded, is not a JPEG, PNG or WebP image, or is larger than its
+                        kind allows.
                     content:
                         application/json:
                             schema:
