@@ -78,6 +78,11 @@ likely to behave differently under load.
 Every reporting endpoint takes a period and a granularity, and is authorised
 against the owning channel: a creator sees their own figures and nobody else's.
 
+A traffic source is one of an open set. The specification lists today's sources
+in `x-extensible-enum` rather than `enum`, and a new one ships without a version
+change, so a client built before it shows the new source under its name instead
+of failing the whole report.
+
 `POST /analytics/events` is the only public write, and exists for things the
 server cannot observe: a feed impression, a thumbnail click. It is rate-limited
 per client, validated against a small closed set of event kinds, and never

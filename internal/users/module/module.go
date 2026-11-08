@@ -43,6 +43,8 @@ type Module struct {
 	store    *services.Store
 	accounts *services.Accounts
 	handler  api.Handler
+	// defaults are the preferences of a viewer who has never saved any.
+	defaults models.Preferences
 }
 
 var _ platform.Module = (*Module)(nil)
@@ -105,6 +107,7 @@ func New(config users.Config, deps platform.Deps, ports Ports) (*Module, error) 
 		accounts: accounts,
 		handler: api.NewService(accounts, store, store, deps.Blob, deps.Auth, defaults,
 			api.WithUploadTTL(config.Branding.UploadTTL)),
+		defaults: defaults,
 	}, nil
 }
 
@@ -174,5 +177,5 @@ func (m *Module) sweep(ctx context.Context) {
 
 // Port is the local adapter other modules call users through.
 func (m *Module) Port() userscontract.Port {
-	return NewPort(m.store, m.deps.Blob)
+	return NewPort(m.store, m.store, m.deps.Blob, m.defaults)
 }

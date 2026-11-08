@@ -1741,7 +1741,24 @@ paths:
                                             properties:
                                                 source:
                                                     type: string
-                                                    enum: [feed, search, related, playlist, channel-page, external]
+                                                    description: |
+                                                        Where the views came from, as one of an open set of sources.
+
+                                                        The sources today are the surfaces a viewer clicks a video on
+                                                        (`feed`, `search`, `related`, `playlist` and `channel-page`), and
+                                                        `external` for views no click on the platform led to, as
+                                                        `x-extensible-enum` lists them.
+
+                                                        A new source is added without a version change, so a client must
+                                                        accept one it does not know and show it under the name it arrived
+                                                        with, rather than reject the report.
+                                                    x-extensible-enum:
+                                                        - feed
+                                                        - search
+                                                        - related
+                                                        - playlist
+                                                        - channel-page
+                                                        - external
                                                 views:
                                                     type: integer
                                                     format: int64
@@ -7562,9 +7579,17 @@ paths:
                                                     kind:
                                                         type: string
                                                         description: |
-                                                            What happened. Each kind is produced by one consumed event: a publication, a
-                                                            comment, a flag, a failed encode, or a new subscriber.
-                                                        enum:
+                                                            What happened, as one of an open set of kinds.
+
+                                                            Each kind is produced by one consumed event: a publication, a comment, a
+                                                            flag, a failed encode, or a new subscriber. The kinds today are
+                                                            `video-published`, `comment-reply`, `comment-on-video`, `comment-flagged`,
+                                                            `transcode-failed` and `new-subscriber`, as `x-extensible-enum` lists them.
+
+                                                            A new kind is added without a version change, so a client must accept one it
+                                                            does not know and show the entry plainly, by its title and body, rather than
+                                                            reject the page that holds it.
+                                                        x-extensible-enum:
                                                             - video-published
                                                             - comment-reply
                                                             - comment-on-video
@@ -7807,9 +7832,17 @@ paths:
                                         kind:
                                             type: string
                                             description: |
-                                                What happened. Each kind is produced by one consumed event: a publication, a
-                                                comment, a flag, a failed encode, or a new subscriber.
-                                            enum:
+                                                What happened, as one of an open set of kinds.
+
+                                                Each kind is produced by one consumed event: a publication, a comment, a
+                                                flag, a failed encode, or a new subscriber. The kinds today are
+                                                `video-published`, `comment-reply`, `comment-on-video`, `comment-flagged`,
+                                                `transcode-failed` and `new-subscriber`, as `x-extensible-enum` lists them.
+
+                                                A new kind is added without a version change, so a client must accept one it
+                                                does not know and show the entry plainly, by its title and body, rather than
+                                                reject the page that holds it.
+                                            x-extensible-enum:
                                                 - video-published
                                                 - comment-reply
                                                 - comment-on-video
@@ -13660,6 +13693,13 @@ paths:
                                         maxLength: 2
                                     restrictedMode:
                                         type: boolean
+                                        description: |
+                                            Stored and returned, but not applied yet.
+
+                                            Videos carry no maturity flag for it to filter on, so search, the feeds,
+                                            recommendations, playlists and playback list and play the same videos
+                                            whether it is on or off. A client should not present it as hiding
+                                            anything until this description says otherwise.
                                     autoplay:
                                         type: boolean
                                     defaultQuality:
@@ -13726,6 +13766,13 @@ paths:
                                     maxLength: 2
                                 restrictedMode:
                                     type: boolean
+                                    description: |
+                                        Stored and returned, but not applied yet.
+
+                                        Videos carry no maturity flag for it to filter on, so search, the feeds,
+                                        recommendations, playlists and playback list and play the same videos
+                                        whether it is on or off. A client should not present it as hiding
+                                        anything until this description says otherwise.
                                 autoplay:
                                     type: boolean
                                 defaultQuality:
@@ -13765,6 +13812,13 @@ paths:
                                         maxLength: 2
                                     restrictedMode:
                                         type: boolean
+                                        description: |
+                                            Stored and returned, but not applied yet.
+
+                                            Videos carry no maturity flag for it to filter on, so search, the feeds,
+                                            recommendations, playlists and playback list and play the same videos
+                                            whether it is on or off. A client should not present it as hiding
+                                            anything until this description says otherwise.
                                     autoplay:
                                         type: boolean
                                     defaultQuality:

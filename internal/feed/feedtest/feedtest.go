@@ -231,6 +231,10 @@ func (v *Video) Hide(id string) {
 
 // Users fakes the users port.
 type Users struct {
+	// Embedded for the operations this module does not consume, such as
+	// GetViewerPreferences: calling one panics.
+	userscontract.Port
+
 	counter
 
 	Channels map[string]*userscontract.Channel

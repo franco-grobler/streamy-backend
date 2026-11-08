@@ -25,8 +25,14 @@ type PublicURLs interface {
 }
 
 // NewPort returns the published contract over the module's own service.
-func NewPort(channels models.Channels, images PublicURLs) userscontract.Port {
-	return port{channels: channels, images: images}
+// defaults are the preferences of a viewer who has never saved any.
+func NewPort(
+	channels models.Channels,
+	viewers models.Viewers,
+	images PublicURLs,
+	defaults models.Preferences,
+) userscontract.Port {
+	return port{channels: channels, viewers: viewers, images: images, defaults: defaults}
 }
 
 // port implements the published contract. Failures are gRPC status errors,
@@ -35,7 +41,9 @@ func NewPort(channels models.Channels, images PublicURLs) userscontract.Port {
 // not count against the caller's circuit breaker.
 type port struct {
 	channels models.Channels
+	viewers  models.Viewers
 	images   PublicURLs
+	defaults models.Preferences
 }
 
 // GetChannels hydrates a list of channels in one call.
@@ -50,17 +58,9 @@ func (p port) GetChannels(
 	)
 	defer span.End()
 
-	seen := make(map[uuid.UUID]bool, len(req.GetChannelIds()))
-	ids := make([]uuid.UUID, 0, len(req.GetChannelIds()))
-	for _, raw := range req.GetChannelIds() {
-		id, err := uuid.Parse(raw)
-		if err != nil {
-			return nil, status.Errorf(codes.InvalidArgument, "channel_ids: %q is not a UUID", raw)
-		}
-		if !seen[id] {
-			seen[id] = true
-			ids = append(ids, id)
-		}
+	ids, err := parseIDs("channel_ids", req.GetChannelIds())
+	if err != nil {
+		return nil, err
 	}
 
 	// The guard on the batching rule: a distribution collapsing towards one
@@ -136,6 +136,62 @@ func (p port) GetChannelForUser(
 	}
 
 	return &userscontract.GetChannelForUserResponse{Channel: p.channel(c)}, nil
+}
+
+// GetViewerPreferences answers what each viewer asked to be shown. A viewer
+// who has never saved preferences gets the module's defaults, so a caller
+// never needs to know them.
+func (p port) GetViewerPreferences(
+	ctx context.Context,
+	req *userscontract.GetViewerPreferencesRequest,
+) (*userscontract.GetViewerPreferencesResponse, error) {
+	ctx, span := users.Tracer.Start(
+		ctx,
+		"users.GetViewerPreferences",
+		trace.WithSpanKind(trace.SpanKindServer),
+	)
+	defer span.End()
+
+	ids, err := parseIDs("viewer_ids", req.GetViewerIds())
+	if err != nil {
+		return nil, err
+	}
+	span.SetAttributes(attribute.Int("streamy.batch_size", len(req.GetViewerIds())))
+
+	modes, err := p.viewers.RestrictedModes(ctx, ids, p.defaults.RestrictedMode)
+	if err != nil {
+		return nil, internal(span, err)
+	}
+
+	res := &userscontract.GetViewerPreferencesResponse{
+		Preferences: make(map[string]*userscontract.ViewerPreferences, len(modes)),
+	}
+	for id, restricted := range modes {
+		res.Preferences[id.String()] = &userscontract.ViewerPreferences{
+			RestrictedMode: restricted,
+		}
+	}
+
+	return res, nil
+}
+
+// parseIDs parses a request's identifiers, collapsing duplicates. A
+// malformed one fails the whole request, naming the field it came from.
+func parseIDs(field string, raw []string) ([]uuid.UUID, error) {
+	seen := make(map[uuid.UUID]bool, len(raw))
+	ids := make([]uuid.UUID, 0, len(raw))
+	for _, r := range raw {
+		id, err := uuid.Parse(r)
+		if err != nil {
+			return nil, status.Errorf(codes.InvalidArgument, "%s: %q is not a UUID", field, r)
+		}
+		if !seen[id] {
+			seen[id] = true
+			ids = append(ids, id)
+		}
+	}
+
+	return ids, nil
 }
 
 func (p port) channel(c *models.Channel) *userscontract.Channel {

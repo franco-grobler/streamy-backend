@@ -573,7 +573,7 @@ func (s *Service) GetVideoTrafficSources(
 	}
 	for i, c := range counts {
 		res.Items[i] = GetVideoTrafficSourcesResponseItemsItem{
-			Source: GetVideoTrafficSourcesResponseItemsItemSource(c.Label),
+			Source: c.Label,
 			Views:  c.Views,
 		}
 	}

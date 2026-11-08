@@ -99,9 +99,17 @@ paths:
                                                     kind:
                                                         type: string
                                                         description: |
-                                                            What happened. Each kind is produced by one consumed event: a publication, a
-                                                            comment, a flag, a failed encode, or a new subscriber.
-                                                        enum:
+                                                            What happened, as one of an open set of kinds.
+
+                                                            Each kind is produced by one consumed event: a publication, a comment, a
+                                                            flag, a failed encode, or a new subscriber. The kinds today are
+                                                            `video-published`, `comment-reply`, `comment-on-video`, `comment-flagged`,
+                                                            `transcode-failed` and `new-subscriber`, as `x-extensible-enum` lists them.
+
+                                                            A new kind is added without a version change, so a client must accept one it
+                                                            does not know and show the entry plainly, by its title and body, rather than
+                                                            reject the page that holds it.
+                                                        x-extensible-enum:
                                                             - video-published
                                                             - comment-reply
                                                             - comment-on-video
@@ -332,9 +340,17 @@ paths:
                                         kind:
                                             type: string
                                             description: |
-                                                What happened. Each kind is produced by one consumed event: a publication, a
-                                                comment, a flag, a failed encode, or a new subscriber.
-                                            enum:
+                                                What happened, as one of an open set of kinds.
+
+                                                Each kind is produced by one consumed event: a publication, a comment, a
+                                                flag, a failed encode, or a new subscriber. The kinds today are
+                                                `video-published`, `comment-reply`, `comment-on-video`, `comment-flagged`,
+                                                `transcode-failed` and `new-subscriber`, as `x-extensible-enum` lists them.
+
+                                                A new kind is added without a version change, so a client must accept one it
+                                                does not know and show the entry plainly, by its title and body, rather than
+                                                reject the page that holds it.
+                                            x-extensible-enum:
                                                 - video-published
                                                 - comment-reply
                                                 - comment-on-video
