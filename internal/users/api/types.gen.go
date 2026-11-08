@@ -181,9 +181,10 @@ type GetPreferencesResponse struct {
 	// Language BCP 47 language tag.
 	Language string `json:"language"`
 	// Region ISO 3166-1 alpha-2 country code.
-	Region         string `json:"region"`
-	RestrictedMode bool   `json:"restrictedMode"`
-	Autoplay       bool   `json:"autoplay"`
+	Region string `json:"region"`
+	// RestrictedMode stored and returned, but not applied yet.
+	RestrictedMode bool `json:"restrictedMode"`
+	Autoplay       bool `json:"autoplay"`
 	// DefaultQuality the rung of the ladder to start on, or `auto` to adapt.
 	DefaultQuality      optional.Optional[GetPreferencesResponseDefaultQuality] `json:"defaultQuality,omitzero"`
 	DefaultPlaybackRate optional.Optional[float32]                              `json:"defaultPlaybackRate,omitzero"`

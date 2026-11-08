@@ -360,6 +360,43 @@ func TestSubscriptionsCarryTheirChannels(t *testing.T) {
 	assert.Equal(t, before, after)
 }
 
+// A subscribe button asks about its one channel: the subscription when there
+// is one, and a 404 naming the subscription as the missing resource when
+// there is not.
+func TestGetSubscription(t *testing.T) {
+	e := newEnv(t, api.Options{})
+	viewer, other := uuid.NewV7().String(), uuid.NewV7().String()
+	channel := uuid.NewV7().String()
+	path := "/channels/" + channel + "/subscription"
+
+	code, body := e.do(t, http.MethodGet, path, nil, viewer)
+	require.Equal(t, http.StatusNotFound, code, body)
+	assert.Equal(t, "subscription", body["resource"])
+	assert.Equal(t, "the caller does not subscribe to this channel", body["detail"])
+
+	code, created := e.do(t, http.MethodPut, path, nil, viewer)
+	require.Equal(t, http.StatusOK, code, created)
+
+	code, body = e.do(t, http.MethodGet, path, nil, viewer)
+	require.Equal(t, http.StatusOK, code, body)
+	assert.Equal(t, created, body, "the subscription, as subscribing returned it")
+
+	code, body = e.do(t, http.MethodGet, path, nil, other)
+	assert.Equal(t, http.StatusNotFound, code, "another viewer does not subscribe")
+	assert.Equal(t, "subscription", body["resource"])
+
+	code, _ = e.do(t, http.MethodDelete, path, nil, viewer)
+	require.Equal(t, http.StatusNoContent, code)
+	code, _ = e.do(t, http.MethodGet, path, nil, viewer)
+	assert.Equal(t, http.StatusNotFound, code, "not once unsubscribed")
+
+	code, _ = e.do(t, http.MethodGet, path, nil, "")
+	assert.Equal(t, http.StatusUnauthorized, code)
+	code, _ = e.do(t, http.MethodGet, "/channels/not-a-uuid/subscription", nil, viewer)
+	assert.GreaterOrEqual(t, code, 400)
+	assert.Less(t, code, 500)
+}
+
 func TestPublicSubscriberLists(t *testing.T) {
 	e := newEnv(t, api.Options{PublicSubscriberLists: true})
 	channel := uuid.NewV7().String()
@@ -442,7 +479,11 @@ func TestHistoryEndpoints(t *testing.T) {
 	assert.GreaterOrEqual(t, code, 400)
 	assert.Less(t, code, 500)
 
-	code, settings := e.do(
+	code, settings := e.do(t, http.MethodGet, "/users/me/history/pause", nil, token)
+	require.Equal(t, http.StatusOK, code, settings)
+	assert.Equal(t, map[string]any{"paused": false}, settings, "recorded until paused")
+
+	code, settings = e.do(
 		t,
 		http.MethodPut,
 		"/users/me/history/pause",
@@ -454,6 +495,20 @@ func TestHistoryEndpoints(t *testing.T) {
 	code, _ = e.do(t, http.MethodPut, "/users/me/history/pause", map[string]any{}, token)
 	assert.GreaterOrEqual(t, code, 400, "paused is required")
 
+	code, settings = e.do(t, http.MethodGet, "/users/me/history/pause", nil, token)
+	require.Equal(t, http.StatusOK, code, settings)
+	assert.Equal(t, map[string]any{"paused": true}, settings, "the stored setting")
+	code, settings = e.do(t, http.MethodGet, "/users/me/history/pause", nil, uuid.NewV7().String())
+	require.Equal(t, http.StatusOK, code, settings)
+	assert.Equal(t, false, settings["paused"], "one viewer's setting is not another's")
+
+	code, _ = e.do(t, http.MethodPut, "/users/me/history/pause",
+		map[string]any{"paused": false}, token)
+	require.Equal(t, http.StatusOK, code)
+	code, settings = e.do(t, http.MethodGet, "/users/me/history/pause", nil, token)
+	require.Equal(t, http.StatusOK, code, settings)
+	assert.Equal(t, false, settings["paused"], "resumed")
+
 	code, _ = e.do(t, http.MethodDelete, "/users/me/history", nil, token)
 	assert.Equal(t, http.StatusNoContent, code)
 	code, page = e.do(t, http.MethodGet, "/users/me/history", nil, token)
@@ -464,6 +519,7 @@ func TestHistoryEndpoints(t *testing.T) {
 		{http.MethodGet, "/users/me/history"},
 		{http.MethodDelete, "/users/me/history"},
 		{http.MethodDelete, "/users/me/history/" + kept.String()},
+		{http.MethodGet, "/users/me/history/pause"},
 	} {
 		code, _ := e.do(t, req.method, req.path, nil, "")
 		assert.Equal(t, http.StatusUnauthorized, code, req.path)
@@ -512,6 +568,7 @@ func TestStoreFailuresAreInternalErrors(t *testing.T) {
 		{http.MethodDelete, "/videos/" + video + "/rating", nil},
 		{http.MethodGet, "/videos/" + video + "/stats", nil},
 		{http.MethodPut, "/channels/" + channel + "/subscription", nil},
+		{http.MethodGet, "/channels/" + channel + "/subscription", nil},
 		{http.MethodDelete, "/channels/" + channel + "/subscription", nil},
 		{http.MethodGet, "/channels/" + channel + "/subscribers", nil},
 		{http.MethodGet, "/users/me/subscriptions", nil},
@@ -519,6 +576,7 @@ func TestStoreFailuresAreInternalErrors(t *testing.T) {
 		{http.MethodDelete, "/users/me/history", nil},
 		{http.MethodDelete, "/users/me/history/" + video, nil},
 		{http.MethodPut, "/users/me/history/pause", map[string]any{"paused": true}},
+		{http.MethodGet, "/users/me/history/pause", nil},
 	} {
 		code, _ := e.do(t, req.method, req.path, req.body, viewer)
 		assert.Equal(t, http.StatusInternalServerError, code, req.method+" "+req.path)
@@ -556,6 +614,10 @@ func TestHandlersRequireACallerWhenCalledDirectly(t *testing.T) {
 			_, err := s.Subscribe(ctx, api.SubscribeRequest{})
 			return err
 		},
+		"GetSubscription": func() error {
+			_, err := s.GetSubscription(ctx, api.GetSubscriptionRequest{})
+			return err
+		},
 		"Unsubscribe": func() error {
 			_, err := s.Unsubscribe(ctx, api.UnsubscribeRequest{})
 			return err
@@ -578,6 +640,10 @@ func TestHandlersRequireACallerWhenCalledDirectly(t *testing.T) {
 		},
 		"SetHistoryPaused": func() error {
 			_, err := s.SetHistoryPaused(ctx, api.SetHistoryPausedRequest{})
+			return err
+		},
+		"GetHistoryPaused": func() error {
+			_, err := s.GetHistoryPaused(ctx, api.GetHistoryPausedRequest{})
 			return err
 		},
 	}

@@ -473,6 +473,110 @@ paths:
                                             type: array
                                             items:
                                                 type: string
+        get:
+            summary: The caller's subscription to a channel
+            description: |
+                Whether the caller subscribes to this one channel, answered without
+                listing every subscription they hold. The subscription when they do, and
+                a 404 whose `resource` is `subscription` when they do not.
+
+                The channel is not looked up, as subscribing does not look it up either:
+                a channel that does not exist has no subscribers, so it is answered with
+                the same 404.
+            operationId: getSubscription
+            responses:
+                "200":
+                    description: The caller subscribes to the channel.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                description: |
+                                    A viewer's subscription to a channel. Subscriptions live here rather than in
+                                    `users` because a subscription is not a property of a channel; it is a
+                                    relationship created by a viewer, written at viewer scale rather than channel
+                                    scale.
+
+                                    It carries no notification level. A subscription and a bell level look like
+                                    one fact and are two: this module owns the relationship, and
+                                    `notifications` owns the delivery preference, which only means anything to
+                                    the module doing the delivering. A client that wants both asks both.
+                                allOf:
+                                    - $ref: '#/components/schemas/Model'
+                                    - type: object
+                                      required:
+                                        - channelId
+                                        - subscribedAt
+                                      properties:
+                                        channelId:
+                                            $ref: '#/components/schemas/UUID'
+                                        subscribedAt:
+                                            type: string
+                                            format: date-time
+                                        channel:
+                                            description: |
+                                                The channel subscribed to, on each item of `GET /users/me/subscriptions`
+                                                only. Absent there when `users` could not be reached: the page is
+                                                then served without its channels rather than failing.
+                                            allOf:
+                                                - type: object
+                                                  description: |
+                                                    A channel as `users` publishes it, with what a row naming the channel needs
+                                                    to show it and link to it. `users` owns channels, so engagement hydrates
+                                                    these with one batched `GetChannels` call per page, never one per row.
+                                                  required:
+                                                    - title
+                                                    - handle
+                                                  properties:
+                                                    title:
+                                                        type: string
+                                                    handle:
+                                                        type: string
+                                                        description: The claimed handle, including its leading `@`.
+                                                    avatarUrl:
+                                                        type: string
+                                                        format: uri
+                                                        description: Absent when the channel has no avatar.
+                "401":
+                    description: The caller is not authenticated.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                description: A structured error response.
+                                required:
+                                    - message
+                                properties:
+                                    message:
+                                        type: string
+                                    fields:
+                                        type: object
+                                        description: Field specific validation messages, keyed by field name.
+                                        additionalProperties:
+                                            type: array
+                                            items:
+                                                type: string
+                "404":
+                    description: |
+                        The caller does not subscribe to the channel. The problem's `resource`
+                        is `subscription`.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                description: A structured error response.
+                                required:
+                                    - message
+                                properties:
+                                    message:
+                                        type: string
+                                    fields:
+                                        type: object
+                                        description: Field specific validation messages, keyed by field name.
+                                        additionalProperties:
+                                            type: array
+                                            items:
+                                                type: string
     /channels/{id}/subscribers:
         parameters:
             - name: id
@@ -899,6 +1003,45 @@ paths:
                                             type: array
                                             items:
                                                 type: string
+                "401":
+                    description: The caller is not authenticated.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                description: A structured error response.
+                                required:
+                                    - message
+                                properties:
+                                    message:
+                                        type: string
+                                    fields:
+                                        type: object
+                                        description: Field specific validation messages, keyed by field name.
+                                        additionalProperties:
+                                            type: array
+                                            items:
+                                                type: string
+        get:
+            summary: Whether watch history is being recorded
+            description: |
+                The setting `PUT` stores, so a history page can say on opening whether
+                recording is paused and offer the opposite. A viewer who has never paused
+                is being recorded, so `paused` is false until they do.
+            operationId: getHistoryPaused
+            responses:
+                "200":
+                    description: The stored setting.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                description: Whether history is being recorded for this viewer.
+                                required:
+                                    - paused
+                                properties:
+                                    paused:
+                                        type: boolean
                 "401":
                     description: The caller is not authenticated.
                     content:

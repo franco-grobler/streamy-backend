@@ -269,6 +269,15 @@ func (u *Users) GetChannelForUser(
 	return nil, status.Error(codes.Unimplemented, "engagement does not look up owners")
 }
 
+// GetViewerPreferences implements userscontract.Port; engagement never calls
+// it.
+func (u *Users) GetViewerPreferences(
+	context.Context,
+	*userscontract.GetViewerPreferencesRequest,
+) (*userscontract.GetViewerPreferencesResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "engagement does not read preferences")
+}
+
 // Unavailable is the error a remote port that cannot be reached returns.
 var Unavailable = status.Error(codes.Unavailable, "the provider is unavailable")
 

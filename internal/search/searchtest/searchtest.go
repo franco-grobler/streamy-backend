@@ -63,6 +63,10 @@ func (c *calls) Count(op string) int {
 
 // Users fakes the users port over a set of channels.
 type Users struct {
+	// Embedded for the operations this module does not consume, such as
+	// GetViewerPreferences: calling one panics.
+	userscontract.Port
+
 	calls
 	mu       sync.Mutex
 	channels map[string]*userscontract.Channel

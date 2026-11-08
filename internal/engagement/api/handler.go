@@ -173,6 +173,26 @@ func (s *Service) Subscribe(ctx context.Context, req SubscribeRequest) (*Subscri
 	return subscription(sub), nil
 }
 
+// GetSubscription implements Handler. Like Subscribe it does not look the
+// channel up, so a channel that does not exist is answered as one the caller
+// does not subscribe to.
+func (s *Service) GetSubscription(
+	ctx context.Context,
+	req GetSubscriptionRequest,
+) (*SubscribeResponse, error) {
+	caller, err := authn.Require(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	sub, err := s.subscriptions.GetSubscription(ctx, caller.UserID, req.Path.ID)
+	if err != nil {
+		return nil, problem(err)
+	}
+
+	return subscription(sub), nil
+}
+
 // Unsubscribe implements Handler.
 func (s *Service) Unsubscribe(ctx context.Context, req UnsubscribeRequest) (struct{}, error) {
 	caller, err := authn.Require(ctx)
@@ -368,6 +388,24 @@ func (s *Service) SetHistoryPaused(
 	return &SetHistoryPausedBody{Paused: paused}, nil
 }
 
+// GetHistoryPaused implements Handler.
+func (s *Service) GetHistoryPaused(
+	ctx context.Context,
+	_ GetHistoryPausedRequest,
+) (*SetHistoryPausedBody, error) {
+	caller, err := authn.Require(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	paused, err := s.history.HistoryPaused(ctx, caller.UserID)
+	if err != nil {
+		return nil, err
+	}
+
+	return &SetHistoryPausedBody{Paused: paused}, nil
+}
+
 // requireVisible returns the 404 for a video the viewer cannot watch, and a
 // 503 when that cannot be established.
 func (s *Service) requireVisible(ctx context.Context, viewer, video uuid.UUID) error {
@@ -424,6 +462,10 @@ func problem(err error) error {
 			Fail("cursor_invalid", "Input should be a cursor from a previous page")
 	case errors.Is(err, models.ErrErased):
 		return apierr.Forbidden("this account has been deleted")
+	case errors.Is(err, models.ErrNotSubscribed):
+		return apierr.New(http.StatusNotFound, apierr.SlugNotFound, "Not found").
+			WithDetail("the caller does not subscribe to this channel").
+			WithExtra("resource", "subscription")
 	default:
 		return err
 	}

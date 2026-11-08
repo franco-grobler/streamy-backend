@@ -35,6 +35,10 @@ var ErrDown = status.Error(codes.Unavailable, "down")
 
 // Users fakes the users port.
 type Users struct {
+	// Embedded for the operations this module does not consume, such as
+	// GetViewerPreferences: calling one panics.
+	userscontract.Port
+
 	mu       sync.Mutex
 	channels map[string]*userscontract.Channel
 	byUser   map[string]string

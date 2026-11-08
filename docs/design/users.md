@@ -131,17 +131,44 @@ audience cannot have its handle taken the moment it is freed.
 
 ### Ports provided
 
-| Operation            | Used by                                                                          |
-| -------------------- | -------------------------------------------------------------------------------- |
-| `GetChannels`        | `video`, `comments`, `feed`, `search`, `notifications`, `analytics`, `playlists`, `engagement` |
-| `GetChannelByHandle` | `feed`, `search`                                                                 |
-| `GetChannelForUser`  | `video`, `analytics`                                                             |
+| Operation              | Used by                                                                          |
+| ---------------------- | -------------------------------------------------------------------------------- |
+| `GetChannels`          | `video`, `comments`, `feed`, `search`, `notifications`, `analytics`, `playlists`, `engagement` |
+| `GetChannelByHandle`   | `feed`, `search`                                                                 |
+| `GetChannelForUser`    | `video`, `analytics`                                                             |
+| `GetViewerPreferences` | None yet                                                                         |
 
 `GetChannels` takes a slice of identifiers and returns a map. Every consumer
 uses it to hydrate a list, and a per-item version would turn a thirty-item feed
 page into thirty round trips in one architecture and thirty function calls in
 the other: a difference of two orders of magnitude that says nothing about the
 architectures and everything about the interface.
+
+`GetViewerPreferences` answers the preferences another module applies on a
+viewer's behalf. Today that is restricted mode alone; the rest of
+`ViewerPreferences` stays inside the module until a consumer needs it. A viewer
+who has never saved preferences is answered with the configured defaults, so
+no consumer has to know them. It is batched like `GetChannels`: a request path
+asks about its one viewer, and a fan-out over many viewers asks once.
+
+A caller with no answer for a signed-in viewer, because `users` is unavailable
+or holds no profile for them, applies restricted mode. The two ways of guessing
+are not equally bad. Failing safe hides some videos, for as long as the outage
+lasts, from viewers who did not ask for that; failing open shows a viewer who
+turned restricted mode on (often for a child, or on a shared device) what they
+asked not to see. It is the reasoning that makes a failed `video.IsVisibleTo`
+drop a video rather than show it, and like that rule it degrades a page rather
+than failing it. An anonymous viewer has no preferences, and nothing to ask.
+
+The answer is not cached beyond the request that asked. A viewer who turns
+restricted mode on expects the next page to reflect it, which is the argument
+that makes `recommendations.SetSuppression` a call rather than an event, and
+the read is one indexed query that can run alongside a page's first call
+rather than adding a serial hop.
+
+No module consumes it yet. Videos carry no maturity flag for restricted mode to
+filter on, and which videos it hides is a product decision still to be made.
+Until then `restrictedMode` is stored and returned, and nothing applies it.
 
 ### Ports consumed
 

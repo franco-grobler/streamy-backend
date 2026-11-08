@@ -76,6 +76,11 @@ running it disappearing halfway through.
 poll the badge far more often than they open the inbox, and it is served from a
 counter rather than a count over the inbox table.
 
+A notification's kind is one of an open set. The specification lists today's
+kinds in `x-extensible-enum` rather than `enum`, and a new one ships without a
+version change, so a client built before it shows the entry plainly instead of
+failing the inbox page that holds it.
+
 ### Models
 
 | Model                    | Description                                                   |
