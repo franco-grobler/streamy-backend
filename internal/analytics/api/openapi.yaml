@@ -1557,7 +1557,24 @@ paths:
                                             properties:
                                                 source:
                                                     type: string
-                                                    enum: [feed, search, related, playlist, channel-page, external]
+                                                    description: |
+                                                        Where the views came from, as one of an open set of sources.
+
+                                                        The sources today are the surfaces a viewer clicks a video on
+                                                        (`feed`, `search`, `related`, `playlist` and `channel-page`), and
+                                                        `external` for views no click on the platform led to, as
+                                                        `x-extensible-enum` lists them.
+
+                                                        A new source is added without a version change, so a client must
+                                                        accept one it does not know and show it under the name it arrived
+                                                        with, rather than reject the report.
+                                                    x-extensible-enum:
+                                                        - feed
+                                                        - search
+                                                        - related
+                                                        - playlist
+                                                        - channel-page
+                                                        - external
                                                 views:
                                                     type: integer
                                                     format: int64

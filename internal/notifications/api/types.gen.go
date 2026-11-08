@@ -95,8 +95,8 @@ func (x *GetUnreadCountResponse) UnmarshalJSON(data []byte) error {
 // even a lost fan-out cursor cannot produce a duplicate in the inbox.
 type MarkReadResponse struct {
 	schemas.Model
-	// Kind what happened. Each kind is produced by one consumed event: a publication, a
-	Kind      MarkReadResponseKind            `json:"kind"`
+	// Kind what happened, as one of an open set of kinds.
+	Kind      string                          `json:"kind"`
 	Read      bool                            `json:"read"`
 	CreatedAt time.Time                       `json:"createdAt"`
 	VideoID   optional.Optional[schemas.UUID] `json:"videoId,omitzero"`
@@ -358,30 +358,6 @@ func (x *SetNotificationLevelResponse) UnmarshalJSON(data []byte) error {
 		}
 	}
 	return nil
-}
-
-// MarkReadResponseKind what happened. Each kind is produced by one consumed
-// event: a publication, a
-// comment, a flag, a failed encode, or a new subscriber.
-type MarkReadResponseKind string
-
-// Valid values of MarkReadResponseKind.
-const (
-	MarkReadResponseKindVideoPublished  MarkReadResponseKind = "video-published"
-	MarkReadResponseKindCommentReply    MarkReadResponseKind = "comment-reply"
-	MarkReadResponseKindCommentOnVideo  MarkReadResponseKind = "comment-on-video"
-	MarkReadResponseKindCommentFlagged  MarkReadResponseKind = "comment-flagged"
-	MarkReadResponseKindTranscodeFailed MarkReadResponseKind = "transcode-failed"
-	MarkReadResponseKindNewSubscriber   MarkReadResponseKind = "new-subscriber"
-)
-
-// Valid reports whether v is a defined value of MarkReadResponseKind.
-func (v MarkReadResponseKind) Valid() bool {
-	switch v {
-	case "video-published", "comment-reply", "comment-on-video", "comment-flagged", "transcode-failed", "new-subscriber":
-		return true
-	}
-	return false
 }
 
 // GetNotificationPreferencesResponseDefaultLevel a subscriber's bell level

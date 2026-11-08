@@ -188,6 +188,29 @@ type Count struct {
 	Views int64
 }
 
+// TrafficSource is where a view came from: the surface of the click on the
+// platform that led to it, or external when none did. The values are the
+// API's. The specification lists them as an open set, so no generated
+// constant holds them: these are the only sources the rollup attributes a
+// view to, and a new one is added here and to the specification together.
+type TrafficSource string
+
+// The traffic sources. Every beacon surface is one, and external is the rest.
+const (
+	SourceFeed        TrafficSource = "feed"
+	SourceSearch      TrafficSource = "search"
+	SourceRelated     TrafficSource = "related"
+	SourcePlaylist    TrafficSource = "playlist"
+	SourceChannelPage TrafficSource = "channel-page"
+	SourceExternal    TrafficSource = "external"
+)
+
+// TrafficSources lists every source, in the specification's order.
+var TrafficSources = []TrafficSource{
+	SourceFeed, SourceSearch, SourceRelated, SourcePlaylist, SourceChannelPage,
+	SourceExternal,
+}
+
 // Demographics are a video's views by dimension.
 type Demographics struct {
 	Geography []Count

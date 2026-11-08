@@ -292,7 +292,7 @@ var daily = []statement{
 				or (v.client_id is not null and c.client_id = v.client_id))
 		order by v.event_id, c.occurred_at desc nulls last
 	)
-	select video_id, ` + day + `, coalesce(label, 'external'), count(*)
+	select video_id, ` + day + `, coalesce(label, '` + string(models.SourceExternal) + `'), count(*)
 	from attributed
 	group by 1, 3`, withWindow},
 	wipe("demographic_daily", "day", day),

@@ -897,9 +897,10 @@ func (x *GetVideoRetentionResponseBucketsItem) UnmarshalJSON(data []byte) error 
 }
 
 type GetVideoTrafficSourcesResponseItemsItem struct {
-	Source           GetVideoTrafficSourcesResponseItemsItemSource `json:"source"`
-	Views            int64                                         `json:"views"`
-	WatchTimeSeconds optional.Optional[int64]                      `json:"watchTimeSeconds,omitzero"`
+	// Source where the views came from, as one of an open set of sources.
+	Source           string                   `json:"source"`
+	Views            int64                    `json:"views"`
+	WatchTimeSeconds optional.Optional[int64] `json:"watchTimeSeconds,omitzero"`
 
 	// missingFields records the required properties absent
 	// from the JSON that produced this value, so validation
@@ -1024,27 +1025,6 @@ const (
 func (v GetChannelOverviewResponsePeriodGranularity) Valid() bool {
 	switch v {
 	case "hour", "day":
-		return true
-	}
-	return false
-}
-
-type GetVideoTrafficSourcesResponseItemsItemSource string
-
-// Valid values of GetVideoTrafficSourcesResponseItemsItemSource.
-const (
-	GetVideoTrafficSourcesResponseItemsItemSourceFeed        GetVideoTrafficSourcesResponseItemsItemSource = "feed"
-	GetVideoTrafficSourcesResponseItemsItemSourceSearch      GetVideoTrafficSourcesResponseItemsItemSource = "search"
-	GetVideoTrafficSourcesResponseItemsItemSourceRelated     GetVideoTrafficSourcesResponseItemsItemSource = "related"
-	GetVideoTrafficSourcesResponseItemsItemSourcePlaylist    GetVideoTrafficSourcesResponseItemsItemSource = "playlist"
-	GetVideoTrafficSourcesResponseItemsItemSourceChannelPage GetVideoTrafficSourcesResponseItemsItemSource = "channel-page"
-	GetVideoTrafficSourcesResponseItemsItemSourceExternal    GetVideoTrafficSourcesResponseItemsItemSource = "external"
-)
-
-// Valid reports whether v is a defined value of GetVideoTrafficSourcesResponseItemsItemSource.
-func (v GetVideoTrafficSourcesResponseItemsItemSource) Valid() bool {
-	switch v {
-	case "feed", "search", "related", "playlist", "channel-page", "external":
 		return true
 	}
 	return false
