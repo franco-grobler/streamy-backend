@@ -325,49 +325,6 @@ paths:
                                             type: array
                                             items:
                                                 type: string
-        delete:
-            summary: Delete the caller's account
-            description: |
-                Returns `202`, not `204`. The erasure is a cascade across twelve modules
-                driven by `streamy.users.profile.deleted`, and claiming it complete when
-                the request returns would be a lie in the monolith and a race in
-                micro-services.
-            operationId: deleteOwnAccount
-            responses:
-                "202":
-                    description: The deletion was accepted and is in progress.
-                    content:
-                        application/json:
-                            schema:
-                                type: object
-                                description: |
-                                    Acknowledges a deletion that has been accepted but not completed. The erasure
-                                    is a cascade across twelve modules driven by an event, so the request cannot
-                                    honestly claim it is done.
-                                required:
-                                    - message
-                                properties:
-                                    message:
-                                        type: string
-                "401":
-                    description: The caller is not authenticated.
-                    content:
-                        application/json:
-                            schema:
-                                type: object
-                                description: A structured error response.
-                                required:
-                                    - message
-                                properties:
-                                    message:
-                                        type: string
-                                    fields:
-                                        type: object
-                                        description: Field specific validation messages, keyed by field name.
-                                        additionalProperties:
-                                            type: array
-                                            items:
-                                                type: string
     /users/me/preferences:
         get:
             summary: The caller's viewer preferences

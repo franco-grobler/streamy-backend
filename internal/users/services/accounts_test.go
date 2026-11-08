@@ -11,10 +11,13 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/franco-grobler/streamy-backend/internal/users/models"
 	"github.com/franco-grobler/streamy-backend/internal/users/services"
 	"github.com/franco-grobler/streamy-backend/internal/users/userstest"
+	"github.com/franco-grobler/streamy-backend/pkg/bus"
+	authcontract "github.com/franco-grobler/streamy-backend/pkg/contracts/auth"
 	userscontract "github.com/franco-grobler/streamy-backend/pkg/contracts/users"
 	"github.com/franco-grobler/streamy-backend/pkg/outbox"
 )
@@ -208,7 +211,7 @@ func TestReconnectRecoversAnOrphanedCredential(t *testing.T) {
 func TestReconnectRefusesADeletedAccount(t *testing.T) {
 	f := newFixture(t)
 	p := f.register(t, "ada", nil)
-	require.NoError(t, f.accounts.Delete(t.Context(), p.ID))
+	require.NoError(t, f.deliver(t.Context(), accountDeleted(t, p.ID.String())))
 
 	// The deleted user's access token is still valid until it expires.
 	_, err := f.accounts.Reconnect(t.Context(), p.ID, models.NewProfile{DisplayName: "Ada"})
@@ -224,7 +227,31 @@ func TestReconnectWithTheDatabaseGone(t *testing.T) {
 	assert.False(t, errors.Is(err, models.ErrProfileExists))
 }
 
-func TestDeleteErasesTheAccount(t *testing.T) {
+// accountDeleted is the event auth publishes when the holder of id deletes
+// their account.
+func accountDeleted(t *testing.T, id string) bus.Message {
+	t.Helper()
+
+	msg, err := bus.NewMessage(t.Context(), authcontract.SubjectAccountDeleted,
+		&authcontract.AuthAccountDeleted{UserId: id, OccurredAt: timestamppb.Now()})
+	require.NoError(t, err)
+
+	return msg
+}
+
+// deliver hands msg to users' consumer, as the bus would.
+func (f *fixture) deliver(ctx context.Context, msg bus.Message) error {
+	return f.accounts.AccountDeleted()(ctx, msg)
+}
+
+func profileDeletions(t *testing.T, f *fixture) []*userscontract.UsersProfileDeleted {
+	t.Helper()
+
+	return userstest.Only[userscontract.UsersProfileDeleted](t,
+		userstest.Events(t, f.db), userscontract.SubjectProfileDeleted)
+}
+
+func TestAccountDeletedErasesTheAccount(t *testing.T) {
 	f := newFixture(t)
 	ctx := t.Context()
 	p := f.register(t, "ada", nil)
@@ -235,7 +262,7 @@ func TestDeleteErasesTheAccount(t *testing.T) {
 	_, err = f.store.ReplacePreferences(ctx, p.ID, models.Preferences{Language: "en", Region: "GB"})
 	require.NoError(t, err)
 
-	require.NoError(t, f.accounts.Delete(ctx, p.ID))
+	require.NoError(t, f.deliver(ctx, accountDeleted(t, p.ID.String())))
 
 	_, err = f.store.GetProfile(ctx, p.ID)
 	require.ErrorIs(t, err, models.ErrNotFound)
@@ -245,45 +272,176 @@ func TestDeleteErasesTheAccount(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, prefs, "preferences cascade")
 
-	assert.Equal(t, []string{p.ID.String()}, f.auth.DeletedIDs(), "the credential is deleted")
+	assert.Equal(t, []string{p.ID.String()}, f.auth.DeletedIDs(),
+		"the credential auth disabled is removed once the profile is gone")
+	_, queued := cleanupFor(t, f, p.ID.String())
+	assert.False(t, queued, "auth confirmed, so the sweep has nothing left to do")
 	assert.ElementsMatch(t, []string{"images/a.jpg", "images/b.jpg"}, f.images.deleted)
 	assert.True(t, erased(t, f, p.ID.String()))
 
-	deleted := userstest.Only[userscontract.UsersProfileDeleted](t,
-		userstest.Events(t, f.db), userscontract.SubjectProfileDeleted)
+	deleted := profileDeletions(t, f)
 	require.Len(t, deleted, 1)
 	assert.Equal(t, p.ID.String(), deleted[0].GetUserId())
 	assert.Equal(t, []string{c.ID.String()}, deleted[0].GetChannelIds(),
 		"the channels travel with the event, since nobody is left to ask")
 }
 
-func TestDeleteConvergesWithoutAProfile(t *testing.T) {
+// A credential that never had a profile may still have written rows in other
+// modules, so its erasure still cascades.
+func TestAccountDeletedConvergesWithoutAProfile(t *testing.T) {
 	f := newFixture(t)
 	id := uuid.NewV7()
 
-	require.NoError(t, f.accounts.Delete(t.Context(), id))
+	require.NoError(t, f.deliver(t.Context(), accountDeleted(t, id.String())))
 	assert.Equal(t, []string{id.String()}, f.auth.DeletedIDs())
+	assert.True(t, erased(t, f, id.String()))
 
-	deleted := userstest.Only[userscontract.UsersProfileDeleted](t,
-		userstest.Events(t, f.db), userscontract.SubjectProfileDeleted)
+	deleted := profileDeletions(t, f)
 	require.Len(t, deleted, 1)
 	assert.Empty(t, deleted[0].GetChannelIds())
 }
 
-func TestDeleteQueuesACredentialAuthRefused(t *testing.T) {
+// Delivery is at-least-once: a redelivery after the erasure committed, such as
+// one the bus sends because the acknowledgement was lost, does nothing.
+func TestAccountDeletedRedeliveryDoesNothing(t *testing.T) {
 	f := newFixture(t)
 	p := f.register(t, "ada", nil)
+	msg := accountDeleted(t, p.ID.String())
+
+	require.NoError(t, f.deliver(t.Context(), msg))
+	require.NoError(t, f.deliver(t.Context(), msg))
+
+	assert.Len(t, profileDeletions(t, f), 1, "one cascade")
+	assert.Equal(t, []string{p.ID.String()}, f.auth.DeletedIDs(), "one call to auth")
+}
+
+// A delivery that fails before its transaction commits leaves nothing behind,
+// not even the record that it was processed, so the redelivery erases the
+// account whole.
+func TestAccountDeletedFailureBeforeTheCommitIsRetried(t *testing.T) {
+	f := newFixture(t)
+	p := f.register(t, "ada", nil)
+	msg := accountDeleted(t, p.ID.String())
+
+	// The cleanup queue refuses the write, after the profile's delete ran in
+	// the same transaction.
+	f.db.MustExec(t, `alter table users.credential_cleanups rename to credential_cleanups_gone`)
+	require.Error(t, f.deliver(t.Context(), msg))
+
+	_, err := f.store.GetProfile(t.Context(), p.ID)
+	require.NoError(t, err, "rolled back: the profile is still there")
+	assert.False(t, erased(t, f, p.ID.String()))
+	assert.Empty(t, profileDeletions(t, f))
+	assert.Empty(t, f.auth.DeletedIDs(), "auth is not called before the profile is gone")
+
+	// An abandoned delivery, too.
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	require.Error(t, f.deliver(cancelled, msg))
+
+	f.db.MustExec(t, `alter table users.credential_cleanups_gone rename to credential_cleanups`)
+	require.NoError(t, f.deliver(t.Context(), msg))
+
+	_, err = f.store.GetProfile(t.Context(), p.ID)
+	require.ErrorIs(t, err, models.ErrNotFound)
+	assert.Len(t, profileDeletions(t, f), 1)
+	assert.Equal(t, []string{p.ID.String()}, f.auth.DeletedIDs())
+}
+
+// Whichever write of the erasure fails, the whole of it rolls back, with the
+// record that the event was processed, so the redelivery starts afresh.
+func TestAccountDeletedRollsBackAFailedWrite(t *testing.T) {
+	sabotage := map[string]string{
+		"channels":      `alter table users.channels rename to channels_gone`,
+		"erasure":       `alter table users.erased_accounts rename to erased_accounts_gone`,
+		"handles":       `alter table users.handles rename to handles_gone`,
+		"cleanup queue": `alter table users.credential_cleanups rename to cleanups_gone`,
+		"outbox":        `alter table users.outbox rename to outbox_gone`,
+		"profile": `
+			create function users.refuse() returns trigger language plpgsql as $$
+			begin raise exception 'refused'; end $$;
+			create trigger refuse_delete before delete on users.profiles
+			for each row execute function users.refuse();`,
+	}
+
+	for name, statement := range sabotage {
+		t.Run(name, func(t *testing.T) {
+			f := newFixture(t)
+			p := f.register(t, "ada", nil)
+			_, err := f.store.CreateChannel(t.Context(), p.ID,
+				models.NewChannel{Handle: "@ada", Title: "Ada"})
+			require.NoError(t, err)
+			f.db.MustExec(t, statement)
+
+			require.Error(t, f.deliver(t.Context(), accountDeleted(t, p.ID.String())))
+
+			var profiles, processed int
+			require.NoError(t, f.db.QueryRowContext(t.Context(), `
+				select (select count(*) from users.profiles),
+					(select count(*) from users.processed_events)`,
+			).Scan(&profiles, &processed))
+			assert.Equal(t, 1, profiles, "the profile is still there")
+			assert.Zero(t, processed, "the event is not marked processed")
+			assert.Empty(t, f.auth.DeletedIDs())
+		})
+	}
+}
+
+// The erasure takes the account lock that reconnection and the sweep take. A
+// delivery that cannot get it before it is abandoned leaves nothing behind,
+// and the redelivery erases the account once the lock is free.
+func TestAccountDeletedWaitsForTheAccountLock(t *testing.T) {
+	f := newFixture(t)
+	p := f.register(t, "ada", nil)
+	msg := accountDeleted(t, p.ID.String())
+
+	holder, err := f.db.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	defer func() { _ = holder.Rollback() }()
+	_, err = holder.ExecContext(t.Context(),
+		`select pg_advisory_xact_lock(hashtextextended('streamy.users:' || $1, 0))`,
+		p.ID.String())
+	require.NoError(t, err)
+
+	short, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	require.Error(t, f.deliver(short, msg))
+	assert.Empty(t, profileDeletions(t, f))
+
+	require.NoError(t, holder.Rollback())
+	require.NoError(t, f.deliver(t.Context(), msg))
+	assert.Len(t, profileDeletions(t, f), 1)
+}
+
+// Once the erasure commits, the credential is already queued for the sweep:
+// if auth cannot be reached, or the process dies before calling it, the
+// sweep removes the credential, and a redelivery is not needed for it.
+func TestAccountDeletedLeavesTheCredentialToTheSweep(t *testing.T) {
+	f := newFixture(t)
+	p := f.register(t, "ada", nil)
+	c, err := f.store.CreateChannel(t.Context(), p.ID,
+		models.NewChannel{Handle: "@ada", Title: "Ada"})
+	require.NoError(t, err)
+	_, err = f.store.ReplaceBranding(t.Context(), c.ID, "images/a.jpg", "images/b.jpg")
+	require.NoError(t, err)
 	f.auth.DeleteErrs = []error{userstest.Unavailable}
 	f.images.err = errors.New("store down")
+	msg := accountDeleted(t, p.ID.String())
 
-	require.NoError(t, f.accounts.Delete(t.Context(), p.ID), "the deletion is accepted either way")
+	require.NoError(t, f.deliver(t.Context(), msg), "the erasure is done either way")
+	assert.Len(t, f.images.deleted, 2, "each image is tried; an orphan costs only storage")
 
 	row, queued := cleanupFor(t, f, p.ID.String())
 	require.True(t, queued)
 	assert.Equal(t, "deletion", row.reason)
-	assert.WithinDuration(t, time.Now(), row.notBefore, time.Minute, "due at once")
+	assert.False(t, row.lastError.Valid, "queued before any attempt")
+	assert.WithinDuration(t, time.Now().Add(time.Minute), row.notBefore, 30*time.Second,
+		"due after the cleanup interval, by when the call has normally landed")
 
-	// The sweep finishes it.
+	require.NoError(t, f.deliver(t.Context(), msg))
+	assert.Empty(t, f.auth.DeletedIDs(), "a redelivery leaves it to the sweep")
+
+	f.db.MustExec(t, `update users.credential_cleanups set not_before = now()`)
 	done, err := f.accounts.Sweep(t.Context(), 0)
 	require.NoError(t, err)
 	assert.Equal(t, 1, done)
@@ -293,22 +451,45 @@ func TestDeleteQueuesACredentialAuthRefused(t *testing.T) {
 	assert.False(t, queued)
 }
 
-func TestDeleteWithTheDatabaseGone(t *testing.T) {
+// Auth confirmed, but the queued row could not be dropped: the sweep finds
+// the credential already gone, which auth accepts, and drops it then.
+func TestAccountDeletedCleanupDropFailureIsLogged(t *testing.T) {
+	f := newFixture(t)
+	p := f.register(t, "ada", nil)
+	f.db.MustExec(t, `
+		create function users.refuse() returns trigger language plpgsql as $$
+		begin raise exception 'refused'; end $$;
+		create trigger refuse_delete before delete on users.credential_cleanups
+		for each row execute function users.refuse();`)
+
+	require.NoError(t, f.deliver(t.Context(), accountDeleted(t, p.ID.String())))
+	assert.Equal(t, []string{p.ID.String()}, f.auth.DeletedIDs())
+
+	_, queued := cleanupFor(t, f, p.ID.String())
+	assert.True(t, queued, "left for the sweep")
+}
+
+func TestAccountDeletedRefusesAMalformedEvent(t *testing.T) {
+	f := newFixture(t)
+
+	err := f.deliver(t.Context(), accountDeleted(t, "not-a-uuid"))
+	require.ErrorContains(t, err, "not-a-uuid")
+
+	err = f.deliver(t.Context(), bus.Message{
+		ID: uuid.NewV7(), Subject: authcontract.SubjectAccountDeleted, Data: []byte{0xff},
+	})
+	require.Error(t, err, "a payload that does not decode")
+
+	assert.Empty(t, profileDeletions(t, f))
+	assert.Empty(t, f.auth.DeletedIDs())
+}
+
+func TestAccountDeletedWithTheDatabaseGone(t *testing.T) {
 	f := newFixture(t)
 	require.NoError(t, f.db.Close())
 
-	require.Error(t, f.accounts.Delete(t.Context(), uuid.NewV7()))
+	require.Error(t, f.deliver(t.Context(), accountDeleted(t, uuid.NewV7().String())))
 	assert.Empty(t, f.auth.DeletedIDs(), "the profile goes first, so auth is not called")
-}
-
-func TestDeleteQueueingFailureIsLogged(t *testing.T) {
-	f := newFixture(t)
-	p := f.register(t, "ada", nil)
-	f.auth.DeleteErrs = []error{userstest.Unavailable}
-	f.db.MustExec(t, `alter table users.credential_cleanups rename to credential_cleanups_gone`)
-
-	require.NoError(t, f.accounts.Delete(t.Context(), p.ID))
-	assert.Empty(t, f.auth.DeletedIDs())
 }
 
 func TestSweepDeletesAnOrphanAfterItsGrace(t *testing.T) {

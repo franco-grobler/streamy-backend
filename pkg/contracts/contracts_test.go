@@ -102,6 +102,9 @@ func exportedMethods(iface reflect.Type) map[string]reflect.Type {
 // never has to look up which type a subject carries.
 func TestSubjectsNameTheirPayloads(t *testing.T) {
 	subjects := map[string][]string{
+		"auth": {
+			auth.SubjectAccountDeleted,
+		},
 		"users": {
 			users.SubjectProfileCreated,
 			users.SubjectProfileDeleted,

@@ -38,8 +38,9 @@ systems always end up.
 ## Architectural Representation
 
 A leaf module on the write path and a dependency of almost everything on the
-read path. It consumes `auth` during registration and consumes nothing else. It
-is the most-called port in the system, because every list of videos, comments or
+read path. It calls `auth` during registration and to remove a deleted account's
+credential, and consumes one event, `streamy.auth.account.deleted`. It is the
+most-called port in the system, because every list of videos, comments or
 search results needs channel names, which is why its contract is built around
 batch reads.
 
@@ -53,7 +54,7 @@ batch reads.
 | Create a channel  | Claim a handle and start publishing                                           |
 | View a channel    | Anyone resolves a handle to a public channel page                             |
 | Hydrate a listing | Another module turns a set of channel identifiers into display data           |
-| Delete an account | Remove the profile and cascade the erasure across every module                |
+| Delete an account | Confirm with the password in `auth`, then cascade the erasure everywhere      |
 
 Registration and deletion are the significant ones: both span modules, both must
 survive a partial failure, and both behave differently in the two architectures.
@@ -67,7 +68,6 @@ survive a partial failure, and both behave differently in the two architectures.
 | `/users`                          | POST   | None     | Register: create a credential and a profile.       |
 | `/users/me`                       | GET    | Required | The caller's own profile.                          |
 | `/users/me`                       | PATCH  | Required | Update display name, description or country.       |
-| `/users/me`                       | DELETE | Required | Delete the account and everything derived from it. |
 | `/users/me/preferences`           | GET    | Required | Viewer preferences.                                |
 | `/users/me/preferences`           | PUT    | Required | Replace viewer preferences.                        |
 | `/users/{id}`                     | GET    | Optional | The public part of another user's profile.         |
@@ -104,9 +104,12 @@ object's content type is what it is served as. Uploading replaces the image at
 the key in place, and the `?v=` version on the image URL busts caches once the
 branding is confirmed.
 
-`DELETE /users/me` returns `202`, not `204`. The erasure is a cascade across
-twelve modules driven by an event, and claiming it is complete when the request
-returns would be a lie in one architecture and a race in the other.
+An account is not deleted here. Deleting one asks for its password, because a
+signed-in session alone is held by anyone who picks up an unlocked device, and
+only `auth` can check a password: its published contract deliberately cannot
+compare one. So the endpoint is auth's `POST /auth/account/deletion`, and this
+module erases the account on the event auth publishes; see
+[account deletion, across a boundary](#account-deletion-across-a-boundary).
 
 ### Models
 
@@ -149,6 +152,9 @@ architectures and everything about the interface.
 | -------- | -------------------------------------- | --------------------------------- |
 | `auth`   | `CreateCredential`, `DeleteCredential` | Registration and account deletion |
 
+`DeleteCredential` serves both: compensating a failed registration, and removing
+the credential of an account once this module has erased it.
+
 ### Events published
 
 | Subject                         | When                                         |
@@ -163,7 +169,13 @@ architectures and everything about the interface.
 
 ### Events consumed
 
-None. This module is a source of identity, not a follower of it.
+| Subject                        | Reaction                                            |
+| ------------------------------ | --------------------------------------------------- |
+| `streamy.auth.account.deleted` | Erase the account, then remove its auth credential. |
+
+This module is a source of identity, not a follower of it, with that one
+exception. Deletion arrives as an event rather than a call because `users`
+already calls `auth`, and a port the other way would make the port graph cyclic.
 
 ### Registration, across a boundary
 
@@ -181,6 +193,47 @@ is no transaction spanning both in either architecture.
 A credential with no profile is recoverable: the user retries registration and
 is reconnected to it. A profile with no credential is not, because nobody can
 ever log in to it. That asymmetry is why the credential is created first.
+
+### Account deletion, across a boundary
+
+`POST /auth/account/deletion` takes the account's password, and the erasure
+spans every module.
+
+1. `auth` checks the password, at the same rate-limited Argon2id cost as signing
+   in. A wrong one is a `403`, and nothing changes.
+2. In one transaction, `auth` disables the credential (`deleted_at`), so it can
+   no longer sign in or refresh, and writes `streamy.auth.account.deleted` to
+   its outbox. The request answers `202`.
+3. This module consumes the event. In one transaction it erases the profile,
+   its channels and preferences, releases the handles, records the account as
+   erased (so the token still in the holder's hands cannot reconnect to a new
+   profile), queues the credential for the sweep, writes `profile.deleted`, and
+   records the event as processed.
+4. It then calls `auth.DeleteCredential` to remove the disabled credential,
+   drops the queued row, and deletes the branding images.
+5. Every other module cascades on `profile.deleted`.
+
+Between the `202` and step 3 the viewer can no longer sign in, but the profile
+and channels are still visible; they go when the event is consumed, normally
+within moments. An access token already issued stays valid until it expires, as
+every token does.
+
+Nothing here can stop part-way. Step 2 is one local transaction. The outbox
+delivers the event at least once, and the event is recorded as processed in the
+same transaction as the erasure, so a failed delivery leaves nothing behind and
+is redelivered whole, and a repeated one does nothing. A crash after step 3
+commits leaves the credential queued, and the sweep removes it. The credential
+is removed after the profile, not before, which keeps the monolith overlay's
+foreign key, under which a profile cannot outlive its credential, satisfied
+throughout.
+
+`DeleteCredential` itself publishes nothing: registration's compensation calls
+it for a profile that never existed, and this module already knows when it
+calls it after an erasure.
+
+The `202`, not `204`, is because the erasure is a cascade across every module
+driven by events, and claiming it complete when the request returns would be a
+lie in one architecture and a race in the other.
 
 ## Telemetry
 

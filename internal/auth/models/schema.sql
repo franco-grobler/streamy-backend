@@ -17,6 +17,21 @@ create table if not exists auth.users (
     password_hash text not null,
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now(),
+    -- Set when the account holder deletes their account. The credential can
+    -- no longer sign in or refresh from then on; the row itself is removed
+    -- once users has erased the profile, through DeleteCredential.
     deleted_at timestamptz,
     last_login timestamptz not null default now()
+);
+
+-- Events written in the same transaction as the change they describe, and
+-- forwarded to the bus by the relay. See pkg/outbox. auth publishes only
+-- streamy.auth.account.deleted and consumes nothing, so it has no
+-- processed_events table.
+create table auth.outbox (
+    id uuid primary key,
+    subject text not null,
+    payload bytea not null,
+    header jsonb not null default '{}',  -- noqa: RF04
+    occurred_at timestamptz not null
 );

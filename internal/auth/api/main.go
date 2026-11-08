@@ -9,6 +9,7 @@ import (
 
 	"github.com/franco-grobler/streamy-backend/internal/auth"
 	"github.com/franco-grobler/streamy-backend/internal/auth/models"
+	"github.com/franco-grobler/streamy-backend/pkg/authn"
 	"github.com/franco-grobler/streamy-backend/pkg/jwt"
 )
 
@@ -125,6 +126,52 @@ func (s *Service) RefreshToken(
 	}
 
 	return &CreateTokenResponse{Access: access, Refresh: refresh}, nil
+}
+
+// DeleteAccount implements Handler.
+//
+// A valid access token is not enough to delete an account, since anyone who
+// picks up a signed-in session holds one: the password must prove the caller
+// holds the account. Only auth can check it, so deletion starts here rather
+// than in users, and the published contract still never compares a password.
+//
+// The credential is disabled at once and streamy.auth.account.deleted is
+// published in the same transaction; users erases the profile on it and then
+// removes the credential, so nothing here can fail part-way.
+func (s *Service) DeleteAccount(
+	ctx context.Context,
+	req DeleteAccountRequest,
+) (*DeleteAccountResponse, error) {
+	caller, err := authn.Require(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	user, err := s.userService.GetUserByUUID(caller.UserID)
+	if errors.Is(err, sql.ErrNoRows) {
+		// The credential is disabled or gone, which only a deletion does: a
+		// client repeating one whose answer it lost gets the same answer.
+		return deletionAccepted(), nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to look up user: %w", err)
+	}
+
+	if !s.userService.ComparePassword(user, req.Body.Password) {
+		return nil, wrongPassword()
+	}
+
+	if err := s.userService.DeleteAccount(ctx, user.UUID); err != nil {
+		return nil, fmt.Errorf("failed to delete account: %w", err)
+	}
+
+	return deletionAccepted(), nil
+}
+
+func deletionAccepted() *DeleteAccountResponse {
+	return &DeleteAccountResponse{
+		Message: "The account is being deleted. Its data is erased from every module shortly.",
+	}
 }
 
 // GetJwks implements Handler.

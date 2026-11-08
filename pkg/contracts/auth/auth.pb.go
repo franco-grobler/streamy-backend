@@ -17,6 +17,7 @@ package auth
 import (
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -216,11 +217,68 @@ func (*DeleteCredentialResponse) Descriptor() ([]byte, []int) {
 	return file_auth_auth_proto_rawDescGZIP(), []int{3}
 }
 
+// AuthAccountDeleted is published on streamy.auth.account.deleted when an
+// account holder deletes their account with their password. The credential can
+// no longer sign in from that moment; users erases the profile on this event,
+// and then removes the credential through DeleteCredential.
+type AuthAccountDeleted struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The public UUID of the credential, which users keys the profile on.
+	UserId        string                 `protobuf:"bytes,1,opt,name=user_id,json=userId,proto3" json:"user_id,omitempty"`
+	OccurredAt    *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=occurred_at,json=occurredAt,proto3" json:"occurred_at,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *AuthAccountDeleted) Reset() {
+	*x = AuthAccountDeleted{}
+	mi := &file_auth_auth_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *AuthAccountDeleted) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*AuthAccountDeleted) ProtoMessage() {}
+
+func (x *AuthAccountDeleted) ProtoReflect() protoreflect.Message {
+	mi := &file_auth_auth_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use AuthAccountDeleted.ProtoReflect.Descriptor instead.
+func (*AuthAccountDeleted) Descriptor() ([]byte, []int) {
+	return file_auth_auth_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *AuthAccountDeleted) GetUserId() string {
+	if x != nil {
+		return x.UserId
+	}
+	return ""
+}
+
+func (x *AuthAccountDeleted) GetOccurredAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.OccurredAt
+	}
+	return nil
+}
+
 var File_auth_auth_proto protoreflect.FileDescriptor
 
 const file_auth_auth_proto_rawDesc = "" +
 	"\n" +
-	"\x0fauth/auth.proto\x12\fstreamy.auth\"Q\n" +
+	"\x0fauth/auth.proto\x12\fstreamy.auth\x1a\x1fgoogle/protobuf/timestamp.proto\"Q\n" +
 	"\x17CreateCredentialRequest\x12\x1a\n" +
 	"\busername\x18\x01 \x01(\tR\busername\x12\x1a\n" +
 	"\bpassword\x18\x02 \x01(\tR\bpassword\"3\n" +
@@ -228,7 +286,11 @@ const file_auth_auth_proto_rawDesc = "" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\"2\n" +
 	"\x17DeleteCredentialRequest\x12\x17\n" +
 	"\auser_id\x18\x01 \x01(\tR\x06userId\"\x1a\n" +
-	"\x18DeleteCredentialResponse2\xd3\x01\n" +
+	"\x18DeleteCredentialResponse\"j\n" +
+	"\x12AuthAccountDeleted\x12\x17\n" +
+	"\auser_id\x18\x01 \x01(\tR\x06userId\x12;\n" +
+	"\voccurred_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
+	"occurredAt2\xd3\x01\n" +
 	"\vAuthService\x12a\n" +
 	"\x10CreateCredential\x12%.streamy.auth.CreateCredentialRequest\x1a&.streamy.auth.CreateCredentialResponse\x12a\n" +
 	"\x10DeleteCredential\x12%.streamy.auth.DeleteCredentialRequest\x1a&.streamy.auth.DeleteCredentialResponseBCZAgithub.com/franco-grobler/streamy-backend/pkg/contracts/auth;authb\x06proto3"
@@ -245,23 +307,26 @@ func file_auth_auth_proto_rawDescGZIP() []byte {
 	return file_auth_auth_proto_rawDescData
 }
 
-var file_auth_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 4)
+var file_auth_auth_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
 var file_auth_auth_proto_goTypes = []any{
 	(*CreateCredentialRequest)(nil),  // 0: streamy.auth.CreateCredentialRequest
 	(*CreateCredentialResponse)(nil), // 1: streamy.auth.CreateCredentialResponse
 	(*DeleteCredentialRequest)(nil),  // 2: streamy.auth.DeleteCredentialRequest
 	(*DeleteCredentialResponse)(nil), // 3: streamy.auth.DeleteCredentialResponse
+	(*AuthAccountDeleted)(nil),       // 4: streamy.auth.AuthAccountDeleted
+	(*timestamppb.Timestamp)(nil),    // 5: google.protobuf.Timestamp
 }
 var file_auth_auth_proto_depIdxs = []int32{
-	0, // 0: streamy.auth.AuthService.CreateCredential:input_type -> streamy.auth.CreateCredentialRequest
-	2, // 1: streamy.auth.AuthService.DeleteCredential:input_type -> streamy.auth.DeleteCredentialRequest
-	1, // 2: streamy.auth.AuthService.CreateCredential:output_type -> streamy.auth.CreateCredentialResponse
-	3, // 3: streamy.auth.AuthService.DeleteCredential:output_type -> streamy.auth.DeleteCredentialResponse
-	2, // [2:4] is the sub-list for method output_type
-	0, // [0:2] is the sub-list for method input_type
-	0, // [0:0] is the sub-list for extension type_name
-	0, // [0:0] is the sub-list for extension extendee
-	0, // [0:0] is the sub-list for field type_name
+	5, // 0: streamy.auth.AuthAccountDeleted.occurred_at:type_name -> google.protobuf.Timestamp
+	0, // 1: streamy.auth.AuthService.CreateCredential:input_type -> streamy.auth.CreateCredentialRequest
+	2, // 2: streamy.auth.AuthService.DeleteCredential:input_type -> streamy.auth.DeleteCredentialRequest
+	1, // 3: streamy.auth.AuthService.CreateCredential:output_type -> streamy.auth.CreateCredentialResponse
+	3, // 4: streamy.auth.AuthService.DeleteCredential:output_type -> streamy.auth.DeleteCredentialResponse
+	3, // [3:5] is the sub-list for method output_type
+	1, // [1:3] is the sub-list for method input_type
+	1, // [1:1] is the sub-list for extension type_name
+	1, // [1:1] is the sub-list for extension extendee
+	0, // [0:1] is the sub-list for field type_name
 }
 
 func init() { file_auth_auth_proto_init() }
@@ -275,7 +340,7 @@ func file_auth_auth_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_auth_auth_proto_rawDesc), len(file_auth_auth_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   4,
+			NumMessages:   5,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

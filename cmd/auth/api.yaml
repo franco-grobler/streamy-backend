@@ -8,6 +8,16 @@ info:
     Access tokens includes used permissions via scopes. Scopes are created on the authentication services,
     and later used in the application if present for a user.
 
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        An access token issued by `auth`, verified offline against the published
+        key set.
+
 paths:
   /auth/token:
     $ref: "../../internal/auth/api/openapi/paths/token.yaml"
@@ -15,3 +25,5 @@ paths:
     $ref: "../../internal/auth/api/openapi/paths/token-refresh.yaml"
   /auth/.well-known/jwks.json:
     $ref: "../../internal/auth/api/openapi/paths/jwks.yaml"
+  /auth/account/deletion:
+    $ref: "../../internal/auth/api/openapi/paths/account-deletion.yaml"

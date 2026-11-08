@@ -29,8 +29,8 @@ const schema = "users"
 
 // Ports are the contracts users consumes.
 type Ports struct {
-	// Auth creates and deletes credentials, during registration and account
-	// deletion.
+	// Auth creates and deletes credentials: during registration, and once an
+	// account its holder deleted has been erased here.
 	Auth authcontract.Port
 }
 
@@ -56,6 +56,8 @@ func New(config users.Config, deps platform.Deps, ports Ports) (*Module, error) 
 	switch {
 	case deps.DB == nil:
 		return nil, errors.New("users: a database is required")
+	case deps.Bus == nil:
+		return nil, errors.New("users: a bus is required for its events")
 	case deps.Blob == nil:
 		return nil, errors.New("users: object storage is required for channel branding")
 	case deps.Auth == nil:
@@ -122,8 +124,13 @@ func (m *Module) Register(mux *http.ServeMux) {
 }
 
 // Subscribe implements platform.Module. users is a source of identity, not a
-// follower of it, and consumes no events.
-func (m *Module) Subscribe() error { return nil }
+// follower of it, with one exception: an account is deleted in auth, the one
+// module that can check the password the deletion asks for, and erased here
+// on the event auth publishes.
+func (m *Module) Subscribe() error {
+	return m.deps.Bus.Subscribe(authcontract.SubjectAccountDeleted, schema,
+		m.accounts.AccountDeleted())
+}
 
 // Run implements platform.Module: the outbox relay, and the sweep that
 // retries credential deletions auth did not accept.

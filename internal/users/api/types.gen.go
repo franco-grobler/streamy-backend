@@ -134,46 +134,6 @@ func (x *UpdateOwnProfileBody) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// DeleteOwnAccountResponse acknowledges a deletion that has been accepted
-// but not completed. The erasure
-// is a cascade across twelve modules driven by an event, so the request
-// cannot
-// honestly claim it is done.
-type DeleteOwnAccountResponse struct {
-	Message string `json:"message"`
-
-	// missingFields records the required properties absent
-	// from the JSON that produced this value, so validation
-	// can report them by name rather than guessing from a
-	// zero value that may have been sent deliberately.
-	missingFields []string `json:"-"`
-}
-
-// UnmarshalJSON decodes DeleteOwnAccountResponse and records which required
-// properties were absent.
-func (x *DeleteOwnAccountResponse) UnmarshalJSON(data []byte) error {
-	// The alias drops this method, so decoding does not recurse.
-	type alias DeleteOwnAccountResponse
-	var decoded alias
-	if err := json.Unmarshal(data, &decoded); err != nil {
-		return err
-	}
-	*x = DeleteOwnAccountResponse(decoded)
-
-	var present map[string]json.RawMessage
-	if err := json.Unmarshal(data, &present); err != nil {
-		return err
-	}
-	for _, name := range []string{
-		"message",
-	} {
-		if _, ok := present[name]; !ok {
-			x.missingFields = append(x.missingFields, name)
-		}
-	}
-	return nil
-}
-
 // GetPreferencesResponse viewer preferences, replaced whole rather than
 // patched. They are a small,
 // closed set of settings and a client always holds all of them.

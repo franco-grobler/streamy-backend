@@ -39,16 +39,6 @@ type Handler interface {
 	// UpdateOwnProfile: Update the caller's own profile
 	UpdateOwnProfile(ctx context.Context, req UpdateOwnProfileRequest) (*RegisterResponse, error)
 
-	// DeleteOwnAccount: Delete the caller's account
-	//
-	// Returns `202`, not `204`. The erasure is a cascade across twelve
-	// modules
-	// driven by `streamy.users.profile.deleted`, and claiming it complete
-	// when
-	// the request returns would be a lie in the monolith and a race in
-	// micro-services.
-	DeleteOwnAccount(ctx context.Context, req DeleteOwnAccountRequest) (*DeleteOwnAccountResponse, error)
-
 	// GetPreferences: The caller's viewer preferences
 	GetPreferences(ctx context.Context, req GetPreferencesRequest) (*GetPreferencesResponse, error)
 
@@ -117,14 +107,6 @@ type GetOwnProfileRequest struct {
 // UpdateOwnProfileRequest is the decoded input to UpdateOwnProfile.
 type UpdateOwnProfileRequest struct {
 	Body UpdateOwnProfileBody
-
-	// Raw is the underlying request, for a handler that needs the transport:
-	// authentication context, the remote address, cancellation.
-	Raw *http.Request
-}
-
-// DeleteOwnAccountRequest is the decoded input to DeleteOwnAccount.
-type DeleteOwnAccountRequest struct {
 
 	// Raw is the underlying request, for a handler that needs the transport:
 	// authentication context, the remote address, cancellation.
@@ -369,21 +351,6 @@ func authorizeUpdateOwnProfile(a Authenticator, r *http.Request) (context.Contex
 	return nil, failed
 }
 
-// authorizeDeleteOwnAccount applies the security deleteOwnAccount declares:
-// bearerAuth.
-func authorizeDeleteOwnAccount(a Authenticator, r *http.Request) (context.Context, error) {
-	var failed error
-
-	// bearerAuth
-	if ctx, err := authAll(a, r, authStep{authBearerAuth, nil}); err == nil {
-		return ctx, nil
-	} else if failed == nil {
-		failed = err
-	}
-
-	return nil, failed
-}
-
 // authorizeGetPreferences applies the security getPreferences declares:
 // bearerAuth.
 func authorizeGetPreferences(a Authenticator, r *http.Request) (context.Context, error) {
@@ -613,7 +580,6 @@ func register(mux *http.ServeMux, h Handler, a Authenticator) {
 	mux.Handle("POST /users", handleRegister(h, a))
 	mux.Handle("GET /users/me", handleGetOwnProfile(h, a))
 	mux.Handle("PATCH /users/me", handleUpdateOwnProfile(h, a))
-	mux.Handle("DELETE /users/me", handleDeleteOwnAccount(h, a))
 	mux.Handle("GET /users/me/preferences", handleGetPreferences(h, a))
 	mux.Handle("PUT /users/me/preferences", handleReplacePreferences(h, a))
 	mux.Handle("GET /users/{id}", handleGetProfile(h, a))
@@ -716,32 +682,6 @@ func handleUpdateOwnProfile(h Handler, a Authenticator) http.Handler {
 			return
 		}
 		httpx.WriteJSON(w, r, 200, result)
-	})
-}
-
-func handleDeleteOwnAccount(h Handler, a Authenticator) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx, err := authorizeDeleteOwnAccount(a, r)
-		if err != nil {
-			apierr.Fail(r, err)
-			return
-		}
-		r = r.WithContext(ctx)
-
-		req := DeleteOwnAccountRequest{Raw: r}
-		v := validate.New()
-		if v.Failed() {
-			apierr.Fail(r, apierr.FromValidator(v))
-			return
-		}
-
-		var result *DeleteOwnAccountResponse
-		result, err = h.DeleteOwnAccount(r.Context(), req)
-		if err != nil {
-			apierr.Fail(r, err)
-			return
-		}
-		httpx.WriteJSON(w, r, 202, result)
 	})
 }
 

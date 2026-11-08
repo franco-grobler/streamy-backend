@@ -110,14 +110,6 @@ func (updateOwnProfileBody UpdateOwnProfileBody) Validate(v *validate.V) {
 	}
 }
 
-// Validate checks DeleteOwnAccountResponse against the constraints in the
-// specification.
-func (deleteOwnAccountResponse DeleteOwnAccountResponse) Validate(v *validate.V) {
-	for _, name := range deleteOwnAccountResponse.missingFields {
-		v.Field(name).Fail("missing", "Field required")
-	}
-}
-
 // Validate checks GetPreferencesResponse against the constraints in the
 // specification.
 func (getPreferencesResponse GetPreferencesResponse) Validate(v *validate.V) {

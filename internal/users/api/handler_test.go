@@ -26,7 +26,6 @@ import (
 type fakeAccounts struct {
 	registered  []models.Registration
 	reconnected []uuid.UUID
-	deleted     []uuid.UUID
 	err         error
 }
 
@@ -55,11 +54,6 @@ func (f *fakeAccounts) Reconnect(
 		return nil, f.err
 	}
 	return &models.Profile{ID: id, DisplayName: p.DisplayName}, nil
-}
-
-func (f *fakeAccounts) Delete(_ context.Context, id uuid.UUID) error {
-	f.deleted = append(f.deleted, id)
-	return f.err
 }
 
 // fakeStore keeps profiles, preferences and channels in memory.
@@ -450,18 +444,19 @@ func TestUpdateOwnProfile(t *testing.T) {
 	assert.Equal(t, http.StatusUnprocessableEntity, code, "minProperties is 1")
 }
 
-func TestDeleteOwnAccount(t *testing.T) {
+// An account is deleted in auth, which checks the password; a token alone
+// cannot delete it here.
+func TestOwnAccountIsNotDeletedHere(t *testing.T) {
 	h := newHarness(t)
 	id := h.withProfile(nil)
 
-	code, body := h.do(t, http.MethodDelete, "/users/me", nil, &id)
-	require.Equal(t, http.StatusAccepted, code, "accepted, not done: the cascade is an event")
-	assert.NotEmpty(t, body["message"])
-	assert.Equal(t, []uuid.UUID{id}, h.accounts.deleted)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodDelete, "/users/me", nil)
+	req.Header.Set("Authorization", "Bearer "+id.String())
+	rec := httptest.NewRecorder()
+	h.server.ServeHTTP(rec, req)
 
-	h.accounts.err = errors.New("database down")
-	code, _ = h.do(t, http.MethodDelete, "/users/me", nil, &id)
-	assert.Equal(t, http.StatusInternalServerError, code)
+	assert.Equal(t, http.StatusMethodNotAllowed, rec.Code)
+	assert.Contains(t, h.store.profiles, id)
 }
 
 func TestPreferences(t *testing.T) {
@@ -809,7 +804,6 @@ func TestHandlersRequireACaller(t *testing.T) {
 	calls := map[string]func() error{
 		"GetOwnProfile":      func() error { _, err := s.GetOwnProfile(ctx, api.GetOwnProfileRequest{}); return err },
 		"UpdateOwnProfile":   func() error { _, err := s.UpdateOwnProfile(ctx, api.UpdateOwnProfileRequest{}); return err },
-		"DeleteOwnAccount":   func() error { _, err := s.DeleteOwnAccount(ctx, api.DeleteOwnAccountRequest{}); return err },
 		"GetPreferences":     func() error { _, err := s.GetPreferences(ctx, api.GetPreferencesRequest{}); return err },
 		"ReplacePreferences": func() error { _, err := s.ReplacePreferences(ctx, api.ReplacePreferencesRequest{}); return err },
 		"CreateChannel":      func() error { _, err := s.CreateChannel(ctx, api.CreateChannelRequest{}); return err },

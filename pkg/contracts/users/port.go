@@ -2,9 +2,9 @@
 // lookups for the modules that display a channel, and the lifecycle events of
 // profiles and channels.
 //
-// users is a source of identity rather than a follower of it. It consumes no
-// event, and calls only auth, so any module may depend on it without creating
-// a cycle in the port graph.
+// users is a source of identity rather than a follower of it. It consumes one
+// event, auth's streamy.auth.account.deleted, and calls only auth, so any
+// module may depend on it without creating a cycle in the port graph.
 package users
 
 import "context"

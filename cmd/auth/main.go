@@ -17,6 +17,8 @@ import (
 	"github.com/franco-grobler/streamy-backend/internal/auth/api"
 	"github.com/franco-grobler/streamy-backend/internal/auth/hashers"
 	"github.com/franco-grobler/streamy-backend/internal/auth/services"
+	"github.com/franco-grobler/streamy-backend/pkg/authn"
+	"github.com/franco-grobler/streamy-backend/pkg/outbox"
 	"github.com/franco-grobler/streamy-backend/pkg/telemetry"
 )
 
@@ -78,18 +80,25 @@ func run() (err error) {
 		config.Hasher.KeyLength,
 	), config.Hasher.MaxConcurrent)
 
-	userService := services.NewUserService(db, hasher)
+	// Account deletion writes streamy.auth.account.deleted to auth.outbox.
+	// This service has no bus to relay it onto until the micro-services
+	// transport lands, so the rows wait there, delayed rather than lost.
+	ob, err := outbox.New("auth")
+	if err != nil {
+		return err
+	}
+
+	userService := services.NewUserService(db, hasher, ob)
 
 	jwtService, err := services.NewJwtService()
 	if err != nil {
 		return err
 	}
 
-	handler := api.NewHandler(api.NewService(
-		userService,
-		jwtService,
-		[]string{config.Jwt.Issuer},
-	))
+	handler := api.NewHandler(
+		api.NewService(userService, jwtService, []string{config.Jwt.Issuer}),
+		authn.New(jwtService, config.Jwt.Issuer),
+	)
 
 	// Server spans and HTTP metrics are the auth module's, as they are when
 	// the monolith routes a request to it.
