@@ -288,6 +288,43 @@ func TestSubscriptions(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, code)
 }
 
+// A subscribe button asks about its one channel: the subscription when there
+// is one, and a 404 naming the subscription as the missing resource when
+// there is not.
+func TestGetSubscription(t *testing.T) {
+	e := newEnv(t, api.Options{})
+	viewer, other := uuid.NewV7().String(), uuid.NewV7().String()
+	channel := uuid.NewV7().String()
+	path := "/channels/" + channel + "/subscription"
+
+	code, body := e.do(t, http.MethodGet, path, nil, viewer)
+	require.Equal(t, http.StatusNotFound, code, body)
+	assert.Equal(t, "subscription", body["resource"])
+	assert.Equal(t, "the caller does not subscribe to this channel", body["detail"])
+
+	code, created := e.do(t, http.MethodPut, path, nil, viewer)
+	require.Equal(t, http.StatusOK, code, created)
+
+	code, body = e.do(t, http.MethodGet, path, nil, viewer)
+	require.Equal(t, http.StatusOK, code, body)
+	assert.Equal(t, created, body, "the subscription, as subscribing returned it")
+
+	code, body = e.do(t, http.MethodGet, path, nil, other)
+	assert.Equal(t, http.StatusNotFound, code, "another viewer does not subscribe")
+	assert.Equal(t, "subscription", body["resource"])
+
+	code, _ = e.do(t, http.MethodDelete, path, nil, viewer)
+	require.Equal(t, http.StatusNoContent, code)
+	code, _ = e.do(t, http.MethodGet, path, nil, viewer)
+	assert.Equal(t, http.StatusNotFound, code, "not once unsubscribed")
+
+	code, _ = e.do(t, http.MethodGet, path, nil, "")
+	assert.Equal(t, http.StatusUnauthorized, code)
+	code, _ = e.do(t, http.MethodGet, "/channels/not-a-uuid/subscription", nil, viewer)
+	assert.GreaterOrEqual(t, code, 400)
+	assert.Less(t, code, 500)
+}
+
 func TestPublicSubscriberLists(t *testing.T) {
 	e := newEnv(t, api.Options{PublicSubscriberLists: true})
 	channel := uuid.NewV7().String()
@@ -440,6 +477,7 @@ func TestStoreFailuresAreInternalErrors(t *testing.T) {
 		{http.MethodDelete, "/videos/" + video + "/rating", nil},
 		{http.MethodGet, "/videos/" + video + "/stats", nil},
 		{http.MethodPut, "/channels/" + channel + "/subscription", nil},
+		{http.MethodGet, "/channels/" + channel + "/subscription", nil},
 		{http.MethodDelete, "/channels/" + channel + "/subscription", nil},
 		{http.MethodGet, "/channels/" + channel + "/subscribers", nil},
 		{http.MethodGet, "/users/me/subscriptions", nil},
@@ -482,6 +520,10 @@ func TestHandlersRequireACallerWhenCalledDirectly(t *testing.T) {
 		},
 		"Subscribe": func() error {
 			_, err := s.Subscribe(ctx, api.SubscribeRequest{})
+			return err
+		},
+		"GetSubscription": func() error {
+			_, err := s.GetSubscription(ctx, api.GetSubscriptionRequest{})
 			return err
 		},
 		"Unsubscribe": func() error {

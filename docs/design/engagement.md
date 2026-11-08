@@ -77,6 +77,7 @@ concurrency and the two architectures' consistency models all meet.
 | `/videos/{id}/rating`         | PUT    | Required | Like or dislike.                               |
 | `/videos/{id}/rating`         | DELETE | Required | Remove the caller's rating.                    |
 | `/videos/{id}/stats`          | GET    | Optional | Counts, plus the caller's own rating.          |
+| `/channels/{id}/subscription` | GET    | Required | The caller's subscription, or 404 if none.     |
 | `/channels/{id}/subscription` | PUT    | Required | Subscribe.                                     |
 | `/channels/{id}/subscription` | DELETE | Required | Unsubscribe.                                   |
 | `/channels/{id}/subscribers`  | GET    | Optional | Subscriber count, and the list if made public. |

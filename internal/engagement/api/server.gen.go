@@ -47,6 +47,20 @@ type Handler interface {
 	// Unsubscribe: Unsubscribe from a channel
 	Unsubscribe(ctx context.Context, req UnsubscribeRequest) (struct{}, error)
 
+	// GetSubscription: The caller's subscription to a channel
+	//
+	// Whether the caller subscribes to this one channel, answered without
+	// listing every subscription they hold. The subscription when they do,
+	// and
+	// a 404 whose `resource` is `subscription` when they do not.
+	//
+	// The channel is not looked up, as subscribing does not look it up
+	// either:
+	// a channel that does not exist has no subscribers, so it is answered
+	// with
+	// the same 404.
+	GetSubscription(ctx context.Context, req GetSubscriptionRequest) (*SubscribeResponse, error)
+
 	// GetSubscribers: A channel's subscriber count, and the list if made
 	// public
 	//
@@ -142,6 +156,20 @@ type UnsubscribeRequest struct {
 
 // UnsubscribePathParams holds the parameters decoded for the request.
 type UnsubscribePathParams struct {
+	ID schemas.UUID
+}
+
+// GetSubscriptionRequest is the decoded input to GetSubscription.
+type GetSubscriptionRequest struct {
+	Path GetSubscriptionPathParams
+
+	// Raw is the underlying request, for a handler that needs the transport:
+	// authentication context, the remote address, cancellation.
+	Raw *http.Request
+}
+
+// GetSubscriptionPathParams holds the parameters decoded for the request.
+type GetSubscriptionPathParams struct {
 	ID schemas.UUID
 }
 
@@ -364,6 +392,21 @@ func authorizeUnsubscribe(a Authenticator, r *http.Request) (context.Context, er
 	return nil, failed
 }
 
+// authorizeGetSubscription applies the security getSubscription declares:
+// bearerAuth.
+func authorizeGetSubscription(a Authenticator, r *http.Request) (context.Context, error) {
+	var failed error
+
+	// bearerAuth
+	if ctx, err := authAll(a, r, authStep{authBearerAuth, nil}); err == nil {
+		return ctx, nil
+	} else if failed == nil {
+		failed = err
+	}
+
+	return nil, failed
+}
+
 // authorizeGetSubscribers applies the security getSubscribers declares:
 // nothing, or bearerAuth.
 func authorizeGetSubscribers(a Authenticator, r *http.Request) (context.Context, error) {
@@ -511,6 +554,7 @@ func register(mux *http.ServeMux, h Handler, a Authenticator) {
 	mux.Handle("GET /videos/{id}/stats", handleGetVideoStats(h, a))
 	mux.Handle("PUT /channels/{id}/subscription", handleSubscribe(h, a))
 	mux.Handle("DELETE /channels/{id}/subscription", handleUnsubscribe(h, a))
+	mux.Handle("GET /channels/{id}/subscription", handleGetSubscription(h, a))
 	mux.Handle("GET /channels/{id}/subscribers", handleGetSubscribers(h, a))
 	mux.Handle("GET /users/me/subscriptions", handleListSubscriptions(h, a))
 	mux.Handle("GET /users/me/history", handleListHistory(h, a))
@@ -708,6 +752,42 @@ func handleUnsubscribe(h Handler, a Authenticator) http.Handler {
 		}
 		_ = result
 		httpx.WriteStatus(w, 204)
+	})
+}
+
+func handleGetSubscription(h Handler, a Authenticator) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, err := authorizeGetSubscription(a, r)
+		if err != nil {
+			apierr.Fail(r, err)
+			return
+		}
+		r = r.WithContext(ctx)
+
+		req := GetSubscriptionRequest{Raw: r}
+		v := validate.New()
+		if raw := r.PathValue("id"); raw != "" {
+			var parsed uuid.UUID
+			if err := parsed.UnmarshalText([]byte(raw)); err != nil {
+				v.Field(validate.Path).Field("id").Fail("uuid_parsing", "Input should be a valid UUID")
+			} else {
+				req.Path.ID = parsed
+			}
+		} else {
+			v.Field(validate.Path).Field("id").Fail("missing", "Field required")
+		}
+		if v.Failed() {
+			apierr.Fail(r, apierr.FromValidator(v))
+			return
+		}
+
+		var result *SubscribeResponse
+		result, err = h.GetSubscription(r.Context(), req)
+		if err != nil {
+			apierr.Fail(r, err)
+			return
+		}
+		httpx.WriteJSON(w, r, 200, result)
 	})
 }
 

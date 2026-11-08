@@ -38,6 +38,9 @@ type Subscriptions interface {
 		cursor string,
 		limit int,
 	) (Page[uuid.UUID], error)
+	// GetSubscription returns the subscriber's subscription to one channel,
+	// or ErrNotSubscribed when there is none.
+	GetSubscription(ctx context.Context, subscriber, channel uuid.UUID) (*Subscription, error)
 	// ListSubscriptions is the subscriber's own list, newest first.
 	ListSubscriptions(
 		ctx context.Context,

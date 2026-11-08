@@ -449,6 +449,86 @@ paths:
                                             type: array
                                             items:
                                                 type: string
+        get:
+            summary: The caller's subscription to a channel
+            description: |
+                Whether the caller subscribes to this one channel, answered without
+                listing every subscription they hold. The subscription when they do, and
+                a 404 whose `resource` is `subscription` when they do not.
+
+                The channel is not looked up, as subscribing does not look it up either:
+                a channel that does not exist has no subscribers, so it is answered with
+                the same 404.
+            operationId: getSubscription
+            responses:
+                "200":
+                    description: The caller subscribes to the channel.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                description: |
+                                    A viewer's subscription to a channel. Subscriptions live here rather than in
+                                    `users` because a subscription is not a property of a channel; it is a
+                                    relationship created by a viewer, written at viewer scale rather than channel
+                                    scale.
+
+                                    It carries no notification level. A subscription and a bell level look like
+                                    one fact and are two: this module owns the relationship, and
+                                    `notifications` owns the delivery preference, which only means anything to
+                                    the module doing the delivering. A client that wants both asks both.
+                                allOf:
+                                    - $ref: '#/components/schemas/Model'
+                                    - type: object
+                                      required:
+                                        - channelId
+                                        - subscribedAt
+                                      properties:
+                                        channelId:
+                                            $ref: '#/components/schemas/UUID'
+                                        subscribedAt:
+                                            type: string
+                                            format: date-time
+                "401":
+                    description: The caller is not authenticated.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                description: A structured error response.
+                                required:
+                                    - message
+                                properties:
+                                    message:
+                                        type: string
+                                    fields:
+                                        type: object
+                                        description: Field specific validation messages, keyed by field name.
+                                        additionalProperties:
+                                            type: array
+                                            items:
+                                                type: string
+                "404":
+                    description: |
+                        The caller does not subscribe to the channel. The problem's `resource`
+                        is `subscription`.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                description: A structured error response.
+                                required:
+                                    - message
+                                properties:
+                                    message:
+                                        type: string
+                                    fields:
+                                        type: object
+                                        description: Field specific validation messages, keyed by field name.
+                                        additionalProperties:
+                                            type: array
+                                            items:
+                                                type: string
     /channels/{id}/subscribers:
         parameters:
             - name: id

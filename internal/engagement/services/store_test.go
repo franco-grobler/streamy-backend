@@ -220,8 +220,19 @@ func TestSubscriptionsAreIdempotent(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, map[uuid.UUID]bool{channel: true, other: false}, subscribed)
 
+	got, err := s.GetSubscription(ctx, subscriber, channel)
+	require.NoError(t, err)
+	assert.Equal(t, *first, *got, "the one subscription, as Subscribe returned it")
+	_, err = s.GetSubscription(ctx, subscriber, other)
+	require.ErrorIs(t, err, models.ErrNotSubscribed)
+	_, err = s.GetSubscription(ctx, other, channel)
+	require.ErrorIs(t, err, models.ErrNotSubscribed, "another viewer's is not theirs")
+
 	require.NoError(t, s.Unsubscribe(ctx, subscriber, channel))
 	require.NoError(t, s.Unsubscribe(ctx, subscriber, channel))
+
+	_, err = s.GetSubscription(ctx, subscriber, channel)
+	require.ErrorIs(t, err, models.ErrNotSubscribed, "gone once unsubscribed")
 
 	n, err = s.SubscriberCount(ctx, channel)
 	require.NoError(t, err)
@@ -677,6 +688,9 @@ func TestStoreFailuresAreReported(t *testing.T) {
 	require.Error(t, err)
 	_, err = s.SubscriberIDs(ctx, id, "", 1)
 	require.Error(t, err)
+	_, err = s.GetSubscription(ctx, id, id)
+	require.Error(t, err)
+	require.NotErrorIs(t, err, models.ErrNotSubscribed)
 	_, err = s.ListSubscriptions(ctx, id, "", 1)
 	require.Error(t, err)
 	_, err = s.Subscribed(ctx, id, []uuid.UUID{id})

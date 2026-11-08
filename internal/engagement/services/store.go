@@ -525,6 +525,29 @@ func (s *Store) SubscriberIDs(
 	return page, nil
 }
 
+// GetSubscription implements models.Subscriptions. It reads the
+// subscriptions_pair unique index, so it costs one index probe however many
+// channels the subscriber follows.
+func (s *Store) GetSubscription(
+	ctx context.Context,
+	subscriber, channel uuid.UUID,
+) (*models.Subscription, error) {
+	sub := models.Subscription{ChannelID: channel, SubscriberID: subscriber}
+	err := s.db.QueryRowContext(ctx, `
+		select id, created_at from engagement.subscriptions
+		where channel_id = $1 and subscriber_id = $2`,
+		channel.String(), subscriber.String(),
+	).Scan(pg.UUID(&sub.ID), &sub.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, models.ErrNotSubscribed
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get subscription: %w", err)
+	}
+
+	return &sub, nil
+}
+
 // ListSubscriptions implements models.Subscriptions.
 func (s *Store) ListSubscriptions(
 	ctx context.Context,
