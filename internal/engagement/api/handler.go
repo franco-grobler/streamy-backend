@@ -12,6 +12,7 @@ import (
 	"github.com/franco-grobler/streamy-backend/internal/engagement"
 	"github.com/franco-grobler/streamy-backend/internal/engagement/models"
 	"github.com/franco-grobler/streamy-backend/pkg/authn"
+	userscontract "github.com/franco-grobler/streamy-backend/pkg/contracts/users"
 	videocontract "github.com/franco-grobler/streamy-backend/pkg/contracts/video"
 	"github.com/franco-grobler/streamy-backend/pkg/schemas"
 )
@@ -33,6 +34,7 @@ type Service struct {
 	subscriptions models.Subscriptions
 	history       models.History
 	video         videocontract.Port
+	users         userscontract.Port
 	opts          Options
 }
 
@@ -42,6 +44,7 @@ func NewService(
 	subscriptions models.Subscriptions,
 	history models.History,
 	video videocontract.Port,
+	users userscontract.Port,
 	opts Options,
 ) *Service {
 	return &Service{
@@ -49,6 +52,7 @@ func NewService(
 		subscriptions: subscriptions,
 		history:       history,
 		video:         video,
+		users:         users,
 		opts:          opts,
 	}
 }
@@ -151,9 +155,10 @@ func (s *Service) GetVideoStats(
 
 // Subscribe implements Handler.
 //
-// The channel is not looked up: engagement consumes no users port, and a
-// subscription to a channel that does not exist is harmless and removed by
-// the profile.deleted cascade if it ever did. So 404 is never returned.
+// The channel is not looked up: a subscription to a channel that does not
+// exist is harmless and removed by the profile.deleted cascade if it ever
+// did, and a write that waited on users would fail whenever users did. So
+// 404 is never returned.
 func (s *Service) Subscribe(ctx context.Context, req SubscribeRequest) (*SubscribeResponse, error) {
 	caller, err := authn.Require(ctx)
 	if err != nil {

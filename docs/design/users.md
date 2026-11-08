@@ -133,7 +133,7 @@ audience cannot have its handle taken the moment it is freed.
 
 | Operation            | Used by                                                                          |
 | -------------------- | -------------------------------------------------------------------------------- |
-| `GetChannels`        | `video`, `comments`, `feed`, `search`, `notifications`, `analytics`, `playlists` |
+| `GetChannels`        | `video`, `comments`, `feed`, `search`, `notifications`, `analytics`, `playlists`, `engagement` |
 | `GetChannelByHandle` | `feed`, `search`                                                                 |
 | `GetChannelForUser`  | `video`, `analytics`                                                             |
 

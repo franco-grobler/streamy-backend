@@ -27,6 +27,7 @@ type env struct {
 	db     *pgtest.DB
 	store  *services.Store
 	video  *engagementtest.Video
+	users  *engagementtest.Users
 	server http.Handler
 }
 
@@ -38,10 +39,11 @@ func newEnv(t *testing.T, opts api.Options) *env {
 	require.NoError(t, err)
 	store := services.NewStore(db.DB, ob)
 	video := engagementtest.NewVideo()
+	users := engagementtest.NewUsers()
 
 	return &env{
-		db: db, store: store, video: video,
-		server: api.NewServer(api.NewService(store, store, store, video, opts),
+		db: db, store: store, video: video, users: users,
+		server: api.NewServer(api.NewService(store, store, store, video, users, opts),
 			engagementtest.Authenticator{}),
 	}
 }
@@ -468,7 +470,7 @@ func TestStatsViewerRatingFailureIsAnInternalError(t *testing.T) {
 // The generated server refuses anonymous calls to these before they reach the
 // handler; called directly, the handler still refuses them itself.
 func TestHandlersRequireACallerWhenCalledDirectly(t *testing.T) {
-	s := api.NewService(nil, nil, nil, nil, api.Options{})
+	s := api.NewService(nil, nil, nil, nil, nil, api.Options{})
 	ctx := t.Context()
 
 	calls := map[string]func() error{

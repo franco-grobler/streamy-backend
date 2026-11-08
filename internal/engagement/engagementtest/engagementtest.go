@@ -1,6 +1,6 @@
 // Package engagementtest holds what the engagement module's tests share: a
-// migrated database, a fake of the video port, a reader for the outbox, and an
-// authenticator that maps test tokens to callers.
+// migrated database, fakes of the video and users ports, a reader for the
+// outbox, and an authenticator that maps test tokens to callers.
 package engagementtest
 
 import (
@@ -18,6 +18,7 @@ import (
 
 	engagementmigrations "github.com/franco-grobler/streamy-backend/migrations/engagement"
 	"github.com/franco-grobler/streamy-backend/pkg/authn"
+	userscontract "github.com/franco-grobler/streamy-backend/pkg/contracts/users"
 	videocontract "github.com/franco-grobler/streamy-backend/pkg/contracts/video"
 	"github.com/franco-grobler/streamy-backend/pkg/jwt"
 	"github.com/franco-grobler/streamy-backend/pkg/migrate"
@@ -158,6 +159,114 @@ func (v *Video) IsVisibleTo(
 	}
 
 	return out, nil
+}
+
+// Users is a fake users port holding the channels it was given.
+type Users struct {
+	mu sync.Mutex
+
+	channels map[string]*userscontract.Channel
+
+	// GetErr fails every GetChannels.
+	GetErr error
+	// GetCalls counts the GetChannels calls made, and Asked holds the
+	// identifiers the last one named.
+	GetCalls int
+	Asked    []string
+}
+
+var _ userscontract.Port = (*Users)(nil)
+
+// NewUsers returns an empty fake.
+func NewUsers() *Users {
+	return &Users{channels: map[string]*userscontract.Channel{}}
+}
+
+// Add creates a channel with the given title, a handle derived from it, and
+// an avatar, and returns its identifier.
+func (u *Users) Add(title string) uuid.UUID {
+	id := uuid.NewV7()
+	u.Put(&userscontract.Channel{
+		Id:        id.String(),
+		Handle:    "@" + title,
+		Title:     title,
+		AvatarUrl: "https://img.example/" + title + ".png",
+	})
+
+	return id
+}
+
+// Put stores a channel as given.
+func (u *Users) Put(c *userscontract.Channel) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+
+	u.channels[c.GetId()] = proto.CloneOf(c)
+}
+
+// Remove deletes a channel, as an account deletion does.
+func (u *Users) Remove(id uuid.UUID) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+
+	delete(u.channels, id.String())
+}
+
+// SetErr sets the failure under the lock.
+func (u *Users) SetErr(err error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+
+	u.GetErr = err
+}
+
+// Calls returns the GetChannels call count and the identifiers the last call
+// asked for.
+func (u *Users) Calls() (int, []string) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+
+	return u.GetCalls, u.Asked
+}
+
+// GetChannels implements userscontract.Port.
+func (u *Users) GetChannels(
+	_ context.Context,
+	req *userscontract.GetChannelsRequest,
+) (*userscontract.GetChannelsResponse, error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+
+	u.GetCalls++
+	u.Asked = req.GetChannelIds()
+	if u.GetErr != nil {
+		return nil, u.GetErr
+	}
+
+	out := &userscontract.GetChannelsResponse{Channels: map[string]*userscontract.Channel{}}
+	for _, id := range req.GetChannelIds() {
+		if c, ok := u.channels[id]; ok {
+			out.Channels[id] = proto.CloneOf(c)
+		}
+	}
+
+	return out, nil
+}
+
+// GetChannelByHandle implements userscontract.Port; engagement never calls it.
+func (u *Users) GetChannelByHandle(
+	context.Context,
+	*userscontract.GetChannelByHandleRequest,
+) (*userscontract.GetChannelByHandleResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "engagement does not look up handles")
+}
+
+// GetChannelForUser implements userscontract.Port; engagement never calls it.
+func (u *Users) GetChannelForUser(
+	context.Context,
+	*userscontract.GetChannelForUserRequest,
+) (*userscontract.GetChannelForUserResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "engagement does not look up owners")
 }
 
 // Unavailable is the error a remote port that cannot be reached returns.

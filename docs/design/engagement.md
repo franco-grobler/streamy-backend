@@ -137,6 +137,7 @@ costs.
 | -------- | ------------- | -------------------------------------------------------- |
 | `video`  | `GetVideos`   | Hydrate history and reject writes against deleted videos |
 | `video`  | `IsVisibleTo` | Do not record history for something unwatchable          |
+| `users`  | `GetChannels` | Hydrate the channels a listing shows                     |
 
 ### Events published
 

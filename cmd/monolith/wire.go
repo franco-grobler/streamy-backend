@@ -176,6 +176,7 @@ func wire(i infra) ([]platform.Module, error) {
 		i.deps("engagement", authenticator),
 		engagementmodule.Ports{
 			Video: videocontract.Resilient(videoMod.Port(), i.port("engagement", "video")),
+			Users: userscontract.Resilient(usersMod.Port(), i.port("engagement", "users")),
 		},
 	)
 	if err != nil {
