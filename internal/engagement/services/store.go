@@ -736,3 +736,21 @@ func (s *Store) SetHistoryPaused(ctx context.Context, viewer uuid.UUID, paused b
 
 	return stored, nil
 }
+
+// HistoryPaused implements models.History. A viewer without a settings row
+// is recorded, as RecordView treats them.
+func (s *Store) HistoryPaused(ctx context.Context, viewer uuid.UUID) (bool, error) {
+	var paused bool
+	err := s.db.QueryRowContext(ctx,
+		`select paused from engagement.history_settings where viewer_id = $1`,
+		viewer.String(),
+	).Scan(&paused)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("history paused: %w", err)
+	}
+
+	return paused, nil
+}

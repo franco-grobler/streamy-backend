@@ -405,9 +405,15 @@ func TestHistory(t *testing.T) {
 	assert.Len(t, page.Items, 3)
 
 	// Paused: views are counted, history is not written.
+	stored, err := s.HistoryPaused(ctx, viewer)
+	require.NoError(t, err)
+	assert.False(t, stored, "a viewer who never paused is recorded")
 	paused, err := s.SetHistoryPaused(ctx, viewer, true)
 	require.NoError(t, err)
 	assert.True(t, paused)
+	stored, err = s.HistoryPaused(ctx, viewer)
+	require.NoError(t, err)
+	assert.True(t, stored)
 	extra := uuid.NewV7()
 	inTx(t, db, func(tx *sql.Tx) error {
 		return s.RecordView(ctx, tx, models.View{
@@ -424,9 +430,20 @@ func TestHistory(t *testing.T) {
 	resumed, err := s.SetHistoryPaused(ctx, viewer, false)
 	require.NoError(t, err)
 	assert.False(t, resumed)
+	stored, err = s.HistoryPaused(ctx, viewer)
+	require.NoError(t, err)
+	assert.False(t, stored)
 
 	// Cleared: a view from before the clear arriving after it stays out.
+	// Clearing writes the settings row too, and leaves the setting alone.
+	_, err = s.SetHistoryPaused(ctx, viewer, true)
+	require.NoError(t, err)
 	require.NoError(t, s.ClearHistory(ctx, viewer))
+	stored, err = s.HistoryPaused(ctx, viewer)
+	require.NoError(t, err)
+	assert.True(t, stored, "clearing does not resume")
+	_, err = s.SetHistoryPaused(ctx, viewer, false)
+	require.NoError(t, err)
 	inTx(t, db, func(tx *sql.Tx) error {
 		return s.RecordView(ctx, tx, models.View{
 			VideoID: extra, ViewerID: &viewer, RecordHistory: true, OccurredAt: base,
@@ -573,6 +590,9 @@ func TestDeleteProfileCascadesThroughTheCounters(t *testing.T) {
 	page, err := s.ListHistory(ctx, gone, "", 10)
 	require.NoError(t, err)
 	assert.Empty(t, page.Items)
+	paused, err := s.HistoryPaused(ctx, gone)
+	require.NoError(t, err)
+	assert.False(t, paused, "the setting went with the account")
 
 	drift, err := s.Reconcile(ctx)
 	require.NoError(t, err)
@@ -700,6 +720,8 @@ func TestStoreFailuresAreReported(t *testing.T) {
 	require.Error(t, s.DeleteHistoryEntry(ctx, id, id))
 	require.Error(t, s.ClearHistory(ctx, id))
 	_, err = s.SetHistoryPaused(ctx, id, true)
+	require.Error(t, err)
+	_, err = s.HistoryPaused(ctx, id)
 	require.Error(t, err)
 	_, err = s.Reconcile(ctx)
 	require.Error(t, err)

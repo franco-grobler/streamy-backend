@@ -70,4 +70,6 @@ type History interface {
 	ClearHistory(ctx context.Context, viewer uuid.UUID) error
 	// SetHistoryPaused stores the setting and returns it.
 	SetHistoryPaused(ctx context.Context, viewer uuid.UUID, paused bool) (bool, error)
+	// HistoryPaused reads the setting: false for a viewer who never set it.
+	HistoryPaused(ctx context.Context, viewer uuid.UUID) (bool, error)
 }

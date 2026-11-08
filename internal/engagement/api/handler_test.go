@@ -407,7 +407,11 @@ func TestHistoryEndpoints(t *testing.T) {
 	assert.GreaterOrEqual(t, code, 400)
 	assert.Less(t, code, 500)
 
-	code, settings := e.do(
+	code, settings := e.do(t, http.MethodGet, "/users/me/history/pause", nil, token)
+	require.Equal(t, http.StatusOK, code, settings)
+	assert.Equal(t, map[string]any{"paused": false}, settings, "recorded until paused")
+
+	code, settings = e.do(
 		t,
 		http.MethodPut,
 		"/users/me/history/pause",
@@ -419,6 +423,20 @@ func TestHistoryEndpoints(t *testing.T) {
 	code, _ = e.do(t, http.MethodPut, "/users/me/history/pause", map[string]any{}, token)
 	assert.GreaterOrEqual(t, code, 400, "paused is required")
 
+	code, settings = e.do(t, http.MethodGet, "/users/me/history/pause", nil, token)
+	require.Equal(t, http.StatusOK, code, settings)
+	assert.Equal(t, map[string]any{"paused": true}, settings, "the stored setting")
+	code, settings = e.do(t, http.MethodGet, "/users/me/history/pause", nil, uuid.NewV7().String())
+	require.Equal(t, http.StatusOK, code, settings)
+	assert.Equal(t, false, settings["paused"], "one viewer's setting is not another's")
+
+	code, _ = e.do(t, http.MethodPut, "/users/me/history/pause",
+		map[string]any{"paused": false}, token)
+	require.Equal(t, http.StatusOK, code)
+	code, settings = e.do(t, http.MethodGet, "/users/me/history/pause", nil, token)
+	require.Equal(t, http.StatusOK, code, settings)
+	assert.Equal(t, false, settings["paused"], "resumed")
+
 	code, _ = e.do(t, http.MethodDelete, "/users/me/history", nil, token)
 	assert.Equal(t, http.StatusNoContent, code)
 	code, page = e.do(t, http.MethodGet, "/users/me/history", nil, token)
@@ -429,6 +447,7 @@ func TestHistoryEndpoints(t *testing.T) {
 		{http.MethodGet, "/users/me/history"},
 		{http.MethodDelete, "/users/me/history"},
 		{http.MethodDelete, "/users/me/history/" + kept.String()},
+		{http.MethodGet, "/users/me/history/pause"},
 	} {
 		code, _ := e.do(t, req.method, req.path, nil, "")
 		assert.Equal(t, http.StatusUnauthorized, code, req.path)
@@ -485,6 +504,7 @@ func TestStoreFailuresAreInternalErrors(t *testing.T) {
 		{http.MethodDelete, "/users/me/history", nil},
 		{http.MethodDelete, "/users/me/history/" + video, nil},
 		{http.MethodPut, "/users/me/history/pause", map[string]any{"paused": true}},
+		{http.MethodGet, "/users/me/history/pause", nil},
 	} {
 		code, _ := e.do(t, req.method, req.path, req.body, viewer)
 		assert.Equal(t, http.StatusInternalServerError, code, req.method+" "+req.path)
@@ -548,6 +568,10 @@ func TestHandlersRequireACallerWhenCalledDirectly(t *testing.T) {
 		},
 		"SetHistoryPaused": func() error {
 			_, err := s.SetHistoryPaused(ctx, api.SetHistoryPausedRequest{})
+			return err
+		},
+		"GetHistoryPaused": func() error {
+			_, err := s.GetHistoryPaused(ctx, api.GetHistoryPausedRequest{})
 			return err
 		},
 	}

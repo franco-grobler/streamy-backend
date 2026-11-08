@@ -353,6 +353,24 @@ func (s *Service) SetHistoryPaused(
 	return &SetHistoryPausedBody{Paused: paused}, nil
 }
 
+// GetHistoryPaused implements Handler.
+func (s *Service) GetHistoryPaused(
+	ctx context.Context,
+	_ GetHistoryPausedRequest,
+) (*SetHistoryPausedBody, error) {
+	caller, err := authn.Require(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	paused, err := s.history.HistoryPaused(ctx, caller.UserID)
+	if err != nil {
+		return nil, err
+	}
+
+	return &SetHistoryPausedBody{Paused: paused}, nil
+}
+
 // requireVisible returns the 404 for a video the viewer cannot watch, and a
 // 503 when that cannot be established.
 func (s *Service) requireVisible(ctx context.Context, viewer, video uuid.UUID) error {

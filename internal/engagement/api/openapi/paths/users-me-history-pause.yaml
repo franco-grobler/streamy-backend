@@ -26,3 +26,24 @@ put:
         application/json:
           schema:
             $ref: ../components/schemas/Error.yaml
+
+get:
+  summary: Whether watch history is being recorded
+  description: |
+    The setting `PUT` stores, so a history page can say on opening whether
+    recording is paused and offer the opposite. A viewer who has never paused
+    is being recorded, so `paused` is false until they do.
+  operationId: getHistoryPaused
+  responses:
+    "200":
+      description: The stored setting.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/HistorySettings.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

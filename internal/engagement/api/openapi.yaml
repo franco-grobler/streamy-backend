@@ -938,3 +938,42 @@ paths:
                                             type: array
                                             items:
                                                 type: string
+        get:
+            summary: Whether watch history is being recorded
+            description: |
+                The setting `PUT` stores, so a history page can say on opening whether
+                recording is paused and offer the opposite. A viewer who has never paused
+                is being recorded, so `paused` is false until they do.
+            operationId: getHistoryPaused
+            responses:
+                "200":
+                    description: The stored setting.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                description: Whether history is being recorded for this viewer.
+                                required:
+                                    - paused
+                                properties:
+                                    paused:
+                                        type: boolean
+                "401":
+                    description: The caller is not authenticated.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                description: A structured error response.
+                                required:
+                                    - message
+                                properties:
+                                    message:
+                                        type: string
+                                    fields:
+                                        type: object
+                                        description: Field specific validation messages, keyed by field name.
+                                        additionalProperties:
+                                            type: array
+                                            items:
+                                                type: string

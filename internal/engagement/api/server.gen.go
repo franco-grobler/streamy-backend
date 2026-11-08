@@ -86,6 +86,14 @@ type Handler interface {
 
 	// SetHistoryPaused: Stop or resume recording watch history
 	SetHistoryPaused(ctx context.Context, req SetHistoryPausedRequest) (*SetHistoryPausedBody, error)
+
+	// GetHistoryPaused: Whether watch history is being recorded
+	//
+	// The setting `PUT` stores, so a history page can say on opening whether
+	// recording is paused and offer the opposite. A viewer who has never
+	// paused
+	// is being recorded, so `paused` is false until they do.
+	GetHistoryPaused(ctx context.Context, req GetHistoryPausedRequest) (*SetHistoryPausedBody, error)
 }
 
 // SetVideoRatingRequest is the decoded input to SetVideoRating.
@@ -249,6 +257,14 @@ type DeleteHistoryEntryPathParams struct {
 // SetHistoryPausedRequest is the decoded input to SetHistoryPaused.
 type SetHistoryPausedRequest struct {
 	Body SetHistoryPausedBody
+
+	// Raw is the underlying request, for a handler that needs the transport:
+	// authentication context, the remote address, cancellation.
+	Raw *http.Request
+}
+
+// GetHistoryPausedRequest is the decoded input to GetHistoryPaused.
+type GetHistoryPausedRequest struct {
 
 	// Raw is the underlying request, for a handler that needs the transport:
 	// authentication context, the remote address, cancellation.
@@ -500,6 +516,21 @@ func authorizeSetHistoryPaused(a Authenticator, r *http.Request) (context.Contex
 	return nil, failed
 }
 
+// authorizeGetHistoryPaused applies the security getHistoryPaused declares:
+// bearerAuth.
+func authorizeGetHistoryPaused(a Authenticator, r *http.Request) (context.Context, error) {
+	var failed error
+
+	// bearerAuth
+	if ctx, err := authAll(a, r, authStep{authBearerAuth, nil}); err == nil {
+		return ctx, nil
+	} else if failed == nil {
+		failed = err
+	}
+
+	return nil, failed
+}
+
 // ServerOption configures the generated server.
 //
 // The option constructors live in httpx, since they are the same for every
@@ -561,6 +592,7 @@ func register(mux *http.ServeMux, h Handler, a Authenticator) {
 	mux.Handle("DELETE /users/me/history", handleClearHistory(h, a))
 	mux.Handle("DELETE /users/me/history/{videoId}", handleDeleteHistoryEntry(h, a))
 	mux.Handle("PUT /users/me/history/pause", handleSetHistoryPaused(h, a))
+	mux.Handle("GET /users/me/history/pause", handleGetHistoryPaused(h, a))
 }
 
 func handleSetVideoRating(h Handler, a Authenticator) http.Handler {
@@ -1029,6 +1061,32 @@ func handleSetHistoryPaused(h Handler, a Authenticator) http.Handler {
 
 		var result *SetHistoryPausedBody
 		result, err = h.SetHistoryPaused(r.Context(), req)
+		if err != nil {
+			apierr.Fail(r, err)
+			return
+		}
+		httpx.WriteJSON(w, r, 200, result)
+	})
+}
+
+func handleGetHistoryPaused(h Handler, a Authenticator) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, err := authorizeGetHistoryPaused(a, r)
+		if err != nil {
+			apierr.Fail(r, err)
+			return
+		}
+		r = r.WithContext(ctx)
+
+		req := GetHistoryPausedRequest{Raw: r}
+		v := validate.New()
+		if v.Failed() {
+			apierr.Fail(r, apierr.FromValidator(v))
+			return
+		}
+
+		var result *SetHistoryPausedBody
+		result, err = h.GetHistoryPaused(r.Context(), req)
 		if err != nil {
 			apierr.Fail(r, err)
 			return
