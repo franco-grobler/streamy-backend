@@ -12,6 +12,12 @@ description: |
   remove the entry, and it is shown in full again if the video is made
   watchable. When the `video` module cannot be reached the entry is served
   as stored, with neither `video` nor `unavailable`.
+
+  The two cases are told apart on purpose: from a kept `unavailable` entry
+  and a left-out one, a viewer learns whether a video they watched was hidden
+  or deleted. That is accepted. They already hold the video's identifier,
+  nothing the owner hid is shown, and the kept entry is what lets them remove
+  it from their history.
 required:
   - videoId
   - watchedAt
