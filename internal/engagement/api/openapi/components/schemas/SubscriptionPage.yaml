@@ -1,5 +1,19 @@
 type: object
-description: A cursor-paginated page of subscriptions.
+description: |
+  A cursor-paginated page of subscriptions, newest first, each with the
+  `channel` it is to.
+
+  A subscription whose channel `users` does not have is left out of the page.
+  Usually the channel's owner deleted their account, and the
+  `profile.deleted` cascade removes the subscription soon after. Subscribing
+  does not look the channel up, though, so a subscription to a channel that
+  never existed is left out too, and nothing removes it: it still counts among
+  that channel's subscribers, `GET /channels/{id}/subscription` still answers
+  it, and only `DELETE /channels/{id}/subscription` with the channel's
+  identifier takes it away.
+
+  The page can then hold fewer items than `limit`, or none, while
+  `nextCursor` still leads on.
 required:
   - items
 properties:

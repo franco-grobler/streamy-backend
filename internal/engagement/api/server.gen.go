@@ -73,6 +73,11 @@ type Handler interface {
 	GetSubscribers(ctx context.Context, req GetSubscribersRequest) (*GetSubscribersResponse, error)
 
 	// ListSubscriptions: Channels the caller subscribes to
+	//
+	// Newest first, each subscription with its channel's title, handle and
+	// avatar, so a page is one request whatever its size. The channels come
+	// from
+	// `users` in one batched call per page.
 	ListSubscriptions(ctx context.Context, req ListSubscriptionsRequest) (*ListSubscriptionsResponse, error)
 
 	// ListHistory: Watch history, most recent first

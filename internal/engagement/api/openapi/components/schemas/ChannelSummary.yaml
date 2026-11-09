@@ -1,0 +1,18 @@
+type: object
+description: |
+  A channel as `users` publishes it, with what a row naming the channel needs
+  to show it and link to it. `users` owns channels, so engagement hydrates
+  these with one batched `GetChannels` call per page, never one per row.
+required:
+  - title
+  - handle
+properties:
+  title:
+    type: string
+  handle:
+    type: string
+    description: The claimed handle, including its leading `@`.
+  avatarUrl:
+    type: string
+    format: uri
+    description: Absent when the channel has no avatar.

@@ -237,6 +237,15 @@ func (s *Service) GetSubscribers(
 }
 
 // ListSubscriptions implements Handler.
+//
+// The page is hydrated with one GetChannels call. A subscription whose
+// channel users does not have is left out. Usually the channel's owner
+// deleted their account and the profile.deleted cascade is about to remove
+// the row, but Subscribe does not look the channel up, so a subscription to
+// a channel that never existed is left out too and is never cleaned up. Each
+// row left out is logged at debug level, so one that stays left out shows.
+// When users is unavailable the page degrades to the subscriptions without
+// their channels.
 func (s *Service) ListSubscriptions(
 	ctx context.Context,
 	req ListSubscriptionsRequest,
@@ -253,15 +262,41 @@ func (s *Service) ListSubscriptions(
 		return nil, problem(err)
 	}
 
+	ids := make([]string, len(page.Items))
+	for i, sub := range page.Items {
+		ids[i] = sub.ChannelID.String()
+	}
+	channels, hydrated := s.channels(ctx, ids)
+
 	res := &ListSubscriptionsResponse{
 		Items:      make([]SubscribeResponse, 0, len(page.Items)),
 		NextCursor: next(page.Next),
 	}
 	for i := range page.Items {
-		res.Items = append(res.Items, *subscription(&page.Items[i]))
+		item := subscription(&page.Items[i])
+		if hydrated {
+			c := channels[item.ChannelID.String()]
+			if c == nil {
+				engagement.Logger.DebugContext(ctx, "users: no such channel; subscription left out",
+					"channel_id", item.ChannelID.String(), "subscription_id", item.ID.String())
+				continue
+			}
+			item.Channel = optional.Some(subscribedChannel(c))
+		}
+		res.Items = append(res.Items, *item)
 	}
 
 	return res, nil
+}
+
+// subscribedChannel is the part of a channel a subscriptions row shows.
+func subscribedChannel(c *userscontract.Channel) SubscribeResponseChannel {
+	out := SubscribeResponseChannel{Title: c.GetTitle(), Handle: c.GetHandle()}
+	if u := c.GetAvatarUrl(); u != "" {
+		out.AvatarURL = optional.Some(u)
+	}
+
+	return out
 }
 
 // ListHistory implements Handler.

@@ -21,3 +21,10 @@ allOf:
       subscribedAt:
         type: string
         format: date-time
+      channel:
+        description: |
+          The channel subscribed to, on each item of `GET /users/me/subscriptions`
+          only. Absent there when `users` could not be reached: the page is
+          then served without its channels rather than failing.
+        allOf:
+          - $ref: "./ChannelSummary.yaml"

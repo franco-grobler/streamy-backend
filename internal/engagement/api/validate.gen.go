@@ -55,6 +55,9 @@ func (subscribeResponse SubscribeResponse) Validate(v *validate.V) {
 		v.Field(name).Fail("missing", "Field required")
 	}
 	subscribeResponse.Model.Validate(v)
+	if val, ok := subscribeResponse.Channel.Get(); ok {
+		val.Validate(v.Field("channel"))
+	}
 }
 
 // Validate checks GetSubscribersResponse against the constraints in the
@@ -107,6 +110,14 @@ func (setVideoRatingBodyRating SetVideoRatingBodyRating) Validate(v *validate.V)
 	}
 	if !validate.OneOfString(string(setVideoRatingBodyRating), "like", "dislike") {
 		v.Fail("enum", "Input should be one of \"like\", \"dislike\"")
+	}
+}
+
+// Validate checks SubscribeResponseChannel against the constraints in the
+// specification.
+func (subscribeResponseChannel SubscribeResponseChannel) Validate(v *validate.V) {
+	for _, name := range subscribeResponseChannel.missingFields {
+		v.Field(name).Fail("missing", "Field required")
 	}
 }
 
