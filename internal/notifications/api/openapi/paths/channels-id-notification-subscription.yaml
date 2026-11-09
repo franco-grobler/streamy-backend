@@ -62,3 +62,34 @@ delete:
         application/json:
           schema:
             $ref: ../components/schemas/Error.yaml
+
+get:
+  summary: Read the bell level for a channel
+  description: |
+    The level the caller set for this channel with `PUT`. A channel with no
+    level of its own follows the caller's default (`defaultLevel` in their
+    notification preferences) and answers 404: one they never set, and one
+    `DELETE` reset. Only this module's own record is read, so a channel that
+    does not exist answers 404 too, having no level.
+  operationId: getNotificationLevel
+  responses:
+    "200":
+      description: The caller's level for this channel.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/NotificationSubscription.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: |
+        The channel has no level of its own, so it follows the caller's
+        default level.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

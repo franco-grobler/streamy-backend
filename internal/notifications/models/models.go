@@ -193,6 +193,9 @@ type InboxService interface {
 	RegisterDevice(ctx context.Context, user uuid.UUID, d NewDevice) (*Device, error)
 	DeregisterDevice(ctx context.Context, user, id uuid.UUID) error
 
+	// GetLevel reads the level a user set for a channel; ok is false when
+	// they set none, and the channel follows their default.
+	GetLevel(ctx context.Context, user, channel uuid.UUID) (level Level, ok bool, err error)
 	SetLevel(ctx context.Context, user, channel uuid.UUID, level Level) (Subscription, error)
 	ResetLevel(ctx context.Context, user, channel uuid.UUID) error
 }

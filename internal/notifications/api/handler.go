@@ -336,6 +336,32 @@ func (s *Service) DeregisterDevice(
 	return struct{}{}, nil
 }
 
+// GetNotificationLevel implements Handler. A channel with no level of its
+// own follows the caller's default, and is not found.
+func (s *Service) GetNotificationLevel(
+	ctx context.Context,
+	req GetNotificationLevelRequest,
+) (*SetNotificationLevelResponse, error) {
+	caller, err := authn.Require(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	level, ok, err := s.inbox.GetLevel(ctx, caller.UserID, req.Path.ID)
+	if err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, apierr.NotFound("", nil).WithDetail(
+			"channel %s has no level of its own: it follows the default level", req.Path.ID)
+	}
+
+	return &SetNotificationLevelResponse{
+		ChannelID: req.Path.ID,
+		Level:     GetNotificationPreferencesResponseDefaultLevel(level),
+	}, nil
+}
+
 // SetNotificationLevel implements Handler.
 func (s *Service) SetNotificationLevel(
 	ctx context.Context,

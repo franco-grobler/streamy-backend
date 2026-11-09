@@ -149,6 +149,7 @@ func TestEveryEndpointRequiresAuthentication(t *testing.T) {
 		{http.MethodPut, "/users/me/notification-preferences"},
 		{http.MethodPost, "/users/me/devices"},
 		{http.MethodDelete, "/users/me/devices/" + id},
+		{http.MethodGet, "/channels/" + id + "/notification-subscription"},
 		{http.MethodPut, "/channels/" + id + "/notification-subscription"},
 		{http.MethodDelete, "/channels/" + id + "/notification-subscription"},
 	} {
@@ -349,15 +350,39 @@ func TestLevelEndpoints(t *testing.T) {
 	channel := h.Users.Channel(uuid.NewV7(), "Channel").String()
 	path := "/channels/" + channel + "/notification-subscription"
 
-	res := h.do(t, http.MethodPut, path, token, map[string]any{"level": "all"})
+	// A channel never set follows the caller's default, and has no level.
+	res := h.do(t, http.MethodGet, path, token, nil)
+	assert.Equal(t, http.StatusNotFound, res.status)
+	assert.Contains(t, res.body["detail"], "follows the default level")
+
+	res = h.do(t, http.MethodPut, path, token, map[string]any{"level": "all"})
 	require.Equal(t, http.StatusOK, res.status)
 	assert.Equal(t, channel, res.body["channelId"])
 	assert.Equal(t, "all", res.body["level"])
 
+	res = h.do(t, http.MethodGet, path, token, nil)
+	require.Equal(t, http.StatusOK, res.status)
+	assert.Equal(t, map[string]any{"channelId": channel, "level": "all"}, res.body)
+
+	res = h.do(t, http.MethodPut, path, token, map[string]any{"level": "none"})
+	require.Equal(t, http.StatusOK, res.status)
+	res = h.do(t, http.MethodGet, path, token, nil)
+	require.Equal(t, http.StatusOK, res.status)
+	assert.Equal(t, "none", res.body["level"], "the latest level is the one read")
+
+	// A level is the caller's own: another viewer's channel follows theirs.
+	other, _ := h.user()
+	res = h.do(t, http.MethodGet, path, other, nil)
+	assert.Equal(t, http.StatusNotFound, res.status)
+
 	res = h.do(t, http.MethodDelete, path, token, nil)
 	assert.Equal(t, http.StatusNoContent, res.status)
+	res = h.do(t, http.MethodGet, path, token, nil)
+	assert.Equal(t, http.StatusNotFound, res.status, "a reset channel follows the default")
 
 	unknown := "/channels/" + uuid.NewV7().String() + "/notification-subscription"
+	res = h.do(t, http.MethodGet, unknown, token, nil)
+	assert.Equal(t, http.StatusNotFound, res.status)
 	res = h.do(t, http.MethodPut, unknown, token, map[string]any{"level": "none"})
 	assert.Equal(t, http.StatusNotFound, res.status)
 	res = h.do(t, http.MethodDelete, unknown, token, nil)
@@ -398,6 +423,11 @@ func TestUnexpectedFailuresAre500s(t *testing.T) {
 	h.Exec(t, `drop table notification.notifications cascade`)
 	res = h.do(t, http.MethodGet, "/notifications", token, nil)
 	assert.Equal(t, http.StatusInternalServerError, res.status)
+
+	h.Exec(t, `drop table notification.subscriptions cascade`)
+	res = h.do(t, http.MethodGet,
+		"/channels/"+uuid.NewV7().String()+"/notification-subscription", token, nil)
+	assert.Equal(t, http.StatusInternalServerError, res.status)
 }
 
 // Called without the generated server's authentication, every method still
@@ -417,6 +447,7 @@ func TestHandlerRequiresACaller(t *testing.T) {
 	collect(s.ReplaceNotificationPreferences(ctx, api.ReplaceNotificationPreferencesRequest{}))
 	collect(s.RegisterDevice(ctx, api.RegisterDeviceRequest{}))
 	collect(s.DeregisterDevice(ctx, api.DeregisterDeviceRequest{}))
+	collect(s.GetNotificationLevel(ctx, api.GetNotificationLevelRequest{}))
 	collect(s.SetNotificationLevel(ctx, api.SetNotificationLevelRequest{}))
 	collect(s.ResetNotificationLevel(ctx, api.ResetNotificationLevelRequest{}))
 

@@ -559,8 +559,9 @@ func (s *Service) ResetLevel(ctx context.Context, user, channel uuid.UUID) error
 	return wrap("reset level", err)
 }
 
-// GetLevel reads a viewer's stored level for a channel, for tests and
-// diagnostics; ok is false when the default applies.
+// GetLevel implements models.InboxService. It reads only the stored level,
+// without asking users whether the channel exists: a channel that does not
+// has no level, which is the answer either way.
 func (s *Service) GetLevel(
 	ctx context.Context,
 	user, channel uuid.UUID,

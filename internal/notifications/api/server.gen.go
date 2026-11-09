@@ -63,6 +63,17 @@ type Handler interface {
 
 	// ResetNotificationLevel: Reset a channel's bell level to the default
 	ResetNotificationLevel(ctx context.Context, req ResetNotificationLevelRequest) (struct{}, error)
+
+	// GetNotificationLevel: Read the bell level for a channel
+	//
+	// The level the caller set for this channel with `PUT`. A channel with
+	// no
+	// level of its own follows the caller's default (`defaultLevel` in their
+	// notification preferences) and answers 404: one they never set, and one
+	// `DELETE` reset. Only this module's own record is read, so a channel
+	// that
+	// does not exist answers 404 too, having no level.
+	GetNotificationLevel(ctx context.Context, req GetNotificationLevelRequest) (*SetNotificationLevelResponse, error)
 }
 
 // ListNotificationsRequest is the decoded input to ListNotifications.
@@ -194,6 +205,20 @@ type ResetNotificationLevelRequest struct {
 
 // ResetNotificationLevelPathParams holds the parameters decoded for the request.
 type ResetNotificationLevelPathParams struct {
+	ID schemas.UUID
+}
+
+// GetNotificationLevelRequest is the decoded input to GetNotificationLevel.
+type GetNotificationLevelRequest struct {
+	Path GetNotificationLevelPathParams
+
+	// Raw is the underlying request, for a handler that needs the transport:
+	// authentication context, the remote address, cancellation.
+	Raw *http.Request
+}
+
+// GetNotificationLevelPathParams holds the parameters decoded for the request.
+type GetNotificationLevelPathParams struct {
 	ID schemas.UUID
 }
 
@@ -421,6 +446,21 @@ func authorizeResetNotificationLevel(a Authenticator, r *http.Request) (context.
 	return nil, failed
 }
 
+// authorizeGetNotificationLevel applies the security getNotificationLevel
+// declares: bearerAuth.
+func authorizeGetNotificationLevel(a Authenticator, r *http.Request) (context.Context, error) {
+	var failed error
+
+	// bearerAuth
+	if ctx, err := authAll(a, r, authStep{authBearerAuth, nil}); err == nil {
+		return ctx, nil
+	} else if failed == nil {
+		failed = err
+	}
+
+	return nil, failed
+}
+
 // ServerOption configures the generated server.
 //
 // The option constructors live in httpx, since they are the same for every
@@ -481,6 +521,7 @@ func register(mux *http.ServeMux, h Handler, a Authenticator) {
 	mux.Handle("DELETE /users/me/devices/{id}", handleDeregisterDevice(h, a))
 	mux.Handle("PUT /channels/{id}/notification-subscription", handleSetNotificationLevel(h, a))
 	mux.Handle("DELETE /channels/{id}/notification-subscription", handleResetNotificationLevel(h, a))
+	mux.Handle("GET /channels/{id}/notification-subscription", handleGetNotificationLevel(h, a))
 }
 
 func handleListNotifications(h Handler, a Authenticator) http.Handler {
@@ -878,5 +919,41 @@ func handleResetNotificationLevel(h Handler, a Authenticator) http.Handler {
 		}
 		_ = result
 		httpx.WriteStatus(w, 204)
+	})
+}
+
+func handleGetNotificationLevel(h Handler, a Authenticator) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, err := authorizeGetNotificationLevel(a, r)
+		if err != nil {
+			apierr.Fail(r, err)
+			return
+		}
+		r = r.WithContext(ctx)
+
+		req := GetNotificationLevelRequest{Raw: r}
+		v := validate.New()
+		if raw := r.PathValue("id"); raw != "" {
+			var parsed uuid.UUID
+			if err := parsed.UnmarshalText([]byte(raw)); err != nil {
+				v.Field(validate.Path).Field("id").Fail("uuid_parsing", "Input should be a valid UUID")
+			} else {
+				req.Path.ID = parsed
+			}
+		} else {
+			v.Field(validate.Path).Field("id").Fail("missing", "Field required")
+		}
+		if v.Failed() {
+			apierr.Fail(r, apierr.FromValidator(v))
+			return
+		}
+
+		var result *SetNotificationLevelResponse
+		result, err = h.GetNotificationLevel(r.Context(), req)
+		if err != nil {
+			apierr.Fail(r, err)
+			return
+		}
+		httpx.WriteJSON(w, r, 200, result)
 	})
 }
