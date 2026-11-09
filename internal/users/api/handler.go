@@ -303,6 +303,28 @@ func (s *Service) GetChannel(
 	return s.channel(c), nil
 }
 
+// GetOwnChannel implements Handler. A caller with no channel gets a 404,
+// which is how a client knows to offer creating one.
+func (s *Service) GetOwnChannel(
+	ctx context.Context,
+	_ GetOwnChannelRequest,
+) (*CreateChannelResponse, error) {
+	caller, err := authn.Require(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	c, err := s.channels.GetChannelForUser(ctx, caller.UserID)
+	if errors.Is(err, models.ErrNotFound) {
+		return nil, apierr.NotFound("", nil).WithDetail("you have no channel")
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	return s.channel(c), nil
+}
+
 // UpdateChannel implements Handler.
 func (s *Service) UpdateChannel(
 	ctx context.Context,

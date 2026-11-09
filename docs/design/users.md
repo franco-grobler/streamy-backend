@@ -70,6 +70,7 @@ survive a partial failure, and both behave differently in the two architectures.
 | `/users/me`                       | DELETE | Required | Delete the account and everything derived from it. |
 | `/users/me/preferences`           | GET    | Required | Viewer preferences.                                |
 | `/users/me/preferences`           | PUT    | Required | Replace viewer preferences.                        |
+| `/users/me/channel`               | GET    | Required | The caller's channel; `404` if they have none.     |
 | `/users/{id}`                     | GET    | Optional | The public part of another user's profile.         |
 | `/channels`                       | POST   | Required | Create a channel and claim a handle.               |
 | `/channels/{id}`                  | GET    | Optional | A channel by identifier.                           |

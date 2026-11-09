@@ -1,0 +1,27 @@
+get:
+  summary: The caller's own channel
+  description: |
+    The channel the caller publishes under, so a client can tell
+    someone who has a channel from someone who has yet to create one
+    without trying `POST /channels`. A `404` means the caller has no
+    channel.
+  operationId: getOwnChannel
+  responses:
+    "200":
+      description: The caller's channel.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Channel.yaml
+    "401":
+      description: The caller is not authenticated.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
+    "404":
+      description: The caller has no channel.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml

@@ -197,7 +197,15 @@ func (f *fakeStore) GetChannelByHandle(_ context.Context, handle string) (*model
 	return nil, models.ErrNotFound
 }
 
-func (f *fakeStore) GetChannelForUser(context.Context, uuid.UUID) (*models.Channel, error) {
+func (f *fakeStore) GetChannelForUser(_ context.Context, owner uuid.UUID) (*models.Channel, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	for _, c := range f.channels {
+		if c.OwnerID == owner {
+			return c, nil
+		}
+	}
 	return nil, models.ErrNotFound
 }
 
@@ -681,6 +689,38 @@ func TestGetChannel(t *testing.T) {
 	assert.Equal(t, http.StatusNotFound, code)
 }
 
+func TestOwnChannel(t *testing.T) {
+	h := newHarness(t)
+	owner := h.withProfile(nil)
+	c := h.withChannel(owner)
+	// Someone else's, never answered: a handle of its own, so the handle
+	// tells the two apart as well as the id.
+	h.withChannel(h.withProfile(nil)).Handle = "@Grace"
+
+	code, body := h.do(t, http.MethodGet, "/users/me/channel", nil, &owner)
+	require.Equal(t, http.StatusOK, code, body)
+	assert.Equal(t, c.ID.String(), body["id"])
+	assert.Equal(t, "@Ada", body["handle"])
+	assert.Equal(t, "GB", body["country"])
+	assert.Len(t, body["links"], 1, "the whole channel, as GET /channels/{id} answers it")
+
+	none := h.withProfile(nil)
+	code, body = h.do(t, http.MethodGet, "/users/me/channel", nil, &none)
+	assert.Equal(t, http.StatusNotFound, code, "no channel yet")
+	// A problem document, which is how a client tells "no channel" from a
+	// route this backend does not have (a plain-text 404 from the mux).
+	assert.Equal(t, "not_found", body["type"])
+	assert.Equal(t, "you have no channel", body["detail"])
+
+	code, _ = h.do(t, http.MethodGet, "/users/me/channel", nil, nil)
+	assert.Equal(t, http.StatusUnauthorized, code)
+
+	h.store.err = errors.New("database down")
+	code, body = h.do(t, http.MethodGet, "/users/me/channel", nil, &owner)
+	assert.Equal(t, http.StatusInternalServerError, code)
+	assert.NotContains(t, mustJSON(t, body), "database down", "a 500 withholds its cause")
+}
+
 func TestChannelAbout(t *testing.T) {
 	h := newHarness(t)
 	c := h.withChannel(h.withProfile(nil))
@@ -991,6 +1031,7 @@ func TestHandlersRequireACaller(t *testing.T) {
 		"DeleteOwnAccount":   func() error { _, err := s.DeleteOwnAccount(ctx, api.DeleteOwnAccountRequest{}); return err },
 		"GetPreferences":     func() error { _, err := s.GetPreferences(ctx, api.GetPreferencesRequest{}); return err },
 		"ReplacePreferences": func() error { _, err := s.ReplacePreferences(ctx, api.ReplacePreferencesRequest{}); return err },
+		"GetOwnChannel":      func() error { _, err := s.GetOwnChannel(ctx, api.GetOwnChannelRequest{}); return err },
 		"CreateChannel":      func() error { _, err := s.CreateChannel(ctx, api.CreateChannelRequest{}); return err },
 		"UpdateChannel":      func() error { _, err := s.UpdateChannel(ctx, api.UpdateChannelRequest{}); return err },
 	}

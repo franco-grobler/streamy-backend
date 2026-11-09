@@ -170,6 +170,9 @@ func TestAccountLifecycle(t *testing.T) {
 	token := profile["id"].(string)
 	assert.Equal(t, e.auth.Created["ada"], token)
 
+	code, _ = e.do(t, http.MethodGet, "/users/me/channel", nil, token)
+	require.Equal(t, http.StatusNotFound, code, "no channel yet")
+
 	// Create a channel and brand it.
 	code, channel := e.do(
 		t,
@@ -180,6 +183,11 @@ func TestAccountLifecycle(t *testing.T) {
 	)
 	require.Equal(t, http.StatusCreated, code, channel)
 	channelID := channel["id"].(string)
+
+	code, own := e.do(t, http.MethodGet, "/users/me/channel", nil, token)
+	require.Equal(t, http.StatusOK, code, own)
+	assert.Equal(t, channelID, own["id"])
+	assert.Equal(t, "@Ada", own["handle"])
 
 	for _, kind := range []string{"avatar", "banner"} {
 		_, err := e.images.Put(t.Context(), blob.Keys.ChannelImage(channelID, kind),
