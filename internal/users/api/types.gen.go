@@ -104,11 +104,14 @@ func (x *RegisterResponse) UnmarshalJSON(data []byte) error {
 
 // UpdateOwnProfileBody a partial update. Every property is optional; an
 // omitted one is left alone,
-// which is what distinguishes this from a replacement.
+// which is what distinguishes this from a replacement. `description` and
+// `country` may also be `null`, which clears them.
 type UpdateOwnProfileBody struct {
 	DisplayName optional.Optional[string] `json:"displayName,omitzero"`
+	// Description the profile's description; `null` clears it.
 	Description optional.Optional[string] `json:"description,omitzero"`
-	Country     optional.Optional[string] `json:"country,omitzero"`
+	// Country ISO 3166-1 alpha-2 country code; `null` clears it.
+	Country optional.Optional[string] `json:"country,omitzero"`
 
 	// propertyCount is the number of keys in the JSON object
 	// that produced this value, unknown ones included, which is

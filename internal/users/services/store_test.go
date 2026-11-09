@@ -107,6 +107,12 @@ func TestProfileReadAndUpdate(t *testing.T) {
 	assert.Nil(t, cleared.Country)
 	assert.Equal(t, "Ada L.", cleared.DisplayName)
 
+	// Read back afresh: both are NULL in the row, not empty strings.
+	reread, err := f.store.GetProfile(ctx, p.ID)
+	require.NoError(t, err)
+	assert.Nil(t, reread.Description, "a cleared description reads back as none")
+	assert.Nil(t, reread.Country, "a cleared country reads back as none")
+
 	// No channel, so a country change publishes nothing.
 	assert.Empty(t, userstest.Only[userscontract.UsersChannelUpdated](t,
 		userstest.Events(t, f.db), userscontract.SubjectChannelUpdated))
@@ -158,6 +164,23 @@ func TestCountryChangeUpdatesTheChannel(t *testing.T) {
 	c, err = f.store.GetChannel(ctx, c.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "FR", *c.Country)
+
+	// Clearing it is a change too, once: clearing nothing is not.
+	noCountry := models.ProfileUpdate{Country: models.Cleared[string]()}
+	_, err = f.store.UpdateProfile(ctx, p.ID, noCountry)
+	require.NoError(t, err)
+	_, err = f.store.UpdateProfile(ctx, p.ID, noCountry)
+	require.NoError(t, err)
+
+	updates = userstest.Only[userscontract.UsersChannelUpdated](t,
+		userstest.Events(t, f.db), userscontract.SubjectChannelUpdated)
+	require.Len(t, updates, 2)
+	assert.Equal(t, []userscontract.ChannelField{userscontract.ChannelField_CHANNEL_FIELD_COUNTRY},
+		updates[1].GetChangedFields())
+
+	c, err = f.store.GetChannel(ctx, c.ID)
+	require.NoError(t, err)
+	assert.Nil(t, c.Country, "the channel has no country once its owner has none")
 }
 
 func TestPreferences(t *testing.T) {

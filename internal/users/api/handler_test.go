@@ -95,13 +95,39 @@ func (f *fakeStore) GetProfile(_ context.Context, id uuid.UUID) (*models.Profile
 	return nil, models.ErrNotFound
 }
 
+// UpdateProfile records the update and applies it, as the store does, so a
+// response shows what a client would read back.
 func (f *fakeStore) UpdateProfile(
 	ctx context.Context,
 	id uuid.UUID,
 	u models.ProfileUpdate,
 ) (*models.Profile, error) {
 	f.lastProfileUpdate = u
-	return f.GetProfile(ctx, id)
+	p, err := f.GetProfile(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+
+	if u.DisplayName != nil {
+		p.DisplayName = *u.DisplayName
+	}
+	p.Description = applyField(p.Description, u.Description)
+	p.Country = applyField(p.Country, u.Country)
+
+	return p, nil
+}
+
+// applyField is what a models.Field does to the value it changes.
+func applyField(current *string, f models.Field[string]) *string {
+	switch {
+	case !f.Set:
+		return current
+	case f.Clear:
+		return nil
+	default:
+		v := f.Value
+		return &v
+	}
 }
 
 func (f *fakeStore) GetPreferences(_ context.Context, id uuid.UUID) (*models.Preferences, error) {
@@ -445,11 +471,35 @@ func TestUpdateOwnProfile(t *testing.T) {
 	assert.Equal(t, "Ada L.", *u.DisplayName)
 	assert.Equal(t, models.Cleared[string](), u.Description, "null clears")
 	assert.Equal(t, models.Set("FR"), u.Country)
+	assert.Equal(t, "FR", body["country"])
 
-	code, _ = h.do(t, http.MethodPatch, "/users/me", map[string]any{"description": "x"}, &id)
+	code, body = h.do(t, http.MethodPatch, "/users/me", map[string]any{"description": "x"}, &id)
 	require.Equal(t, http.StatusOK, code)
 	assert.Nil(t, h.store.lastProfileUpdate.DisplayName, "absent is left alone")
 	assert.Equal(t, models.Field[string]{}, h.store.lastProfileUpdate.Country)
+	assert.Equal(t, "x", body["description"])
+	assert.Equal(t, "FR", body["country"], "the country is kept")
+
+	// Clearing the country leaves the description, and the answer has no
+	// country at all: not "", not null.
+	code, body = h.do(t, http.MethodPatch, "/users/me", map[string]any{"country": nil}, &id)
+	require.Equal(t, http.StatusOK, code, body)
+	assert.Equal(t, models.Cleared[string](), h.store.lastProfileUpdate.Country, "null clears")
+	assert.Equal(t, models.Field[string]{}, h.store.lastProfileUpdate.Description)
+	assert.NotContains(t, body, "country")
+	assert.Equal(t, "x", body["description"])
+
+	// The same for the description, which is declared nullable too.
+	code, body = h.do(t, http.MethodPatch, "/users/me", map[string]any{"description": nil}, &id)
+	require.Equal(t, http.StatusOK, code, body)
+	assert.Equal(t, models.Cleared[string](), h.store.lastProfileUpdate.Description, "null clears")
+	assert.Equal(t, models.Field[string]{}, h.store.lastProfileUpdate.Country)
+	assert.NotContains(t, body, "description")
+	assert.NotContains(t, body, "country")
+
+	code, body = h.do(t, http.MethodPatch, "/users/me", map[string]any{"country": "f"}, &id)
+	assert.Equal(t, http.StatusUnprocessableEntity, code, "a country given is still two letters")
+	assert.Contains(t, mustJSON(t, body), "country")
 
 	code, body = h.do(t, http.MethodPatch, "/users/me", map[string]any{"displayName": nil}, &id)
 	assert.Equal(t, http.StatusUnprocessableEntity, code, body)
@@ -506,6 +556,39 @@ func TestPreferences(t *testing.T) {
 	h.store.err = errors.New("database down")
 	code, _ = h.do(t, http.MethodGet, "/users/me/preferences", nil, &id)
 	assert.Equal(t, http.StatusInternalServerError, code)
+}
+
+// A property with no value is left out of every answer, never sent as null:
+// the response schemas declare these optional but not nullable, and a client
+// that validates responses would refuse the whole body.
+func TestUnsetPropertiesAreAbsent(t *testing.T) {
+	h := newHarness(t)
+	id := h.withProfile(nil)
+	c := &models.Channel{ID: uuid.NewV7(), OwnerID: id, Handle: "@Ada", Title: "Ada"}
+	h.store.channels[c.ID] = c
+	h.store.prefs[id] = &models.Preferences{Language: "en", Region: "GB"}
+
+	answers := map[string][]string{
+		"/users/me":             {"description", "country", "avatarUrl"},
+		"/users/" + id.String(): {"description", "avatarUrl"},
+		"/channels/" + c.ID.String(): {
+			"description",
+			"country",
+			"avatarUrl",
+			"bannerUrl",
+		},
+		"/channels/" + c.ID.String() + "/about": {"description", "country", "links"},
+		"/users/me/preferences":                 {"defaultQuality", "defaultPlaybackRate"},
+	}
+	for path, absent := range answers {
+		t.Run(path, func(t *testing.T) {
+			code, body := h.do(t, http.MethodGet, path, nil, &id)
+			require.Equal(t, http.StatusOK, code, body)
+			for _, property := range absent {
+				assert.NotContains(t, body, property)
+			}
+		})
+	}
 }
 
 func TestPublicProfile(t *testing.T) {

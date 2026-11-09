@@ -255,7 +255,7 @@ func (s *Service) GetProfile(
 	return &GetProfileResponse{
 		Model:       schemas.Model{ID: p.ID},
 		DisplayName: p.DisplayName,
-		Description: optional.FromPtr(p.Description),
+		Description: present(p.Description),
 		AvatarURL:   s.imageURL(p.Avatar),
 	}, nil
 }
@@ -440,10 +440,10 @@ func (s *Service) GetChannelAbout(
 	}
 
 	return &GetChannelAboutResponse{
-		Description: optional.FromPtr(c.Description),
+		Description: present(c.Description),
 		Links:       links(c.Links),
 		JoinedAt:    c.CreatedAt,
-		Country:     optional.FromPtr(c.Country),
+		Country:     present(c.Country),
 	}, nil
 }
 
@@ -513,8 +513,8 @@ func (s *Service) profile(p *models.Profile) *RegisterResponse {
 			UpdatedAt: p.UpdatedAt,
 		},
 		DisplayName: p.DisplayName,
-		Description: optional.FromPtr(p.Description),
-		Country:     optional.FromPtr(p.Country),
+		Description: present(p.Description),
+		Country:     present(p.Country),
 		AvatarURL:   s.imageURL(p.Avatar),
 	}
 }
@@ -528,8 +528,8 @@ func (s *Service) channel(c *models.Channel) *CreateChannelResponse {
 		},
 		Handle:      c.Handle,
 		Title:       c.Title,
-		Description: optional.FromPtr(c.Description),
-		Country:     optional.FromPtr(c.Country),
+		Description: present(c.Description),
+		Country:     present(c.Country),
 		AvatarURL:   s.imageURL(c.Avatar),
 		BannerURL:   s.imageURL(c.Banner),
 		Links:       links(c.Links),
@@ -585,7 +585,7 @@ func preferences(p *models.Preferences) *GetPreferencesResponse {
 		Region:              p.Region,
 		RestrictedMode:      p.RestrictedMode,
 		Autoplay:            p.Autoplay,
-		DefaultPlaybackRate: optional.FromPtr(p.DefaultPlaybackRate),
+		DefaultPlaybackRate: present(p.DefaultPlaybackRate),
 	}
 	if p.DefaultQuality != nil {
 		res.DefaultQuality = optional.Some(GetPreferencesResponseDefaultQuality(*p.DefaultQuality))
@@ -671,3 +671,15 @@ const (
 	detailRegistrationIncomplete = "the account could not be completed; sign in with the same username " +
 		"and password and repeat this request with the access token to finish it"
 )
+
+// present renders an optional response property: absent when p is nil. The
+// runtime's optional.FromPtr renders nil as null, which the response schemas
+// do not allow: they declare these properties optional, not nullable, so a
+// client that validates responses would refuse the whole body.
+func present[T any](p *T) optional.Optional[T] {
+	if p == nil {
+		return optional.Unset[T]()
+	}
+
+	return optional.Some(*p)
+}
