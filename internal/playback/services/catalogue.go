@@ -26,6 +26,10 @@ var (
 	// ErrForbidden is a video that exists and this caller may not watch,
 	// such as one not yet published: 403.
 	ErrForbidden = errors.New("playback: not watchable by this caller")
+	// ErrAgeRestricted is a published video that is age-restricted, refused
+	// because the caller's restricted mode is on: 403, with its own type so
+	// a player can say why.
+	ErrAgeRestricted = errors.New("playback: age-restricted, and restricted mode is on")
 	// ErrUnavailable is a visibility that could not be established: 503.
 	// Guessing wrong would expose a private video.
 	ErrUnavailable = errors.New("playback: visibility could not be established")
@@ -117,9 +121,14 @@ func (c *Catalogue) Access(
 	meta := c.Video(ctx, videoID)
 	if !resp.GetVisible()[videoID.String()] {
 		// Telling 403 from 404 uses cached metadata, which only affects which
-		// refusal is given, never whether one is.
+		// refusal is given, never whether one is. Within the cache's TTL a
+		// video just made private can still get a 403 (age_restricted or
+		// not) rather than a 404; the refusal itself is never stale.
 		if meta == nil || meta.GetVisibility() == videocontract.Visibility_VISIBILITY_PRIVATE {
 			return nil, ErrNoVideo
+		}
+		if meta.GetAgeRestricted() && meta.GetStatus() == videocontract.Status_STATUS_PUBLISHED {
+			return nil, ErrAgeRestricted
 		}
 
 		return nil, ErrForbidden

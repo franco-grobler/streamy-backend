@@ -178,6 +178,9 @@ paths:
                         The video exists but this caller may not watch it. Distinct from
                         `404`, because an unlisted video shared with the caller is a different
                         case from one that was deleted.
+
+                        An age-restricted video refused because the caller's restricted mode
+                        is on is a `403` whose problem `type` is `age_restricted`.
                     content:
                         application/json:
                             schema:
@@ -276,7 +279,11 @@ paths:
                             schema:
                                 type: string
                 "403":
-                    description: The video exists but this caller may not watch it.
+                    description: |
+                        The video exists but this caller may not watch it.
+
+                        An age-restricted video refused because the caller's restricted mode
+                        is on is a `403` whose problem `type` is `age_restricted`.
                     content:
                         application/json:
                             schema:
@@ -353,7 +360,11 @@ paths:
                             schema:
                                 type: string
                 "403":
-                    description: The video exists but this caller may not watch it.
+                    description: |
+                        The video exists but this caller may not watch it.
+
+                        An age-restricted video refused because the caller's restricted mode
+                        is on is a `403` whose problem `type` is `age_restricted`.
                     content:
                         application/json:
                             schema:
@@ -637,7 +648,11 @@ paths:
                                             items:
                                                 type: string
                 "403":
-                    description: The video exists but this caller may not watch it.
+                    description: |
+                        The video exists but this caller may not watch it.
+
+                        An age-restricted video refused because the caller's restricted mode
+                        is on is a `403` whose problem `type` is `age_restricted`.
                     content:
                         application/json:
                             schema:

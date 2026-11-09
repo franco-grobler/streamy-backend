@@ -14,9 +14,11 @@ type NewVideo struct {
 	Description string
 	CategoryID  *uuid.UUID
 	Tags        []string
-	Filename    string
-	SizeBytes   int64
-	ContentType string
+	// AgeRestricted hides the video from viewers whose restricted mode is on.
+	AgeRestricted bool
+	Filename      string
+	SizeBytes     int64
+	ContentType   string
 }
 
 // NewUpload opens a session against an existing draft.
@@ -30,10 +32,11 @@ type NewUpload struct {
 
 // VideoPatch is a partial update; nil fields are left alone.
 type VideoPatch struct {
-	Title       *string
-	Description *string
-	CategoryID  *uuid.UUID
-	Tags        *[]string
+	Title         *string
+	Description   *string
+	CategoryID    *uuid.UUID
+	Tags          *[]string
+	AgeRestricted *bool
 }
 
 // PublishRequest publishes now, or schedules publication.
@@ -55,7 +58,8 @@ type VideoFilter struct {
 	After *uuid.UUID
 	Limit int
 	// Viewer sees their own videos in every state; others see public,
-	// published ones only. Nil is anonymous.
+	// published ones only, and no age-restricted ones while their restricted
+	// mode is on. Nil is anonymous.
 	Viewer *uuid.UUID
 }
 
@@ -66,6 +70,9 @@ type VideoService interface {
 	ListVideos(ctx context.Context, filter VideoFilter) ([]*Video, bool, error)
 	// GetVideo returns a video whatever its visibility; callers decide.
 	GetVideo(ctx context.Context, id uuid.UUID) (*Video, error)
+	// RestrictedMode reports whether viewer's restricted mode is on. It is
+	// true when users cannot say: restricted mode fails safe.
+	RestrictedMode(ctx context.Context, viewer uuid.UUID) bool
 	UpdateVideo(ctx context.Context, id uuid.UUID, patch VideoPatch) (*Video, error)
 	DeleteVideo(ctx context.Context, id uuid.UUID) error
 	PublishVideo(ctx context.Context, id uuid.UUID, req PublishRequest) (*Video, error)

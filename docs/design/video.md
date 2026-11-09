@@ -128,14 +128,14 @@ endpoint, with `404`.
 
 ### Models
 
-| Model         | Description                                                            |
-| ------------- | ---------------------------------------------------------------------- |
-| Video         | Title, description, channel, duration, status, visibility, timestamps. |
-| UploadSession | Multipart identifier, part manifest, expiry, resulting object key.     |
-| Caption       | A track: language, whether it is automatic, object key.                |
-| Thumbnail     | A candidate image: generated or uploaded, which is selected.           |
-| Tag           | A free-text tag on a video.                                            |
-| Category      | The fixed category list.                                               |
+| Model         | Description                                                                             |
+| ------------- | --------------------------------------------------------------------------------------- |
+| Video         | Title, description, channel, duration, status, visibility, age restriction, timestamps. |
+| UploadSession | Multipart identifier, part manifest, expiry, resulting object key.                      |
+| Caption       | A track: language, whether it is automatic, object key.                                 |
+| Thumbnail     | A candidate image: generated or uploaded, which is selected.                            |
+| Tag           | A free-text tag on a video.                                                             |
+| Category      | The fixed category list.                                                                |
 
 The `video` schema is declared in `internal/video/models/schema.sql`. Channel
 identifiers are bare UUIDs with no foreign key: `users` owns that table, and in
@@ -171,12 +171,48 @@ authorisation question asked on the playback path, where the caller wants a yes
 or no and not a payload, and where the answer must never be served from a cache
 another module keeps.
 
+### Restricted mode
+
+A creator can mark a video age-restricted (`ageRestricted` on `POST /videos`
+and `PATCH /videos/{id}`). An age-restricted video is hidden from a signed-in
+viewer whose restricted mode is on, a preference `users` holds, unless they own
+it. Anonymous viewers have no preferences, so nothing is hidden from them.
+
+The decision is made here, in one place, rather than in every module that
+shows videos. `IsVisibleTo` already answers "may this viewer see this video"
+for `feed` (home, subscriptions, trending, related), `playback`, `playlists`,
+`engagement` and `comments`, so it answers false for an age-restricted video
+whose viewer is in restricted mode, and those five modules honour restricted
+mode without a line of their own. `video`'s own reads do the same: a channel's
+list (`GET /videos`) leaves the video out, and opening it (`GET /videos/{id}`,
+its thumbnails and captions) is refused. Two modules show videos without
+asking `IsVisibleTo` and apply it themselves: `search`, which lists from its
+own index, and `notifications`, which fans a new upload out to subscribers.
+
+The viewer's preference comes from `users.GetViewerPreferences`, asked only
+when an age-restricted video the viewer does not own is in play, so a page
+with none costs no extra call. A listing that finds one reads the page again
+without it, so the page is still full. When `users` cannot answer, restricted
+mode applies: guessing wrong the other way shows a viewer what they asked not
+to see (see [users](./users.md)).
+
+Opening a video that restricted mode hides is a `403` whose problem `type` is
+`age_restricted`, not the `404` a private video gets. A private video is
+reported as absent so that the response does not confirm it exists; an
+age-restricted one is listed for everyone else, anonymous viewers included, so
+its existence is no secret, and the `403` lets a client say why it is refused
+and that the viewer's own setting lifts it. Only a video the viewer could
+otherwise see is refused this way: a private or unpublished one is still a
+`404`. `playback` answers its own `403` with the same type, telling it from its
+other refusals by the `ageRestricted` flag on the video's metadata.
+
 ### Ports consumed
 
-| Provider    | Operations          | Why                                         |
-| ----------- | ------------------- | ------------------------------------------- |
-| `users`     | `GetChannelForUser` | Attribute an upload to the caller's channel |
-| `transcode` | `GetJobStatus`      | Serve `/videos/{id}/transcode`              |
+| Provider    | Operations             | Why                                         |
+| ----------- | ---------------------- | ------------------------------------------- |
+| `users`     | `GetChannelForUser`    | Attribute an upload to the caller's channel |
+| `users`     | `GetViewerPreferences` | Apply a viewer's restricted mode            |
+| `transcode` | `GetJobStatus`         | Serve `/videos/{id}/transcode`              |
 
 ### Events published
 

@@ -100,6 +100,13 @@ paths:
                                     items:
                                         type: string
                                         maxLength: 50
+                                ageRestricted:
+                                    type: boolean
+                                    default: false
+                                    description: |
+                                        Hide the video from viewers in restricted mode.
+
+                                        See `Video.ageRestricted`.
                                 filename:
                                     type: string
                                     minLength: 1
@@ -136,6 +143,7 @@ paths:
                                                 - title
                                                 - status
                                                 - visibility
+                                                - ageRestricted
                                               properties:
                                                 channelId:
                                                     allOf:
@@ -179,6 +187,17 @@ paths:
                                                         - public
                                                         - unlisted
                                                         - private
+                                                ageRestricted:
+                                                    type: boolean
+                                                    description: |
+                                                        Set by the creator to hide the video from viewers in restricted mode.
+
+                                                        An age-restricted video is hidden from a signed-in viewer whose
+                                                        restricted mode is on (`restrictedMode` in their viewer
+                                                        preferences), other than its owner: it is left out of the feeds,
+                                                        related videos, channel lists and playlists, and opening it is
+                                                        refused with `403`.
+                                                        Anonymous viewers have no preferences, so it is not hidden from them.
                                                 durationSeconds:
                                                     type: integer
                                                     format: int32
@@ -385,7 +404,9 @@ paths:
                     default: 20
             responses:
                 "200":
-                    description: A page of videos, subject to visibility.
+                    description: |
+                        A page of videos, subject to visibility. A signed-in caller whose
+                        restricted mode is on sees no age-restricted video but their own.
                     content:
                         application/json:
                             schema:
@@ -413,6 +434,7 @@ paths:
                                                     - title
                                                     - status
                                                     - visibility
+                                                    - ageRestricted
                                                   properties:
                                                     channelId:
                                                         allOf:
@@ -456,6 +478,17 @@ paths:
                                                             - public
                                                             - unlisted
                                                             - private
+                                                    ageRestricted:
+                                                        type: boolean
+                                                        description: |
+                                                            Set by the creator to hide the video from viewers in restricted mode.
+
+                                                            An age-restricted video is hidden from a signed-in viewer whose
+                                                            restricted mode is on (`restrictedMode` in their viewer
+                                                            preferences), other than its owner: it is left out of the feeds,
+                                                            related videos, channel lists and playlists, and opening it is
+                                                            refused with `403`.
+                                                            Anonymous viewers have no preferences, so it is not hidden from them.
                                                     durationSeconds:
                                                         type: integer
                                                         format: int32
@@ -535,6 +568,7 @@ paths:
                                         - title
                                         - status
                                         - visibility
+                                        - ageRestricted
                                       properties:
                                         channelId:
                                             allOf:
@@ -578,6 +612,17 @@ paths:
                                                 - public
                                                 - unlisted
                                                 - private
+                                        ageRestricted:
+                                            type: boolean
+                                            description: |
+                                                Set by the creator to hide the video from viewers in restricted mode.
+
+                                                An age-restricted video is hidden from a signed-in viewer whose
+                                                restricted mode is on (`restrictedMode` in their viewer
+                                                preferences), other than its owner: it is left out of the feeds,
+                                                related videos, channel lists and playlists, and opening it is
+                                                refused with `403`.
+                                                Anonymous viewers have no preferences, so it is not hidden from them.
                                         durationSeconds:
                                             type: integer
                                             format: int32
@@ -603,6 +648,30 @@ paths:
                                             description: |
                                                 When a `ready` video becomes visible. A sweep publishes it; there is
                                                 no request to trigger the transition.
+                "403":
+                    description: |
+                        The video is age-restricted and the caller's restricted mode is on (or
+                        users could not say whether it is: restricted mode fails safe). The
+                        problem document's `type` is `age_restricted`, so a client can say why
+                        and point to the setting. Only a video the caller could otherwise see
+                        is refused this way; the owner is never refused.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                description: A structured error response.
+                                required:
+                                    - message
+                                properties:
+                                    message:
+                                        type: string
+                                    fields:
+                                        type: object
+                                        description: Field specific validation messages, keyed by field name.
+                                        additionalProperties:
+                                            type: array
+                                            items:
+                                                type: string
                 "404":
                     description: |
                         No such video, or the caller may not see it. A private video is reported
@@ -652,6 +721,12 @@ paths:
                                     items:
                                         type: string
                                         maxLength: 50
+                                ageRestricted:
+                                    type: boolean
+                                    description: |
+                                        Hide the video from viewers in restricted mode, or show it again.
+
+                                        See `Video.ageRestricted`.
             responses:
                 "200":
                     description: The updated video.
@@ -671,6 +746,7 @@ paths:
                                         - title
                                         - status
                                         - visibility
+                                        - ageRestricted
                                       properties:
                                         channelId:
                                             allOf:
@@ -714,6 +790,17 @@ paths:
                                                 - public
                                                 - unlisted
                                                 - private
+                                        ageRestricted:
+                                            type: boolean
+                                            description: |
+                                                Set by the creator to hide the video from viewers in restricted mode.
+
+                                                An age-restricted video is hidden from a signed-in viewer whose
+                                                restricted mode is on (`restrictedMode` in their viewer
+                                                preferences), other than its owner: it is left out of the feeds,
+                                                related videos, channel lists and playlists, and opening it is
+                                                refused with `403`.
+                                                Anonymous viewers have no preferences, so it is not hidden from them.
                                         durationSeconds:
                                             type: integer
                                             format: int32
@@ -932,6 +1019,7 @@ paths:
                                         - title
                                         - status
                                         - visibility
+                                        - ageRestricted
                                       properties:
                                         channelId:
                                             allOf:
@@ -975,6 +1063,17 @@ paths:
                                                 - public
                                                 - unlisted
                                                 - private
+                                        ageRestricted:
+                                            type: boolean
+                                            description: |
+                                                Set by the creator to hide the video from viewers in restricted mode.
+
+                                                An age-restricted video is hidden from a signed-in viewer whose
+                                                restricted mode is on (`restrictedMode` in their viewer
+                                                preferences), other than its owner: it is left out of the feeds,
+                                                related videos, channel lists and playlists, and opening it is
+                                                refused with `403`.
+                                                Anonymous viewers have no preferences, so it is not hidden from them.
                                         durationSeconds:
                                             type: integer
                                             format: int32
@@ -1147,6 +1246,7 @@ paths:
                                         - title
                                         - status
                                         - visibility
+                                        - ageRestricted
                                       properties:
                                         channelId:
                                             allOf:
@@ -1190,6 +1290,17 @@ paths:
                                                 - public
                                                 - unlisted
                                                 - private
+                                        ageRestricted:
+                                            type: boolean
+                                            description: |
+                                                Set by the creator to hide the video from viewers in restricted mode.
+
+                                                An age-restricted video is hidden from a signed-in viewer whose
+                                                restricted mode is on (`restrictedMode` in their viewer
+                                                preferences), other than its owner: it is left out of the feeds,
+                                                related videos, channel lists and playlists, and opening it is
+                                                refused with `403`.
+                                                Anonymous viewers have no preferences, so it is not hidden from them.
                                         durationSeconds:
                                             type: integer
                                             format: int32
@@ -1470,6 +1581,28 @@ paths:
                                                     height:
                                                         type: integer
                                                         format: int32
+                "403":
+                    description: |
+                        The video is age-restricted and the caller's restricted mode is on, as
+                        for `GET /videos/{id}`. The problem document's `type` is
+                        `age_restricted`.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                description: A structured error response.
+                                required:
+                                    - message
+                                properties:
+                                    message:
+                                        type: string
+                                    fields:
+                                        type: object
+                                        description: Field specific validation messages, keyed by field name.
+                                        additionalProperties:
+                                            type: array
+                                            items:
+                                                type: string
                 "404":
                     description: No such video.
                     content:
@@ -1931,6 +2064,28 @@ paths:
                                                 url:
                                                     type: string
                                                     format: uri
+                "403":
+                    description: |
+                        The video is age-restricted and the caller's restricted mode is on, as
+                        for `GET /videos/{id}`. The problem document's `type` is
+                        `age_restricted`.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                description: A structured error response.
+                                required:
+                                    - message
+                                properties:
+                                    message:
+                                        type: string
+                                    fields:
+                                        type: object
+                                        description: Field specific validation messages, keyed by field name.
+                                        additionalProperties:
+                                            type: array
+                                            items:
+                                                type: string
                 "404":
                     description: No such video.
                     content:
@@ -3146,6 +3301,7 @@ paths:
                                                 - title
                                                 - status
                                                 - visibility
+                                                - ageRestricted
                                               properties:
                                                 channelId:
                                                     allOf:
@@ -3189,6 +3345,17 @@ paths:
                                                         - public
                                                         - unlisted
                                                         - private
+                                                ageRestricted:
+                                                    type: boolean
+                                                    description: |
+                                                        Set by the creator to hide the video from viewers in restricted mode.
+
+                                                        An age-restricted video is hidden from a signed-in viewer whose
+                                                        restricted mode is on (`restrictedMode` in their viewer
+                                                        preferences), other than its owner: it is left out of the feeds,
+                                                        related videos, channel lists and playlists, and opening it is
+                                                        refused with `403`.
+                                                        Anonymous viewers have no preferences, so it is not hidden from them.
                                                 durationSeconds:
                                                     type: integer
                                                     format: int32

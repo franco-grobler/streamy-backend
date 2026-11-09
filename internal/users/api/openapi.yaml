@@ -363,12 +363,15 @@ paths:
                                     restrictedMode:
                                         type: boolean
                                         description: |
-                                            Stored and returned, but not applied yet.
+                                            Hide age-restricted videos from this viewer.
 
-                                            Videos carry no maturity flag for it to filter on, so search, the feeds,
-                                            recommendations, playlists and playback list and play the same videos
-                                            whether it is on or off. A client should not present it as hiding
-                                            anything until this description says otherwise.
+                                            A video its creator marked `ageRestricted` is left out of the feeds
+                                            (home, subscriptions, trending), related videos, channel lists and other
+                                            people's playlists; in the viewer's own playlists (Liked videos and
+                                            Watch later included) it stays as an `unavailable` item. Opening it (the
+                                            watch page or playback) is refused with `403` and the problem type
+                                            `age_restricted`. The viewer's own videos are never hidden from them.
+                                            Search results and new-upload notifications do not apply it yet.
                                     autoplay:
                                         type: boolean
                                     defaultQuality:
@@ -433,12 +436,15 @@ paths:
                                 restrictedMode:
                                     type: boolean
                                     description: |
-                                        Stored and returned, but not applied yet.
+                                        Hide age-restricted videos from this viewer.
 
-                                        Videos carry no maturity flag for it to filter on, so search, the feeds,
-                                        recommendations, playlists and playback list and play the same videos
-                                        whether it is on or off. A client should not present it as hiding
-                                        anything until this description says otherwise.
+                                        A video its creator marked `ageRestricted` is left out of the feeds
+                                        (home, subscriptions, trending), related videos, channel lists and other
+                                        people's playlists; in the viewer's own playlists (Liked videos and
+                                        Watch later included) it stays as an `unavailable` item. Opening it (the
+                                        watch page or playback) is refused with `403` and the problem type
+                                        `age_restricted`. The viewer's own videos are never hidden from them.
+                                        Search results and new-upload notifications do not apply it yet.
                                 autoplay:
                                     type: boolean
                                 defaultQuality:
@@ -479,12 +485,15 @@ paths:
                                     restrictedMode:
                                         type: boolean
                                         description: |
-                                            Stored and returned, but not applied yet.
+                                            Hide age-restricted videos from this viewer.
 
-                                            Videos carry no maturity flag for it to filter on, so search, the feeds,
-                                            recommendations, playlists and playback list and play the same videos
-                                            whether it is on or off. A client should not present it as hiding
-                                            anything until this description says otherwise.
+                                            A video its creator marked `ageRestricted` is left out of the feeds
+                                            (home, subscriptions, trending), related videos, channel lists and other
+                                            people's playlists; in the viewer's own playlists (Liked videos and
+                                            Watch later included) it stays as an `unavailable` item. Opening it (the
+                                            watch page or playback) is refused with `403` and the problem type
+                                            `age_restricted`. The viewer's own videos are never hidden from them.
+                                            Search results and new-upload notifications do not apply it yet.
                                     autoplay:
                                         type: boolean
                                     defaultQuality:

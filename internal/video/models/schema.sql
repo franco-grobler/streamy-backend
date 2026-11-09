@@ -37,6 +37,10 @@ create table video.videos (
   visibility text not null default 'private' check (
     visibility in ('public', 'unlisted', 'private')
   ),
+  -- Set by the creator: the video is hidden from a viewer whose restricted
+  -- mode is on, other than its owner. It narrows visibility and never widens
+  -- it.
+  age_restricted boolean not null default false,
   duration_seconds int not null default 0,
   failure_reason text,
   -- The transcode job's last reported state and progress, for the studio.

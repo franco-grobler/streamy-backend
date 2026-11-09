@@ -18,7 +18,8 @@ import (
 // videoColumns selects a video and its selected thumbnail. Queries alias
 // video.videos as v.
 const videoColumns = `v.id, v.channel_id, v.owner_id, v.title, v.description, v.category_id,
-	v.tags, v.status, v.visibility, v.duration_seconds, coalesce(v.failure_reason, ''),
+	v.tags, v.status, v.visibility, v.age_restricted, v.duration_seconds,
+	coalesce(v.failure_reason, ''),
 	coalesce(v.transcode_state, ''), v.transcode_progress, v.transcode_event_at,
 	v.publish_requested, v.scheduled_at, v.published_at, coalesce(v.source_key, ''),
 	v.original_filename, v.content_type,
@@ -40,7 +41,8 @@ func scanVideo(row scanner) (*models.Video, error) {
 
 	if err := row.Scan(
 		pg.UUID(&v.ID), pg.UUID(&v.ChannelID), pg.UUID(&v.OwnerID), &v.Title, &v.Description,
-		pg.NullUUID(&v.CategoryID), &tags, &status, &visibility, &v.Duration, &v.FailureReason,
+		pg.NullUUID(&v.CategoryID), &tags, &status, &visibility, &v.AgeRestricted, &v.Duration,
+		&v.FailureReason,
 		&v.TranscodeState, &v.TranscodeProgress, &eventAt, &v.PublishRequested, &scheduled,
 		&publishedAt, &v.SourceKey, &v.Filename, &v.ContentType, &v.ThumbnailKey,
 		&v.CreatedAt, &v.UpdatedAt,
@@ -124,12 +126,12 @@ func queryVideos(
 
 func insertVideo(ctx context.Context, tx *sql.Tx, v *models.Video) error {
 	_, err := tx.ExecContext(ctx, `insert into video.videos (id, channel_id, owner_id, title,
-		description, category_id, tags, status, visibility, original_filename, content_type,
-		created_at, updated_at)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $12)`,
+		description, category_id, tags, status, visibility, age_restricted, original_filename,
+		content_type, created_at, updated_at)
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $13)`,
 		v.ID.String(), v.ChannelID.String(), v.OwnerID.String(), v.Title, v.Description,
 		pg.Nullable(v.CategoryID), pq.StringArray(v.Tags), string(v.Status), string(v.Visibility),
-		v.Filename, v.ContentType, v.CreatedAt,
+		v.AgeRestricted, v.Filename, v.ContentType, v.CreatedAt,
 	)
 	if err != nil {
 		return fmt.Errorf("video: insert video: %w", err)

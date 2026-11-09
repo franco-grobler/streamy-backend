@@ -34,19 +34,82 @@ import (
 	"github.com/franco-grobler/streamy-backend/pkg/pg/pgtest"
 )
 
-// Users fakes the users port: GetChannelForUser answers from Channels.
+// Users fakes the users port: GetChannelForUser answers from Channels, and
+// GetViewerPreferences from the viewers set with Restrict and NoProfile.
 type Users struct {
 	userscontract.Port
 
-	mu       sync.Mutex
-	channels map[uuid.UUID]uuid.UUID
+	mu         sync.Mutex
+	channels   map[uuid.UUID]uuid.UUID
+	restricted map[uuid.UUID]bool
+	noProfile  map[uuid.UUID]bool
+	prefsCalls int
 	// Err, when set, fails every call.
 	Err error
+	// PrefsErr, when set, fails GetViewerPreferences alone.
+	PrefsErr error
 }
 
 // NewUsers returns an empty fake.
 func NewUsers() *Users {
-	return &Users{channels: map[uuid.UUID]uuid.UUID{}}
+	return &Users{
+		channels:   map[uuid.UUID]uuid.UUID{},
+		restricted: map[uuid.UUID]bool{},
+		noProfile:  map[uuid.UUID]bool{},
+	}
+}
+
+// Restrict turns viewer's restricted mode on. Any other viewer has it off.
+func (u *Users) Restrict(viewer uuid.UUID) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.restricted[viewer] = true
+}
+
+// NoProfile makes GetViewerPreferences leave viewer out, as users does for
+// a viewer it holds no profile for.
+func (u *Users) NoProfile(viewer uuid.UUID) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.noProfile[viewer] = true
+}
+
+// PrefsCalls is how many times GetViewerPreferences was called.
+func (u *Users) PrefsCalls() int {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	return u.prefsCalls
+}
+
+// GetViewerPreferences implements users.Port.
+func (u *Users) GetViewerPreferences(
+	_ context.Context,
+	req *userscontract.GetViewerPreferencesRequest,
+) (*userscontract.GetViewerPreferencesResponse, error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.prefsCalls++
+
+	switch {
+	case u.Err != nil:
+		return nil, u.Err
+	case u.PrefsErr != nil:
+		return nil, u.PrefsErr
+	}
+
+	res := &userscontract.GetViewerPreferencesResponse{
+		Preferences: map[string]*userscontract.ViewerPreferences{},
+	}
+	for _, raw := range req.GetViewerIds() {
+		id, err := uuid.Parse(raw)
+		if err == nil && !u.noProfile[id] {
+			res.Preferences[raw] = &userscontract.ViewerPreferences{
+				RestrictedMode: u.restricted[id],
+			}
+		}
+	}
+
+	return res, nil
 }
 
 // Give records that user publishes as a new channel, and returns it.

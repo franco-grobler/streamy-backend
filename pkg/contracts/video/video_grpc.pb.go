@@ -42,6 +42,11 @@ type VideoServiceClient interface {
 	// question, asked on the playback path, whose answer must never be served
 	// from a cache another module keeps. It is batched so that a feed page asks
 	// once rather than once per card.
+	//
+	// It is also where restricted mode is applied: an age-restricted video is
+	// not visible to a signed-in viewer whose restricted mode is on, unless they
+	// own it. video asks users for the viewer's preference, so a caller of this
+	// port honours restricted mode without asking anyone else.
 	IsVisibleTo(ctx context.Context, in *IsVisibleToRequest, opts ...grpc.CallOption) (*IsVisibleToResponse, error)
 }
 
@@ -88,6 +93,11 @@ type VideoServiceServer interface {
 	// question, asked on the playback path, whose answer must never be served
 	// from a cache another module keeps. It is batched so that a feed page asks
 	// once rather than once per card.
+	//
+	// It is also where restricted mode is applied: an age-restricted video is
+	// not visible to a signed-in viewer whose restricted mode is on, unless they
+	// own it. video asks users for the viewer's preference, so a caller of this
+	// port honours restricted mode without asking anyone else.
 	IsVisibleTo(context.Context, *IsVisibleToRequest) (*IsVisibleToResponse, error)
 	mustEmbedUnimplementedVideoServiceServer()
 }

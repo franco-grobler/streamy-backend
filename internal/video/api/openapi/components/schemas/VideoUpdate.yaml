@@ -17,3 +17,9 @@ properties:
     items:
       type: string
       maxLength: 50
+  ageRestricted:
+    type: boolean
+    description: |
+      Hide the video from viewers in restricted mode, or show it again.
+
+      See `Video.ageRestricted`.

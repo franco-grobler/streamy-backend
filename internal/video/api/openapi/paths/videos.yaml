@@ -79,7 +79,9 @@ get:
         default: 20
   responses:
     "200":
-      description: A page of videos, subject to visibility.
+      description: |
+        A page of videos, subject to visibility. A signed-in caller whose
+        restricted mode is on sees no age-restricted video but their own.
       content:
         application/json:
           schema:

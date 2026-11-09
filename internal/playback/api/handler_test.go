@@ -173,6 +173,7 @@ const (
 type harness struct {
 	server    http.Handler
 	video     *videoPort
+	catalogue *services.Catalogue
 	positions *positions
 	recorder  *services.Recorder
 	live      models.LiveSessions // Nil: in memory.
@@ -255,6 +256,7 @@ func newHarnessWith(t testing.TB, live models.LiveSessions) *harness {
 	config.ApplyDefaults()
 	metrics := services.NewMetrics()
 	cat := services.NewCatalogue(config, h.video, tc, store, metrics, time.Now)
+	h.catalogue = cat
 	h.recorder = services.NewRecorder(config, h.positions, h.live, metrics, nil, time.Now)
 
 	mux := http.NewServeMux()
@@ -352,6 +354,22 @@ func TestRefusals(t *testing.T) {
 			h.do(t, "GET", "/playback/"+h.pending.String()+path, "", "").Code,
 		)
 	}
+
+	h.video.mu.Lock()
+	h.video.videos[h.hidden.String()].AgeRestricted = true
+	h.video.videos[h.hidden.String()].Status = videocontract.Status_STATUS_PUBLISHED
+	h.video.mu.Unlock()
+	h.catalogue.InvalidateVideo(h.hidden)
+	for _, path := range []string{"", "/manifest.m3u8", "/manifest.mpd"} {
+		res := h.do(t, "GET", "/playback/"+h.hidden.String()+path, "", "")
+		assert.Equal(t, http.StatusForbidden, res.Code, path)
+		assert.Contains(t, res.Body.String(), `"type":"age_restricted"`, path)
+	}
+	res := h.do(t, "POST", "/playback/sessions", "",
+		`{"videoId":"`+h.hidden.String()+`","clientId":"c"}`)
+	assert.Equal(t, http.StatusForbidden, res.Code)
+	assert.Contains(t, res.Body.String(), `"type":"age_restricted"`)
+	assert.Contains(t, res.Body.String(), "it is on, or whether it is on could not be checked")
 
 	h.video.err = errors.New("video is down")
 	for _, path := range []string{"", "/manifest.m3u8", "/manifest.mpd"} {

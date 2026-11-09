@@ -19,9 +19,11 @@ type CreateVideoBody struct {
 	Description optional.Optional[string]       `json:"description,omitzero"`
 	CategoryID  optional.Optional[schemas.UUID] `json:"categoryId,omitzero"`
 	Tags        optional.Optional[[]string]     `json:"tags,omitzero"`
-	Filename    string                          `json:"filename"`
-	SizeBytes   int64                           `json:"sizeBytes"`
-	ContentType optional.Optional[string]       `json:"contentType,omitzero"`
+	// AgeRestricted hide the video from viewers in restricted mode.
+	AgeRestricted optional.Optional[bool]   `json:"ageRestricted,omitzero"`
+	Filename      string                    `json:"filename"`
+	SizeBytes     int64                     `json:"sizeBytes"`
+	ContentType   optional.Optional[string] `json:"contentType,omitzero"`
 
 	// missingFields records the required properties absent
 	// from the JSON that produced this value, so validation
@@ -188,6 +190,8 @@ type GetVideoResponse struct {
 	Status ListVideosQueryParamsStatus `json:"status"`
 	// Visibility who may see a video.
 	Visibility GetVideoResponseVisibility `json:"visibility"`
+	// AgeRestricted set by the creator to hide the video from viewers in restricted mode.
+	AgeRestricted bool `json:"ageRestricted"`
 	// DurationSeconds known once the source has been probed.
 	DurationSeconds optional.Optional[int32]        `json:"durationSeconds,omitzero"`
 	CategoryID      optional.Optional[schemas.UUID] `json:"categoryId,omitzero"`
@@ -230,6 +234,7 @@ func (x *GetVideoResponse) UnmarshalJSON(data []byte) error {
 		"title",
 		"status",
 		"visibility",
+		"ageRestricted",
 	} {
 		if _, ok := present[name]; !ok {
 			x.missingFields = append(x.missingFields, name)
@@ -244,6 +249,8 @@ type UpdateVideoBody struct {
 	Description optional.Optional[string]       `json:"description,omitzero"`
 	CategoryID  optional.Optional[schemas.UUID] `json:"categoryId,omitzero"`
 	Tags        optional.Optional[[]string]     `json:"tags,omitzero"`
+	// AgeRestricted hide the video from viewers in restricted mode, or show it again.
+	AgeRestricted optional.Optional[bool] `json:"ageRestricted,omitzero"`
 
 	// propertyCount is the number of keys in the JSON object
 	// that produced this value, unknown ones included, which is

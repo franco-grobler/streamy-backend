@@ -291,7 +291,9 @@ func (x *AddPlaylistItemBody) UnmarshalJSON(data []byte) error {
 // position,
 // and a user who finds an item silently missing has no way to tell whether
 // they
-// removed it themselves.
+// removed it themselves. So is one whose video is age-restricted while the
+// viewer's restricted mode is on. Other people's playlists leave unavailable
+// items out.
 type AddPlaylistItemResponse struct {
 	schemas.TimeStampedModel
 	VideoID schemas.UUID `json:"videoId"`

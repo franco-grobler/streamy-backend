@@ -18,6 +18,17 @@ get:
         application/json:
           schema:
             $ref: ../components/schemas/Video.yaml
+    "403":
+      description: |
+        The video is age-restricted and the caller's restricted mode is on (or
+        users could not say whether it is: restricted mode fails safe). The
+        problem document's `type` is `age_restricted`, so a client can say why
+        and point to the setting. Only a video the caller could otherwise see
+        is refused this way; the owner is never refused.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
     "404":
       description: |
         No such video, or the caller may not see it. A private video is reported

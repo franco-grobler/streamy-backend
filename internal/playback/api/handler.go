@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"net/http"
 	"time"
 	"uuid"
 
@@ -64,6 +65,10 @@ func refusal(err error, videoID uuid.UUID) error {
 		return apierr.NotFound("video", videoID)
 	case errors.Is(err, services.ErrForbidden):
 		return apierr.Forbidden("this video cannot be watched by this caller")
+	case errors.Is(err, services.ErrAgeRestricted):
+		return apierr.New(http.StatusForbidden, "age_restricted", "Age-restricted video").
+			WithDetail("video %s is age-restricted, and restricted mode applies to this "+
+				"viewer: it is on, or whether it is on could not be checked", videoID)
 	case errors.Is(err, services.ErrUnavailable):
 		return apierr.New(503, "unavailable", "Service Unavailable").
 			WithDetail("visibility could not be established, so playback is refused rather than guessed")

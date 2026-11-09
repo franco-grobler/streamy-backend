@@ -203,6 +203,154 @@ func TestListVideosPages(t *testing.T) {
 	assert.Equal(t, want, got, "every video once, newest first")
 }
 
+// ageRestricted publishes a video and marks it age-restricted.
+func ageRestricted(t *testing.T, e *videotest.Env) (uuid.UUID, *models.Video) {
+	t.Helper()
+
+	owner, v := e.Published(t)
+	v, err := e.Service.UpdateVideo(t.Context(), v.ID, models.VideoPatch{AgeRestricted: ptr(true)})
+	require.NoError(t, err)
+	require.True(t, v.AgeRestricted)
+
+	return owner, v
+}
+
+func TestAgeRestrictionIsSetAndAnnounced(t *testing.T) {
+	e := videotest.New(t)
+	owner := uuid.NewV7()
+	e.Users.Give(owner)
+
+	created, _, err := e.Service.CreateVideo(t.Context(), owner, models.NewVideo{
+		Title: "Flagged", Filename: "f.mp4", SizeBytes: 4, AgeRestricted: true,
+	})
+	require.NoError(t, err)
+	assert.True(t, created.AgeRestricted)
+	read, err := e.Service.GetVideo(t.Context(), created.ID)
+	require.NoError(t, err)
+	assert.True(t, read.AgeRestricted, "stored on create")
+
+	_, v := e.Published(t)
+	published := e.Events(t, videocontract.SubjectPublished)
+	require.NotEmpty(t, published)
+	var announced videocontract.VideoPublished
+	videotest.Decode(t, published[len(published)-1], &announced)
+	assert.False(t, announced.GetAgeRestricted())
+
+	updated, err := e.Service.UpdateVideo(t.Context(), v.ID,
+		models.VideoPatch{AgeRestricted: ptr(true)})
+	require.NoError(t, err)
+	assert.True(t, updated.AgeRestricted)
+
+	events := e.Events(t, videocontract.SubjectUpdated)
+	require.Len(t, events, 1)
+	var payload videocontract.VideoUpdated
+	videotest.Decode(t, events[0], &payload)
+	assert.Equal(t, []videocontract.VideoField{
+		videocontract.VideoField_VIDEO_FIELD_AGE_RESTRICTED,
+	}, payload.GetChangedFields())
+	assert.True(t, payload.GetAgeRestricted())
+
+	_, err = e.Service.UpdateVideo(t.Context(), v.ID, models.VideoPatch{AgeRestricted: ptr(true)})
+	require.NoError(t, err)
+	assert.Len(t, e.Events(t, videocontract.SubjectUpdated), 1, "no change, no event")
+
+	_, err = e.Service.UpdateVideo(t.Context(), v.ID, models.VideoPatch{Title: ptr("Renamed")})
+	require.NoError(t, err)
+	events = e.Events(t, videocontract.SubjectUpdated)
+	require.Len(t, events, 2)
+	videotest.Decode(t, events[1], &payload)
+	assert.True(t, payload.GetAgeRestricted(), "carried whether or not it changed")
+
+	_, err = e.Service.UpdateVideo(t.Context(), v.ID, models.VideoPatch{AgeRestricted: ptr(false)})
+	require.NoError(t, err)
+	read, err = e.Service.GetVideo(t.Context(), v.ID)
+	require.NoError(t, err)
+	assert.False(t, read.AgeRestricted, "and lifted again")
+
+	// A video published while age-restricted says so on video.published.
+	_, ready := e.Ready(t)
+	_, err = e.Service.UpdateVideo(
+		t.Context(),
+		ready.ID,
+		models.VideoPatch{AgeRestricted: ptr(true)},
+	)
+	require.NoError(t, err)
+	_, err = e.Service.PublishVideo(t.Context(), ready.ID, models.PublishRequest{})
+	require.NoError(t, err)
+	published = e.Events(t, videocontract.SubjectPublished)
+	videotest.Decode(t, published[len(published)-1], &announced)
+	assert.Equal(t, ready.ID.String(), announced.GetVideoId())
+	assert.True(t, announced.GetAgeRestricted())
+}
+
+func TestListVideosAppliesRestrictedMode(t *testing.T) {
+	e := videotest.New(t)
+	owner, flagged := ageRestricted(t, e)
+	_, plain := e.Published(t)
+	restricted, open, unknown := uuid.NewV7(), uuid.NewV7(), uuid.NewV7()
+	e.Users.Restrict(restricted)
+	e.Users.Restrict(owner)
+	e.Users.NoProfile(unknown)
+
+	ids := func(f models.VideoFilter) []uuid.UUID {
+		t.Helper()
+		f.Limit = 10
+		page, _, err := e.Service.ListVideos(t.Context(), f)
+		require.NoError(t, err)
+		out := make([]uuid.UUID, 0, len(page))
+		for _, v := range page {
+			out = append(out, v.ID)
+		}
+		return out
+	}
+	both := []uuid.UUID{plain.ID, flagged.ID}
+
+	assert.Equal(t, both, ids(models.VideoFilter{}), "anonymous viewers have no preference")
+	assert.Zero(t, e.Users.PrefsCalls(), "and users is not asked")
+
+	assert.Equal(t, both, ids(models.VideoFilter{Viewer: &open}))
+	assert.Equal(t, 1, e.Users.PrefsCalls())
+
+	assert.Equal(t, []uuid.UUID{plain.ID}, ids(models.VideoFilter{Viewer: &restricted}))
+	assert.Equal(t, []uuid.UUID{plain.ID}, ids(models.VideoFilter{Viewer: &unknown}),
+		"a viewer users holds no profile for is treated as restricted")
+
+	calls := e.Users.PrefsCalls()
+	assert.Equal(t, both, ids(models.VideoFilter{Viewer: &owner}),
+		"an owner sees their own videos, restricted mode or not")
+	assert.Equal(t, calls, e.Users.PrefsCalls(), "without asking users")
+
+	assert.Equal(t, []uuid.UUID{plain.ID},
+		ids(models.VideoFilter{Viewer: &restricted, ChannelID: &plain.ChannelID}))
+	assert.Equal(t, calls, e.Users.PrefsCalls(),
+		"a page with no age-restricted video does not ask users")
+
+	e.Users.PrefsErr = status.Error(codes.Unavailable, "down")
+	assert.Equal(t, []uuid.UUID{plain.ID}, ids(models.VideoFilter{Viewer: &open}),
+		"restricted mode fails safe")
+}
+
+func TestListVideosInRestrictedModeKeepsPagesFull(t *testing.T) {
+	e := videotest.New(t)
+	_, older := e.Published(t)
+	_, flagged := ageRestricted(t, e)
+	viewer := uuid.NewV7()
+	e.Users.Restrict(viewer)
+
+	page, more, err := e.Service.ListVideos(t.Context(),
+		models.VideoFilter{Limit: 1, Viewer: &viewer})
+	require.NoError(t, err)
+	require.Len(t, page, 1)
+	assert.Equal(
+		t,
+		older.ID,
+		page[0].ID,
+		"the newest is age-restricted, so the next one fills the page",
+	)
+	assert.False(t, more)
+	assert.NotEqual(t, flagged.ID, page[0].ID)
+}
+
 func TestGetVideosByID(t *testing.T) {
 	e := videotest.New(t)
 	_, a := e.Published(t)

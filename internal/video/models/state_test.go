@@ -96,6 +96,17 @@ func TestVisibleTo(t *testing.T) {
 	}
 }
 
+func TestRestrictedFor(t *testing.T) {
+	owner, stranger := uuid.NewV7(), uuid.NewV7()
+	flagged := &models.Video{OwnerID: owner, AgeRestricted: true}
+	plain := &models.Video{OwnerID: owner}
+
+	assert.True(t, flagged.RestrictedFor(&stranger), "a signed-in stranger's preference decides")
+	assert.False(t, flagged.RestrictedFor(&owner), "an owner always sees their own")
+	assert.False(t, flagged.RestrictedFor(nil), "an anonymous viewer has no preference")
+	assert.False(t, plain.RestrictedFor(&stranger), "nothing to restrict")
+}
+
 func TestErrors(t *testing.T) {
 	assert.Equal(t, "already there", models.Conflict("already %s", "there").Error())
 	assert.Equal(t, "parts: part 2 missing", models.Invalid("parts", "part %d missing", 2).Error())

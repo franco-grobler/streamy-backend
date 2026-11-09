@@ -18,6 +18,15 @@ get:
         application/json:
           schema:
             $ref: ../components/schemas/ThumbnailList.yaml
+    "403":
+      description: |
+        The video is age-restricted and the caller's restricted mode is on, as
+        for `GET /videos/{id}`. The problem document's `type` is
+        `age_restricted`.
+      content:
+        application/json:
+          schema:
+            $ref: ../components/schemas/Error.yaml
     "404":
       description: No such video.
       content:

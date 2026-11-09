@@ -95,18 +95,44 @@ func (s *Service) owned(ctx context.Context, id uuid.UUID) (*models.Video, error
 }
 
 // visible loads a video the caller may see. One they may not is reported
-// as absent, so the response does not confirm that it exists.
+// as absent, so the response does not confirm that it exists. One that
+// restricted mode hides from them is refused with 403 and the type
+// age_restricted instead: it is listed for everyone else, anonymous viewers
+// included, so its existence is no secret, and the refusal tells a client
+// why, and that the caller's own setting can lift it.
 func (s *Service) visible(ctx context.Context, id uuid.UUID) (*models.Video, error) {
 	v, err := s.videos.GetVideo(ctx, id)
 	if err != nil {
 		return nil, problem(err, "video", id)
 	}
-	if !v.VisibleTo(viewer(ctx)) {
+	who := viewer(ctx)
+	if !v.VisibleTo(who) {
 		return nil, apierr.NotFound("video", id)
+	}
+	if v.RestrictedFor(who) && s.videos.RestrictedMode(ctx, *who) {
+		return nil, ageRestricted(id)
 	}
 
 	return v, nil
 }
+
+// slugAgeRestricted is the problem type of a video refused because it is
+// age-restricted and the caller's restricted mode is on.
+const slugAgeRestricted = "age_restricted"
+
+// ageRestricted is the refusal of a video that restricted mode hides. The
+// detail does not claim the viewer turned restricted mode on: when users
+// cannot say, restricted mode applies anyway, and telling that viewer their
+// setting is on would point them at a setting that may well be off.
+func ageRestricted(id uuid.UUID) error {
+	return apierr.New(http.StatusForbidden, slugAgeRestricted, "Age-restricted video").
+		WithDetail(ageRestrictedDetail, id)
+}
+
+// ageRestrictedDetail is the refusal's detail; playback words its own the
+// same way.
+const ageRestrictedDetail = "video %s is age-restricted, and restricted mode applies to " +
+	"this viewer: it is on, or whether it is on could not be checked"
 
 // ownedUpload loads a session the caller must own.
 func (s *Service) ownedUpload(ctx context.Context, id uuid.UUID) error {
@@ -138,13 +164,14 @@ func (s *Service) CreateVideo(
 
 	b := req.Body
 	v, up, err := s.videos.CreateVideo(ctx, caller.UserID, models.NewVideo{
-		Title:       b.Title,
-		Description: b.Description.Or(""),
-		CategoryID:  b.CategoryID.Ptr(),
-		Tags:        b.Tags.Or(nil),
-		Filename:    b.Filename,
-		SizeBytes:   b.SizeBytes,
-		ContentType: b.ContentType.Or(""),
+		Title:         b.Title,
+		Description:   b.Description.Or(""),
+		CategoryID:    b.CategoryID.Ptr(),
+		Tags:          b.Tags.Or(nil),
+		AgeRestricted: b.AgeRestricted.Or(false),
+		Filename:      b.Filename,
+		SizeBytes:     b.SizeBytes,
+		ContentType:   b.ContentType.Or(""),
 	})
 	if err != nil {
 		return nil, problem(err, "video", "")
@@ -232,10 +259,11 @@ func (s *Service) UpdateVideo(
 
 	b := req.Body
 	v, err := s.videos.UpdateVideo(ctx, req.Path.ID, models.VideoPatch{
-		Title:       b.Title.Ptr(),
-		Description: b.Description.Ptr(),
-		CategoryID:  b.CategoryID.Ptr(),
-		Tags:        b.Tags.Ptr(),
+		Title:         b.Title.Ptr(),
+		Description:   b.Description.Ptr(),
+		CategoryID:    b.CategoryID.Ptr(),
+		Tags:          b.Tags.Ptr(),
+		AgeRestricted: b.AgeRestricted.Ptr(),
 	})
 	if err != nil {
 		return nil, problem(err, "video", req.Path.ID)

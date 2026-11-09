@@ -374,7 +374,9 @@ paths:
                                                         deleted or made private is retained and marked `unavailable` rather than
                                                         removed: a private video that becomes public again returns to its position,
                                                         and a user who finds an item silently missing has no way to tell whether they
-                                                        removed it themselves.
+                                                        removed it themselves. So is one whose video is age-restricted while the
+                                                        viewer's restricted mode is on. Other people's playlists leave unavailable
+                                                        items out.
                                                     allOf:
                                                         - $ref: '#/components/schemas/TimeStampedModel'
                                                         - type: object
@@ -711,7 +713,9 @@ paths:
                                                 deleted or made private is retained and marked `unavailable` rather than
                                                 removed: a private video that becomes public again returns to its position,
                                                 and a user who finds an item silently missing has no way to tell whether they
-                                                removed it themselves.
+                                                removed it themselves. So is one whose video is age-restricted while the
+                                                viewer's restricted mode is on. Other people's playlists leave unavailable
+                                                items out.
                                             allOf:
                                                 - $ref: '#/components/schemas/TimeStampedModel'
                                                 - type: object
@@ -802,7 +806,9 @@ paths:
                                     deleted or made private is retained and marked `unavailable` rather than
                                     removed: a private video that becomes public again returns to its position,
                                     and a user who finds an item silently missing has no way to tell whether they
-                                    removed it themselves.
+                                    removed it themselves. So is one whose video is age-restricted while the
+                                    viewer's restricted mode is on. Other people's playlists leave unavailable
+                                    items out.
                                 allOf:
                                     - $ref: '#/components/schemas/TimeStampedModel'
                                     - type: object
@@ -970,7 +976,9 @@ paths:
                                     deleted or made private is retained and marked `unavailable` rather than
                                     removed: a private video that becomes public again returns to its position,
                                     and a user who finds an item silently missing has no way to tell whether they
-                                    removed it themselves.
+                                    removed it themselves. So is one whose video is age-restricted while the
+                                    viewer's restricted mode is on. Other people's playlists leave unavailable
+                                    items out.
                                 allOf:
                                     - $ref: '#/components/schemas/TimeStampedModel'
                                     - type: object
@@ -1217,7 +1225,9 @@ paths:
                                                         deleted or made private is retained and marked `unavailable` rather than
                                                         removed: a private video that becomes public again returns to its position,
                                                         and a user who finds an item silently missing has no way to tell whether they
-                                                        removed it themselves.
+                                                        removed it themselves. So is one whose video is age-restricted while the
+                                                        viewer's restricted mode is on. Other people's playlists leave unavailable
+                                                        items out.
                                                     allOf:
                                                         - $ref: '#/components/schemas/TimeStampedModel'
                                                         - type: object
@@ -1307,7 +1317,9 @@ paths:
                                     deleted or made private is retained and marked `unavailable` rather than
                                     removed: a private video that becomes public again returns to its position,
                                     and a user who finds an item silently missing has no way to tell whether they
-                                    removed it themselves.
+                                    removed it themselves. So is one whose video is age-restricted while the
+                                    viewer's restricted mode is on. Other people's playlists leave unavailable
+                                    items out.
                                 allOf:
                                     - $ref: '#/components/schemas/TimeStampedModel'
                                     - type: object
@@ -1488,7 +1500,9 @@ paths:
                                                         deleted or made private is retained and marked `unavailable` rather than
                                                         removed: a private video that becomes public again returns to its position,
                                                         and a user who finds an item silently missing has no way to tell whether they
-                                                        removed it themselves.
+                                                        removed it themselves. So is one whose video is age-restricted while the
+                                                        viewer's restricted mode is on. Other people's playlists leave unavailable
+                                                        items out.
                                                     allOf:
                                                         - $ref: '#/components/schemas/TimeStampedModel'
                                                         - type: object

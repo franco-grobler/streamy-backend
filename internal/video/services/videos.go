@@ -97,19 +97,20 @@ func (s *Service) CreateVideo(
 
 	now := s.clock()
 	v := &models.Video{
-		ID:          uuid.NewV7(),
-		ChannelID:   channel,
-		OwnerID:     owner,
-		Title:       in.Title,
-		Description: in.Description,
-		CategoryID:  in.CategoryID,
-		Tags:        dedupe(in.Tags),
-		Status:      models.StatusDraft,
-		Visibility:  models.VisibilityPrivate,
-		Filename:    in.Filename,
-		ContentType: in.ContentType,
-		CreatedAt:   now,
-		UpdatedAt:   now,
+		ID:            uuid.NewV7(),
+		ChannelID:     channel,
+		OwnerID:       owner,
+		Title:         in.Title,
+		Description:   in.Description,
+		CategoryID:    in.CategoryID,
+		Tags:          dedupe(in.Tags),
+		Status:        models.StatusDraft,
+		Visibility:    models.VisibilityPrivate,
+		AgeRestricted: in.AgeRestricted,
+		Filename:      in.Filename,
+		ContentType:   in.ContentType,
+		CreatedAt:     now,
+		UpdatedAt:     now,
 	}
 
 	up, err := s.openUpload(ctx, v, in.SizeBytes, in.ContentType, 0, func(tx *sql.Tx) error {
@@ -122,28 +123,21 @@ func (s *Service) CreateVideo(
 	return v, up, nil
 }
 
-// ListVideos returns one page and whether another follows.
+// ListVideos returns one page and whether another follows. A signed-in
+// viewer whose restricted mode is on sees no age-restricted video they do
+// not own. users is asked only when the page holds such a video, and the
+// page is then read again without them, so that it is still full.
 func (s *Service) ListVideos(
 	ctx context.Context,
 	f models.VideoFilter,
 ) ([]*models.Video, bool, error) {
-	var statusArg any
-	if f.Status != nil {
-		statusArg = string(*f.Status)
-	}
-
 	limit := max(f.Limit, 1)
-	videos, err := queryVideos(ctx, s.db, `select `+videoColumns+` from video.videos v
-		where ($1::uuid is null or v.channel_id = $1)
-		  and ($2::text is null or v.status = $2)
-		  and ($3::uuid is null or v.category_id = $3)
-		  and ($4::uuid is null or v.id < $4)
-		  and (v.owner_id = $5 or (v.status = 'published' and v.visibility = 'public'))
-		order by v.id desc
-		limit $6`,
-		pg.Nullable(f.ChannelID), statusArg, pg.Nullable(f.CategoryID), pg.Nullable(f.After),
-		pg.Nullable(f.Viewer), limit+1,
-	)
+	videos, err := s.listPage(ctx, f, limit, false)
+	if err == nil && slices.ContainsFunc(videos, func(v *models.Video) bool {
+		return v.RestrictedFor(f.Viewer)
+	}) && s.RestrictedMode(ctx, *f.Viewer) {
+		videos, err = s.listPage(ctx, f, limit, true)
+	}
 	if err != nil {
 		return nil, false, err
 	}
@@ -155,9 +149,57 @@ func (s *Service) ListVideos(
 	return videos, false, nil
 }
 
+// listPage reads up to limit+1 videos for f, leaving out age-restricted
+// videos the viewer does not own when restricted is set.
+func (s *Service) listPage(
+	ctx context.Context,
+	f models.VideoFilter,
+	limit int,
+	restricted bool,
+) ([]*models.Video, error) {
+	var statusArg any
+	if f.Status != nil {
+		statusArg = string(*f.Status)
+	}
+
+	return queryVideos(ctx, s.db, `select `+videoColumns+` from video.videos v
+		where ($1::uuid is null or v.channel_id = $1)
+		  and ($2::text is null or v.status = $2)
+		  and ($3::uuid is null or v.category_id = $3)
+		  and ($4::uuid is null or v.id < $4)
+		  and (v.owner_id = $5 or (v.status = 'published' and v.visibility = 'public'
+		    and not ($7 and v.age_restricted)))
+		order by v.id desc
+		limit $6`,
+		pg.Nullable(f.ChannelID), statusArg, pg.Nullable(f.CategoryID), pg.Nullable(f.After),
+		pg.Nullable(f.Viewer), limit+1, restricted,
+	)
+}
+
 // GetVideo returns a video whatever its visibility.
 func (s *Service) GetVideo(ctx context.Context, id uuid.UUID) (*models.Video, error) {
 	return getVideo(ctx, s.db, id, false)
+}
+
+// RestrictedMode asks users whether viewer's restricted mode is on. With no
+// answer, because the call failed or users holds no profile for the viewer,
+// it is on: guessing wrong the other way shows a viewer what they asked not
+// to see (docs/design/users.md). Callers ask only once an age-restricted
+// video a signed-in viewer does not own is in play, so most requests never
+// call.
+func (s *Service) RestrictedMode(ctx context.Context, viewer uuid.UUID) bool {
+	res, err := s.users.GetViewerPreferences(ctx, &userscontract.GetViewerPreferencesRequest{
+		ViewerIds: []string{viewer.String()},
+	})
+	if err != nil {
+		s.logger.WarnContext(ctx, "users could not say whether restricted mode is on; applying it",
+			"viewer_id", viewer.String(), "error", err)
+		return true
+	}
+
+	prefs, ok := res.GetPreferences()[viewer.String()]
+
+	return !ok || prefs.GetRestrictedMode()
 }
 
 // GetVideosByID hydrates a batch, for the published port. Unknown ids are
@@ -213,6 +255,10 @@ func (s *Service) UpdateVideo(
 				changed = append(changed, videocontract.VideoField_VIDEO_FIELD_TAGS)
 			}
 		}
+		if p.AgeRestricted != nil && *p.AgeRestricted != v.AgeRestricted {
+			v.AgeRestricted = *p.AgeRestricted
+			changed = append(changed, videocontract.VideoField_VIDEO_FIELD_AGE_RESTRICTED)
+		}
 
 		if len(changed) == 0 {
 			return nil
@@ -220,9 +266,9 @@ func (s *Service) UpdateVideo(
 
 		v.UpdatedAt = s.clock()
 		if _, err := tx.ExecContext(ctx, `update video.videos set title = $2, description = $3,
-			category_id = $4, tags = $5, updated_at = $6 where id = $1`,
+			category_id = $4, tags = $5, age_restricted = $6, updated_at = $7 where id = $1`,
 			v.ID.String(), v.Title, v.Description, pg.Nullable(v.CategoryID),
-			pq.StringArray(v.Tags), v.UpdatedAt); err != nil {
+			pq.StringArray(v.Tags), v.AgeRestricted, v.UpdatedAt); err != nil {
 			return fmt.Errorf("video: update video: %w", err)
 		}
 

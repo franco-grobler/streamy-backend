@@ -19,7 +19,11 @@ get:
           schema:
             type: string
     "403":
-      description: The video exists but this caller may not watch it.
+      description: |
+        The video exists but this caller may not watch it.
+
+        An age-restricted video refused because the caller's restricted mode
+        is on is a `403` whose problem `type` is `age_restricted`.
       content:
         application/json:
           schema:

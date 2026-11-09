@@ -213,12 +213,67 @@ func TestIsVisibleTo(t *testing.T) {
 	assert.Equal(t, codes.InvalidArgument, status.Code(err))
 }
 
+func TestIsVisibleToAppliesRestrictedMode(t *testing.T) {
+	f := newFixture(t, video.Config{})
+	e := f.env
+	owner, flagged := e.Published(t)
+	_, err := e.Service.UpdateVideo(t.Context(), flagged.ID,
+		models.VideoPatch{AgeRestricted: ptr(true)})
+	require.NoError(t, err)
+	_, plain := e.Published(t)
+	_, hidden := e.Published(t)
+	_, err = e.Service.UpdateVideo(t.Context(), hidden.ID,
+		models.VideoPatch{AgeRestricted: ptr(true)})
+	require.NoError(t, err)
+	_, err = e.Service.SetVisibility(t.Context(), hidden.ID, models.VisibilityPrivate)
+	require.NoError(t, err)
+
+	restricted, open := uuid.NewV7(), uuid.NewV7()
+	e.Users.Restrict(restricted)
+	e.Users.Restrict(owner)
+	ids := []string{flagged.ID.String(), plain.ID.String(), hidden.ID.String()}
+	ask := func(viewer string, videos ...string) map[string]bool {
+		t.Helper()
+		res, err := f.module.Port().IsVisibleTo(t.Context(),
+			&videocontract.IsVisibleToRequest{ViewerId: viewer, VideoIds: videos})
+		require.NoError(t, err)
+		return res.GetVisible()
+	}
+
+	assert.Equal(t, map[string]bool{
+		flagged.ID.String(): false, plain.ID.String(): true, hidden.ID.String(): false,
+	}, ask(restricted.String(), ids...))
+	assert.Equal(t, 1, e.Users.PrefsCalls(), "one users call for the whole batch")
+
+	assert.True(t, ask(open.String(), ids...)[flagged.ID.String()])
+	assert.True(t, ask("", ids...)[flagged.ID.String()], "anonymous viewers are not filtered")
+	assert.Equal(t, 2, e.Users.PrefsCalls(), "and users is not asked about them")
+
+	assert.True(t, ask(owner.String(), ids...)[flagged.ID.String()],
+		"an owner sees their own video in restricted mode")
+	ask(restricted.String(), plain.ID.String(), hidden.ID.String())
+	assert.Equal(t, 2, e.Users.PrefsCalls(),
+		"nothing age-restricted and visible in the batch, so nothing to ask")
+
+	e.Users.PrefsErr = status.Error(codes.Unavailable, "down")
+	assert.False(t, ask(open.String(), ids...)[flagged.ID.String()], "fails safe")
+
+	res, err := f.module.Port().GetVideos(t.Context(),
+		&videocontract.GetVideosRequest{VideoIds: ids})
+	require.NoError(t, err)
+	assert.True(t, res.GetVideos()[flagged.ID.String()].GetAgeRestricted())
+	assert.False(t, res.GetVideos()[plain.ID.String()].GetAgeRestricted())
+}
+
+func ptr[T any](v T) *T { return &v }
+
 type failingReader struct{}
 
 func (failingReader) GetVideosByID(context.Context, []uuid.UUID) ([]*models.Video, error) {
 	return nil, errors.New("database down")
 }
-func (failingReader) RecordHydration(context.Context, int) {}
+func (failingReader) RecordHydration(context.Context, int)           {}
+func (failingReader) RestrictedMode(context.Context, uuid.UUID) bool { return true }
 
 func TestPortFailuresAreStatusErrors(t *testing.T) {
 	p := port{service: failingReader{}}

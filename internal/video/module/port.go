@@ -17,6 +17,7 @@ import (
 type batchReader interface {
 	GetVideosByID(ctx context.Context, ids []uuid.UUID) ([]*models.Video, error)
 	RecordHydration(ctx context.Context, n int)
+	RestrictedMode(ctx context.Context, viewer uuid.UUID) bool
 }
 
 // port implements the published contract over the module's own service.
@@ -68,6 +69,7 @@ func (p port) toContract(v *models.Video) *videocontract.Video {
 		DurationSeconds: v.Duration,
 		Tags:            v.Tags,
 		UpdatedAt:       timestamppb.New(v.UpdatedAt),
+		AgeRestricted:   v.AgeRestricted,
 	}
 	if v.CategoryID != nil {
 		out.CategoryId = v.CategoryID.String()
@@ -106,7 +108,10 @@ func (p port) GetVideos(
 }
 
 // IsVisibleTo decides, for each video, whether the viewer may watch it. A
-// video absent from the answer is not visible.
+// video absent from the answer is not visible. Restricted mode is applied
+// here, so every module that asks honours it: users is asked once, and only
+// when an age-restricted video the viewer does not own would otherwise be
+// visible.
 func (p port) IsVisibleTo(
 	ctx context.Context,
 	req *videocontract.IsVisibleToRequest,
@@ -126,8 +131,18 @@ func (p port) IsVisibleTo(
 	}
 
 	res := &videocontract.IsVisibleToResponse{Visible: make(map[string]bool, len(videos))}
+	var restricted []string
 	for _, v := range videos {
-		res.Visible[v.ID.String()] = v.VisibleTo(viewer)
+		visible := v.VisibleTo(viewer)
+		res.Visible[v.ID.String()] = visible
+		if visible && v.RestrictedFor(viewer) {
+			restricted = append(restricted, v.ID.String())
+		}
+	}
+	if len(restricted) > 0 && p.service.RestrictedMode(ctx, *viewer) {
+		for _, id := range restricted {
+			res.Visible[id] = false
+		}
 	}
 
 	return res, nil

@@ -163,14 +163,15 @@ func (Status) EnumDescriptor() ([]byte, []int) {
 type VideoField int32
 
 const (
-	VideoField_VIDEO_FIELD_UNSPECIFIED VideoField = 0
-	VideoField_VIDEO_FIELD_TITLE       VideoField = 1
-	VideoField_VIDEO_FIELD_DESCRIPTION VideoField = 2
-	VideoField_VIDEO_FIELD_TAGS        VideoField = 3
-	VideoField_VIDEO_FIELD_CATEGORY    VideoField = 4
-	VideoField_VIDEO_FIELD_THUMBNAIL   VideoField = 5
-	VideoField_VIDEO_FIELD_DURATION    VideoField = 6
-	VideoField_VIDEO_FIELD_CAPTIONS    VideoField = 7
+	VideoField_VIDEO_FIELD_UNSPECIFIED    VideoField = 0
+	VideoField_VIDEO_FIELD_TITLE          VideoField = 1
+	VideoField_VIDEO_FIELD_DESCRIPTION    VideoField = 2
+	VideoField_VIDEO_FIELD_TAGS           VideoField = 3
+	VideoField_VIDEO_FIELD_CATEGORY       VideoField = 4
+	VideoField_VIDEO_FIELD_THUMBNAIL      VideoField = 5
+	VideoField_VIDEO_FIELD_DURATION       VideoField = 6
+	VideoField_VIDEO_FIELD_CAPTIONS       VideoField = 7
+	VideoField_VIDEO_FIELD_AGE_RESTRICTED VideoField = 8
 )
 
 // Enum value maps for VideoField.
@@ -184,16 +185,18 @@ var (
 		5: "VIDEO_FIELD_THUMBNAIL",
 		6: "VIDEO_FIELD_DURATION",
 		7: "VIDEO_FIELD_CAPTIONS",
+		8: "VIDEO_FIELD_AGE_RESTRICTED",
 	}
 	VideoField_value = map[string]int32{
-		"VIDEO_FIELD_UNSPECIFIED": 0,
-		"VIDEO_FIELD_TITLE":       1,
-		"VIDEO_FIELD_DESCRIPTION": 2,
-		"VIDEO_FIELD_TAGS":        3,
-		"VIDEO_FIELD_CATEGORY":    4,
-		"VIDEO_FIELD_THUMBNAIL":   5,
-		"VIDEO_FIELD_DURATION":    6,
-		"VIDEO_FIELD_CAPTIONS":    7,
+		"VIDEO_FIELD_UNSPECIFIED":    0,
+		"VIDEO_FIELD_TITLE":          1,
+		"VIDEO_FIELD_DESCRIPTION":    2,
+		"VIDEO_FIELD_TAGS":           3,
+		"VIDEO_FIELD_CATEGORY":       4,
+		"VIDEO_FIELD_THUMBNAIL":      5,
+		"VIDEO_FIELD_DURATION":       6,
+		"VIDEO_FIELD_CAPTIONS":       7,
+		"VIDEO_FIELD_AGE_RESTRICTED": 8,
 	}
 )
 
@@ -244,8 +247,12 @@ type Video struct {
 	Tags         []string `protobuf:"bytes,9,rep,name=tags,proto3" json:"tags,omitempty"`
 	ThumbnailUrl string   `protobuf:"bytes,10,opt,name=thumbnail_url,json=thumbnailUrl,proto3" json:"thumbnail_url,omitempty"`
 	// Absent until the video has been published.
-	PublishedAt   *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=published_at,json=publishedAt,proto3" json:"published_at,omitempty"`
-	UpdatedAt     *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	PublishedAt *timestamppb.Timestamp `protobuf:"bytes,11,opt,name=published_at,json=publishedAt,proto3" json:"published_at,omitempty"`
+	UpdatedAt   *timestamppb.Timestamp `protobuf:"bytes,12,opt,name=updated_at,json=updatedAt,proto3" json:"updated_at,omitempty"`
+	// Set by the creator. An age-restricted video is hidden from a viewer whose
+	// restricted mode is on, other than its owner; IsVisibleTo applies that, and
+	// a module that lists videos from its own index (search) filters on it.
+	AgeRestricted bool `protobuf:"varint,13,opt,name=age_restricted,json=ageRestricted,proto3" json:"age_restricted,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -364,6 +371,13 @@ func (x *Video) GetUpdatedAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *Video) GetAgeRestricted() bool {
+	if x != nil {
+		return x.AgeRestricted
+	}
+	return false
+}
+
 // GetVideosRequest names the videos to hydrate.
 type GetVideosRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -461,7 +475,8 @@ func (x *GetVideosResponse) GetVideos() map[string]*Video {
 // IsVisibleToRequest asks about a viewer and a set of videos.
 type IsVisibleToRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// The public UUID of the viewer, empty for an anonymous caller.
+	// The public UUID of the viewer, empty for an anonymous caller. An
+	// anonymous caller has no preferences, so restricted mode never applies.
 	ViewerId      string   `protobuf:"bytes,1,opt,name=viewer_id,json=viewerId,proto3" json:"viewer_id,omitempty"`
 	VideoIds      []string `protobuf:"bytes,2,rep,name=video_ids,json=videoIds,proto3" json:"video_ids,omitempty"`
 	unknownFields protoimpl.UnknownFields
@@ -517,7 +532,9 @@ type IsVisibleToResponse struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Keyed by video UUID. A video absent from the map is not visible: a caller
 	// that cannot establish visibility drops the video rather than guessing,
-	// because guessing wrong exposes a private one.
+	// because guessing wrong exposes a private one. An age-restricted video is
+	// false for a viewer whose restricted mode is on, or whose preference users
+	// could not give: restricted mode fails safe.
 	Visible       map[string]bool `protobuf:"bytes,1,rep,name=visible,proto3" json:"visible,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -646,8 +663,10 @@ type VideoPublished struct {
 	PublishedAt     *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=published_at,json=publishedAt,proto3" json:"published_at,omitempty"`
 	// Visibility at publication. notifications fans out only for a public video,
 	// and an unlisted one enters no candidate pool.
-	Visibility    Visibility             `protobuf:"varint,6,opt,name=visibility,proto3,enum=streamy.video.Visibility" json:"visibility,omitempty"`
-	OccurredAt    *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=occurred_at,json=occurredAt,proto3" json:"occurred_at,omitempty"`
+	Visibility Visibility             `protobuf:"varint,6,opt,name=visibility,proto3,enum=streamy.video.Visibility" json:"visibility,omitempty"`
+	OccurredAt *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=occurred_at,json=occurredAt,proto3" json:"occurred_at,omitempty"`
+	// Whether the creator marked the video age-restricted at publication.
+	AgeRestricted bool `protobuf:"varint,8,opt,name=age_restricted,json=ageRestricted,proto3" json:"age_restricted,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -731,6 +750,13 @@ func (x *VideoPublished) GetOccurredAt() *timestamppb.Timestamp {
 	return nil
 }
 
+func (x *VideoPublished) GetAgeRestricted() bool {
+	if x != nil {
+		return x.AgeRestricted
+	}
+	return false
+}
+
 // VideoUpdated is published on streamy.video.updated when indexed metadata
 // changes.
 type VideoUpdated struct {
@@ -745,7 +771,10 @@ type VideoUpdated struct {
 	DurationSeconds int32  `protobuf:"varint,4,opt,name=duration_seconds,json=durationSeconds,proto3" json:"duration_seconds,omitempty"`
 	// Ordering matters: search discards an update older than the one it last
 	// applied, or a redelivered message would revert a newer title.
-	OccurredAt    *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=occurred_at,json=occurredAt,proto3" json:"occurred_at,omitempty"`
+	OccurredAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=occurred_at,json=occurredAt,proto3" json:"occurred_at,omitempty"`
+	// The current age restriction, set whether or not it is among the changed
+	// fields, like the ranking features above.
+	AgeRestricted bool `protobuf:"varint,6,opt,name=age_restricted,json=ageRestricted,proto3" json:"age_restricted,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -813,6 +842,13 @@ func (x *VideoUpdated) GetOccurredAt() *timestamppb.Timestamp {
 		return x.OccurredAt
 	}
 	return nil
+}
+
+func (x *VideoUpdated) GetAgeRestricted() bool {
+	if x != nil {
+		return x.AgeRestricted
+	}
+	return false
 }
 
 // VideoVisibilityChanged is published on streamy.video.visibility.changed
@@ -965,7 +1001,7 @@ var File_video_video_proto protoreflect.FileDescriptor
 
 const file_video_video_proto_rawDesc = "" +
 	"\n" +
-	"\x11video/video.proto\x12\rstreamy.video\x1a\x1fgoogle/protobuf/timestamp.proto\"\xd7\x03\n" +
+	"\x11video/video.proto\x12\rstreamy.video\x1a\x1fgoogle/protobuf/timestamp.proto\"\xfe\x03\n" +
 	"\x05Video\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x1d\n" +
 	"\n" +
@@ -984,7 +1020,8 @@ const file_video_video_proto_rawDesc = "" +
 	" \x01(\tR\fthumbnailUrl\x12=\n" +
 	"\fpublished_at\x18\v \x01(\v2\x1a.google.protobuf.TimestampR\vpublishedAt\x129\n" +
 	"\n" +
-	"updated_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\"/\n" +
+	"updated_at\x18\f \x01(\v2\x1a.google.protobuf.TimestampR\tupdatedAt\x12%\n" +
+	"\x0eage_restricted\x18\r \x01(\bR\rageRestricted\"/\n" +
 	"\x10GetVideosRequest\x12\x1b\n" +
 	"\tvideo_ids\x18\x01 \x03(\tR\bvideoIds\"\xaa\x01\n" +
 	"\x11GetVideosResponse\x12D\n" +
@@ -1006,7 +1043,7 @@ const file_video_video_proto_rawDesc = "" +
 	"channel_id\x18\x02 \x01(\tR\tchannelId\x12*\n" +
 	"\x11source_object_key\x18\x03 \x01(\tR\x0fsourceObjectKey\x12;\n" +
 	"\voccurred_at\x18\x04 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"occurredAt\"\xcd\x02\n" +
+	"occurredAt\"\xf4\x02\n" +
 	"\x0eVideoPublished\x12\x19\n" +
 	"\bvideo_id\x18\x01 \x01(\tR\avideoId\x12\x1d\n" +
 	"\n" +
@@ -1019,7 +1056,8 @@ const file_video_video_proto_rawDesc = "" +
 	"visibility\x18\x06 \x01(\x0e2\x19.streamy.video.VisibilityR\n" +
 	"visibility\x12;\n" +
 	"\voccurred_at\x18\a \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"occurredAt\"\xf4\x01\n" +
+	"occurredAt\x12%\n" +
+	"\x0eage_restricted\x18\b \x01(\bR\rageRestricted\"\x9b\x02\n" +
 	"\fVideoUpdated\x12\x19\n" +
 	"\bvideo_id\x18\x01 \x01(\tR\avideoId\x12@\n" +
 	"\x0echanged_fields\x18\x02 \x03(\x0e2\x19.streamy.video.VideoFieldR\rchangedFields\x12\x1f\n" +
@@ -1027,7 +1065,8 @@ const file_video_video_proto_rawDesc = "" +
 	"categoryId\x12)\n" +
 	"\x10duration_seconds\x18\x04 \x01(\x05R\x0fdurationSeconds\x12;\n" +
 	"\voccurred_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"occurredAt\"\xfb\x01\n" +
+	"occurredAt\x12%\n" +
+	"\x0eage_restricted\x18\x06 \x01(\bR\rageRestricted\"\xfb\x01\n" +
 	"\x16VideoVisibilityChanged\x12\x19\n" +
 	"\bvideo_id\x18\x01 \x01(\tR\avideoId\x12\x1d\n" +
 	"\n" +
@@ -1057,7 +1096,7 @@ const file_video_video_proto_rawDesc = "" +
 	"\fSTATUS_READY\x10\x05\x12\x14\n" +
 	"\x10STATUS_PUBLISHED\x10\x06\x12\x11\n" +
 	"\rSTATUS_FAILED\x10\a\x12\x12\n" +
-	"\x0eSTATUS_DELETED\x10\b*\xdc\x01\n" +
+	"\x0eSTATUS_DELETED\x10\b*\xfc\x01\n" +
 	"\n" +
 	"VideoField\x12\x1b\n" +
 	"\x17VIDEO_FIELD_UNSPECIFIED\x10\x00\x12\x15\n" +
@@ -1067,7 +1106,8 @@ const file_video_video_proto_rawDesc = "" +
 	"\x14VIDEO_FIELD_CATEGORY\x10\x04\x12\x19\n" +
 	"\x15VIDEO_FIELD_THUMBNAIL\x10\x05\x12\x18\n" +
 	"\x14VIDEO_FIELD_DURATION\x10\x06\x12\x18\n" +
-	"\x14VIDEO_FIELD_CAPTIONS\x10\a2\xb4\x01\n" +
+	"\x14VIDEO_FIELD_CAPTIONS\x10\a\x12\x1e\n" +
+	"\x1aVIDEO_FIELD_AGE_RESTRICTED\x10\b2\xb4\x01\n" +
 	"\fVideoService\x12N\n" +
 	"\tGetVideos\x12\x1f.streamy.video.GetVideosRequest\x1a .streamy.video.GetVideosResponse\x12T\n" +
 	"\vIsVisibleTo\x12!.streamy.video.IsVisibleToRequest\x1a\".streamy.video.IsVisibleToResponseBEZCgithub.com/franco-grobler/streamy-backend/pkg/contracts/video;videob\x06proto3"

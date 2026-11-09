@@ -13,13 +13,14 @@ import (
 
 func (s *Service) toVideo(v *models.Video) GetVideoResponse {
 	res := GetVideoResponse{
-		ChannelID:   v.ChannelID,
-		Title:       v.Title,
-		Status:      ListVideosQueryParamsStatus(v.Status),
-		Visibility:  GetVideoResponseVisibility(v.Visibility),
-		Tags:        optional.Some(v.Tags),
-		CategoryID:  optional.FromPtr(v.CategoryID),
-		PublishedAt: optional.FromPtr(v.PublishedAt),
+		ChannelID:     v.ChannelID,
+		Title:         v.Title,
+		Status:        ListVideosQueryParamsStatus(v.Status),
+		Visibility:    GetVideoResponseVisibility(v.Visibility),
+		AgeRestricted: v.AgeRestricted,
+		Tags:          optional.Some(v.Tags),
+		CategoryID:    optional.FromPtr(v.CategoryID),
+		PublishedAt:   optional.FromPtr(v.PublishedAt),
 	}
 	res.ID = v.ID
 	res.CreatedAt = v.CreatedAt

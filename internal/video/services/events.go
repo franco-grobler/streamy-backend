@@ -50,6 +50,7 @@ func (s *Service) enqueuePublished(ctx context.Context, tx *sql.Tx, v *models.Vi
 		PublishedAt:     timestamppb.New(*v.PublishedAt),
 		Visibility:      ContractVisibility(v.Visibility),
 		OccurredAt:      timestamppb.New(s.clock()),
+		AgeRestricted:   v.AgeRestricted,
 	})
 }
 
@@ -65,6 +66,7 @@ func (s *Service) enqueueUpdated(
 		CategoryId:      categoryString(v.CategoryID),
 		DurationSeconds: v.Duration,
 		OccurredAt:      timestamppb.New(s.clock()),
+		AgeRestricted:   v.AgeRestricted,
 	})
 }
 

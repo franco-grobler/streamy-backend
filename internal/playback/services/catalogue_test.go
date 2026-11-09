@@ -72,6 +72,20 @@ func TestAccessRefusals(t *testing.T) {
 	_, err = f.cat.Access(ctx, nil, unpublished)
 	assert.ErrorIs(t, err, ErrForbidden, "exists, but not for this caller")
 
+	// Age-restricted and refused: restricted mode, so a player can say why.
+	restricted := uuid.NewV7()
+	f.video.add(restricted, videocontract.Visibility_VISIBILITY_PUBLIC, false, 60)
+	f.video.videos[restricted.String()].AgeRestricted = true
+	f.video.videos[restricted.String()].Status = videocontract.Status_STATUS_PUBLISHED
+	_, err = f.cat.Access(ctx, nil, restricted)
+	assert.ErrorIs(t, err, ErrAgeRestricted)
+
+	// Age-restricted but not yet published: the plain refusal.
+	f.video.videos[unpublished.String()].AgeRestricted = true
+	f.cat.InvalidateVideo(unpublished)
+	_, err = f.cat.Access(ctx, nil, unpublished)
+	assert.ErrorIs(t, err, ErrForbidden)
+
 	viewer := uuid.NewV7()
 	f.video.err = errors.New("video is down")
 	_, err = f.cat.Access(ctx, &viewer, unpublished)

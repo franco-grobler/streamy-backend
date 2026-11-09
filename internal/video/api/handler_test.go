@@ -533,6 +533,70 @@ func TestListVideosOverHTTP(t *testing.T) {
 	assert.Empty(t, list(t, res.body["items"]))
 }
 
+func TestAgeRestrictionOverHTTP(t *testing.T) {
+	h := newHarness(t)
+	token, owner := h.creator()
+
+	res := h.do(t, http.MethodPost, "/videos", token, map[string]any{
+		"title": "Flagged", "filename": "f.mp4", "sizeBytes": 4, "ageRestricted": true,
+	})
+	require.Equal(t, http.StatusCreated, res.status, string(res.raw))
+	assert.Equal(t, true, obj(t, res.body["video"])["ageRestricted"])
+	video, _ := h.createVideo(t, token, 4)
+	assert.Equal(t, false, video["ageRestricted"], "not age-restricted unless asked")
+
+	_, v := h.Published(t)
+	_, err := h.DB.Exec(`update video.videos set owner_id = $2 where id = $1`,
+		v.ID.String(), owner.String())
+	require.NoError(t, err)
+	id := v.ID.String()
+
+	res = h.do(t, http.MethodPatch, "/videos/"+id, token, map[string]any{"ageRestricted": true})
+	require.Equal(t, http.StatusOK, res.status, string(res.raw))
+	assert.Equal(t, true, res.body["ageRestricted"])
+
+	restricted := h.viewer()
+	h.Users.Restrict(h.tokens[restricted])
+	h.Users.Restrict(owner)
+
+	for _, path := range []string{
+		"/videos/" + id, "/videos/" + id + "/thumbnails",
+		"/videos/" + id + "/captions",
+	} {
+		res = h.do(t, http.MethodGet, path, restricted, nil)
+		assert.Equal(t, http.StatusForbidden, res.status, path)
+		assert.Equal(t, "age_restricted", res.body["type"], path)
+		assert.Equal(t, "video "+id+" is age-restricted, and restricted mode applies to "+
+			"this viewer: it is on, or whether it is on could not be checked",
+			res.body["detail"], path)
+	}
+
+	res = h.do(t, http.MethodGet, "/videos/"+id, h.viewer(), nil)
+	assert.Equal(t, http.StatusOK, res.status, "a viewer without restricted mode watches it")
+	res = h.do(t, http.MethodGet, "/videos/"+id, "", nil)
+	require.Equal(t, http.StatusOK, res.status, "so does an anonymous one")
+	assert.Equal(t, true, res.body["ageRestricted"])
+	assert.Equal(t, http.StatusOK, h.do(t, http.MethodGet, "/videos/"+id, token, nil).status,
+		"and its owner, restricted mode or not")
+
+	res = h.do(t, http.MethodGet, "/videos?channelId="+v.ChannelID.String(), restricted, nil)
+	require.Equal(t, http.StatusOK, res.status)
+	assert.Empty(t, list(t, res.body["items"]), "left out of the channel's list")
+	res = h.do(t, http.MethodGet, "/videos?channelId="+v.ChannelID.String(), "", nil)
+	require.Equal(t, http.StatusOK, res.status)
+	assert.Len(t, list(t, res.body["items"]), 1)
+
+	res = h.do(t, http.MethodPut, "/videos/"+id+"/visibility", token,
+		map[string]any{"visibility": "private"})
+	require.Equal(t, http.StatusOK, res.status, string(res.raw))
+	assert.Equal(
+		t,
+		http.StatusNotFound,
+		h.do(t, http.MethodGet, "/videos/"+id, restricted, nil).status,
+		"a video the viewer could not see anyway is still absent, not refused",
+	)
+}
+
 func TestManageAVideoOverHTTP(t *testing.T) {
 	h := newHarness(t)
 	token, owner := h.creator()

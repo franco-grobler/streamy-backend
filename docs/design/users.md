@@ -145,7 +145,7 @@ audience cannot have its handle taken the moment it is freed.
 | `GetChannels`          | `video`, `comments`, `feed`, `search`, `notifications`, `analytics`, `playlists`, `engagement` |
 | `GetChannelByHandle`   | `feed`, `search`                                                                 |
 | `GetChannelForUser`    | `video`, `analytics`                                                             |
-| `GetViewerPreferences` | None yet                                                                         |
+| `GetViewerPreferences` | `video`                                                                          |
 
 `GetChannels` takes a slice of identifiers and returns a map. Every consumer
 uses it to hydrate a list, and a per-item version would turn a thirty-item feed
@@ -175,9 +175,10 @@ that makes `recommendations.SetSuppression` a call rather than an event, and
 the read is one indexed query that can run alongside a page's first call
 rather than adding a serial hop.
 
-No module consumes it yet. Videos carry no maturity flag for restricted mode to
-filter on, and which videos it hides is a product decision still to be made.
-Until then `restrictedMode` is stored and returned, and nothing applies it.
+Restricted mode hides the videos a creator marked age-restricted. `video`
+applies it in `IsVisibleTo`, which `feed`, `playback`, `playlists`,
+`engagement` and `comments` already ask, and in its own listing and watch page;
+see [video](./video.md).
 
 ### Ports consumed
 

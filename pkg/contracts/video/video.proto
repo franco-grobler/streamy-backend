@@ -21,6 +21,11 @@ service VideoService {
   // question, asked on the playback path, whose answer must never be served
   // from a cache another module keeps. It is batched so that a feed page asks
   // once rather than once per card.
+  //
+  // It is also where restricted mode is applied: an age-restricted video is
+  // not visible to a signed-in viewer whose restricted mode is on, unless they
+  // own it. video asks users for the viewer's preference, so a caller of this
+  // port honours restricted mode without asking anyone else.
   rpc IsVisibleTo(IsVisibleToRequest) returns (IsVisibleToResponse);
 }
 
@@ -67,6 +72,7 @@ enum VideoField {
   VIDEO_FIELD_THUMBNAIL = 5;
   VIDEO_FIELD_DURATION = 6;
   VIDEO_FIELD_CAPTIONS = 7;
+  VIDEO_FIELD_AGE_RESTRICTED = 8;
 }
 
 // Video is the published view of a video's record. It carries no counters:
@@ -90,6 +96,10 @@ message Video {
   // Absent until the video has been published.
   google.protobuf.Timestamp published_at = 11;
   google.protobuf.Timestamp updated_at = 12;
+  // Set by the creator. An age-restricted video is hidden from a viewer whose
+  // restricted mode is on, other than its owner; IsVisibleTo applies that, and
+  // a module that lists videos from its own index (search) filters on it.
+  bool age_restricted = 13;
 }
 
 // GetVideosRequest names the videos to hydrate.
@@ -108,7 +118,8 @@ message GetVideosResponse {
 
 // IsVisibleToRequest asks about a viewer and a set of videos.
 message IsVisibleToRequest {
-  // The public UUID of the viewer, empty for an anonymous caller.
+  // The public UUID of the viewer, empty for an anonymous caller. An
+  // anonymous caller has no preferences, so restricted mode never applies.
   string viewer_id = 1;
   repeated string video_ids = 2;
 }
@@ -117,7 +128,9 @@ message IsVisibleToRequest {
 message IsVisibleToResponse {
   // Keyed by video UUID. A video absent from the map is not visible: a caller
   // that cannot establish visibility drops the video rather than guessing,
-  // because guessing wrong exposes a private one.
+  // because guessing wrong exposes a private one. An age-restricted video is
+  // false for a viewer whose restricted mode is on, or whose preference users
+  // could not give: restricted mode fails safe.
   map<string, bool> visible = 1;
 }
 
@@ -147,6 +160,8 @@ message VideoPublished {
   // and an unlisted one enters no candidate pool.
   Visibility visibility = 6;
   google.protobuf.Timestamp occurred_at = 7;
+  // Whether the creator marked the video age-restricted at publication.
+  bool age_restricted = 8;
 }
 
 // VideoUpdated is published on streamy.video.updated when indexed metadata
@@ -163,6 +178,9 @@ message VideoUpdated {
   // Ordering matters: search discards an update older than the one it last
   // applied, or a redelivered message would revert a newer title.
   google.protobuf.Timestamp occurred_at = 5;
+  // The current age restriction, set whether or not it is among the changed
+  // fields, like the ranking features above.
+  bool age_restricted = 6;
 }
 
 // VideoVisibilityChanged is published on streamy.video.visibility.changed

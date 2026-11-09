@@ -27,7 +27,10 @@ type Video struct {
 	Tags        []string
 	Status      Status
 	Visibility  Visibility
-	Duration    int32
+	// AgeRestricted is set by the creator: the video is hidden from a viewer
+	// whose restricted mode is on, other than its owner.
+	AgeRestricted bool
+	Duration      int32
 	// FailureReason is set when the encode failed.
 	FailureReason string
 	// TranscodeState and TranscodeProgress mirror the job's last report.
@@ -64,6 +67,15 @@ func (v *Video) VisibleTo(viewer *uuid.UUID) bool {
 	}
 
 	return v.Status == StatusPublished && v.Visibility != VisibilityPrivate
+}
+
+// RestrictedFor reports whether restricted mode decides if viewer may see
+// the video: it is age-restricted, and viewer is signed in and does not own
+// it. Whether it is then hidden is the viewer's preference, which users
+// holds. An anonymous viewer has no preference, so nothing is hidden from
+// them, and an owner always sees their own videos.
+func (v *Video) RestrictedFor(viewer *uuid.UUID) bool {
+	return v.AgeRestricted && viewer != nil && !v.OwnedBy(*viewer)
 }
 
 // UploadStatus is where an upload session is.
