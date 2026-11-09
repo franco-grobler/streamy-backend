@@ -155,6 +155,82 @@ func (x *GetJwksResponse) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// DeleteAccountBody the confirmation an account deletion needs.
+type DeleteAccountBody struct {
+	// Password the account's current password.
+	Password string `json:"password"`
+
+	// missingFields records the required properties absent
+	// from the JSON that produced this value, so validation
+	// can report them by name rather than guessing from a
+	// zero value that may have been sent deliberately.
+	missingFields []string `json:"-"`
+}
+
+// UnmarshalJSON decodes DeleteAccountBody and records which required
+// properties were absent.
+func (x *DeleteAccountBody) UnmarshalJSON(data []byte) error {
+	// The alias drops this method, so decoding does not recurse.
+	type alias DeleteAccountBody
+	var decoded alias
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*x = DeleteAccountBody(decoded)
+
+	var present map[string]json.RawMessage
+	if err := json.Unmarshal(data, &present); err != nil {
+		return err
+	}
+	for _, name := range []string{
+		"password",
+	} {
+		if _, ok := present[name]; !ok {
+			x.missingFields = append(x.missingFields, name)
+		}
+	}
+	return nil
+}
+
+// DeleteAccountResponse acknowledges a deletion that has been accepted but
+// not completed. The erasure
+// is a cascade across every module driven by events, so the request cannot
+// honestly claim it is done.
+type DeleteAccountResponse struct {
+	Message string `json:"message"`
+
+	// missingFields records the required properties absent
+	// from the JSON that produced this value, so validation
+	// can report them by name rather than guessing from a
+	// zero value that may have been sent deliberately.
+	missingFields []string `json:"-"`
+}
+
+// UnmarshalJSON decodes DeleteAccountResponse and records which required
+// properties were absent.
+func (x *DeleteAccountResponse) UnmarshalJSON(data []byte) error {
+	// The alias drops this method, so decoding does not recurse.
+	type alias DeleteAccountResponse
+	var decoded alias
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	*x = DeleteAccountResponse(decoded)
+
+	var present map[string]json.RawMessage
+	if err := json.Unmarshal(data, &present); err != nil {
+		return err
+	}
+	for _, name := range []string{
+		"message",
+	} {
+		if _, ok := present[name]; !ok {
+			x.missingFields = append(x.missingFields, name)
+		}
+	}
+	return nil
+}
+
 // GetJwksResponseKeysItem an elliptic curve public key in JWK form. See RFC
 // 7517.
 type GetJwksResponseKeysItem struct {

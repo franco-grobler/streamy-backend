@@ -326,7 +326,7 @@ func TestReleasedHandlesAreRetained(t *testing.T) {
 
 	_, err := f.store.CreateChannel(ctx, ada.ID, models.NewChannel{Handle: "@ada", Title: "Ada"})
 	require.NoError(t, err)
-	require.NoError(t, f.accounts.Delete(ctx, ada.ID))
+	require.NoError(t, f.deliver(ctx, accountDeleted(t, ada.ID.String())))
 
 	var unavailable *models.HandleUnavailableError
 	require.ErrorAs(t, f.store.CheckHandle(ctx, "@ada"), &unavailable)

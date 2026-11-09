@@ -40,6 +40,7 @@ UML diagram
 | Obtain a token pair | A user exchanges a username and password for an access and a refresh token.         |
 | Renew a token pair  | A client exchanges an unexpired refresh token for a new pair, without the password. |
 | Verify a token      | Any module verifies a token offline using the published key set.                    |
+| Delete an account   | The holder confirms with their password; the erasure then cascades to every module. |
 
 ## Logical View
 
@@ -67,10 +68,52 @@ failure is a `500` whose cause is logged rather than returned.
 | `/auth/token`                 | POST   | Exchange a username and password for a token pair.         |
 | `/auth/token/refresh`         | POST   | Exchange a refresh token for a new token pair.             |
 | `/auth/.well-known/jwks.json` | GET    | The public keys that verify tokens issued by this service. |
+| `/auth/account/deletion`      | POST   | Delete the caller's account, confirmed with its password.  |
 
 An unknown username and an incorrect password produce the same `401` response,
 and cost the same password comparison, so that neither the body nor the response
 time reveals which usernames exist.
+
+#### Account deletion
+
+Deleting an account asks for its password as well as an access token, because
+anyone who picks up a signed-in session holds the token. The password can only
+be checked here: the published contract never compares one (see below), so the
+deletion endpoint belongs to this module rather than to `users`, which owns the
+profile it erases. It is the one endpoint here that needs a token, verified
+against this module's own keys.
+
+`POST /auth/account/deletion` takes `{"password": "..."}`. The check costs the
+same rate-limited Argon2id comparison as `POST /auth/token`. A wrong password is
+a `403`, not a `401`: the token is valid, and a `401` would tell the client to
+sign in again rather than to retype the password. A missing one is the generated
+server's `422`. On success the credential is disabled (`deleted_at` is set) in
+the same transaction that writes `streamy.auth.account.deleted` to the module's
+outbox, and the request answers `202`. A disabled credential cannot sign in or
+refresh, and a repeated deletion of it answers `202` again.
+
+`users` erases the profile on that event and then removes the credential through
+`DeleteCredential`, so the row outlives the profile by moments and never the
+reverse. The whole flow, including how it converges after a failure, is in
+[users](./users.md#account-deletion-across-a-boundary). It is a POST to a
+`deletion` resource rather than a `DELETE` with a body, because OpenAPI 3.0
+gives a `DELETE` body no defined meaning and some intermediaries drop it.
+
+#### Events published
+
+| Subject                        | When                                                     |
+| ------------------------------ | -------------------------------------------------------- |
+| `streamy.auth.account.deleted` | An account holder deletes their account with a password. |
+
+It is published through the module's outbox (`auth.outbox`), in the transaction
+that disables the credential, and only from the deletion endpoint:
+`DeleteCredential` publishes nothing, because its caller already knows.
+
+Only the monolith relays it today. The standalone `cmd/auth` has no bus until
+the micro-services transport lands, so there a deletion disables the credential
+and the event waits in `auth.outbox`: the account cannot sign in, but its
+profile is not erased. The service logs a warning saying so at startup. The
+chart deploys the monolith only, so no deployment runs in that state.
 
 #### Models
 
@@ -100,17 +143,17 @@ for a new pair, so a leaked access token cannot be used to extend its own life.
 Modules verify tokens offline against the key set published at
 `/auth/.well-known/jwks.json`, so a request carrying a token needs no call to
 the authentication service. The service itself is reached only to obtain or
-renew a pair.
+renew a pair, or to delete an account.
 
 #### Ports provided
 
 Two operations, used only by [users](./users.md) during registration and account
 deletion, and never on a request path.
 
-| Operation          | Consumer | Purpose                                                       |
-| ------------------ | -------- | ------------------------------------------------------------- |
-| `CreateCredential` | `users`  | Mint a credential for a newly registered account              |
-| `DeleteCredential` | `users`  | Remove it, on deletion or to compensate a failed registration |
+| Operation          | Consumer | Purpose                                                                 |
+| ------------------ | -------- | ----------------------------------------------------------------------- |
+| `CreateCredential` | `users`  | Mint a credential for a newly registered account                        |
+| `DeleteCredential` | `users`  | Remove it, once its account is erased or to compensate its registration |
 
 These are the only synchronous calls anyone makes into this service, which is
 what keeps the claim above true: authentication stays off the critical path of
@@ -125,4 +168,7 @@ Note that the published contract is deliberately narrower than the internal
 `models.UserService` interface. `UpdatePassword` and `ComparePassword` stay
 inside the module; a caller that could compare a password could mount an offline
 attack against one. See
-[inter-module communication](./inter-module-communication.md).
+[inter-module communication](./inter-module-communication.md). That is why
+account deletion, which asks for a password, starts here and reaches `users` as
+an event: a port the other way would need either a password check on the
+contract or a cycle in the port graph.

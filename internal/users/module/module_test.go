@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/franco-grobler/streamy-backend/internal/users"
 	"github.com/franco-grobler/streamy-backend/internal/users/api"
@@ -24,6 +27,7 @@ import (
 	"github.com/franco-grobler/streamy-backend/pkg/authn"
 	"github.com/franco-grobler/streamy-backend/pkg/blob"
 	"github.com/franco-grobler/streamy-backend/pkg/bus"
+	authcontract "github.com/franco-grobler/streamy-backend/pkg/contracts/auth"
 	userscontract "github.com/franco-grobler/streamy-backend/pkg/contracts/users"
 	"github.com/franco-grobler/streamy-backend/pkg/pg/pgtest"
 	"github.com/franco-grobler/streamy-backend/pkg/platform"
@@ -63,6 +67,8 @@ func newEnv(t *testing.T) *env {
 		Auth: authn.New(userstest.Verifier{}, ""),
 	}, Ports{Auth: auth})
 	require.NoError(t, err)
+
+	require.NoError(t, m.Subscribe())
 
 	mux := http.NewServeMux()
 	m.Register(mux)
@@ -105,16 +111,27 @@ func TestNewRequiresItsDependencies(t *testing.T) {
 	require.NoError(t, err)
 	defer func() { _ = images.Close() }()
 
-	full := platform.Deps{DB: db.DB, Blob: images, Auth: authn.New(userstest.Verifier{}, "")}
+	memory := bus.NewMemory(bus.MemoryOptions{})
+	defer func() { _ = memory.Close(context.Background()) }()
+
+	full := platform.Deps{
+		DB: db.DB, Bus: memory, Blob: images, Auth: authn.New(userstest.Verifier{}, ""),
+	}
 	ports := Ports{Auth: &userstest.Auth{}}
+	without := func(drop func(*platform.Deps)) platform.Deps {
+		deps := full
+		drop(&deps)
+		return deps
+	}
 
 	cases := map[string]struct {
 		deps  platform.Deps
 		ports Ports
 	}{
-		"database": {deps: platform.Deps{Blob: images, Auth: full.Auth}, ports: ports},
-		"blob":     {deps: platform.Deps{DB: db.DB, Auth: full.Auth}, ports: ports},
-		"authn":    {deps: platform.Deps{DB: db.DB, Blob: images}, ports: ports},
+		"database": {deps: without(func(d *platform.Deps) { d.DB = nil }), ports: ports},
+		"bus":      {deps: without(func(d *platform.Deps) { d.Bus = nil }), ports: ports},
+		"blob":     {deps: without(func(d *platform.Deps) { d.Blob = nil }), ports: ports},
+		"authn":    {deps: without(func(d *platform.Deps) { d.Auth = nil }), ports: ports},
 		"auth":     {deps: full},
 	}
 	for name, tc := range cases {
@@ -127,7 +144,7 @@ func TestNewRequiresItsDependencies(t *testing.T) {
 	m, err := New(users.Config{}, full, ports)
 	require.NoError(t, err)
 	assert.Equal(t, "users", m.Name())
-	assert.NoError(t, m.Subscribe(), "users consumes no events")
+	assert.NoError(t, m.Subscribe(), "users consumes streamy.auth.account.deleted")
 	assert.Equal(t, "users", Migrations().Schema)
 }
 
@@ -233,13 +250,31 @@ func TestAccountLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, channelID, forUser.GetChannel().GetId())
 
-	// Delete the account.
-	code, accepted := e.do(t, http.MethodDelete, "/users/me", nil, token)
-	require.Equal(t, http.StatusAccepted, code, accepted)
-	assert.Equal(t, []string{token}, e.auth.DeletedIDs())
+	// The account can no longer be deleted here, where no password is checked.
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodDelete, "/users/me", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	e.server.ServeHTTP(rec, req)
+	require.Equal(t, http.StatusMethodNotAllowed, rec.Code)
 
-	_, _, err = e.images.Get(t.Context(), blob.Keys.ChannelImage(channelID, "avatar"))
-	require.ErrorIs(t, err, blob.ErrNotFound, "branding goes with the channel")
+	// Its holder deletes it in auth, which publishes the event users erases
+	// the account on, and then users removes the credential through auth.
+	require.NoError(t, e.bus.Publish(t.Context(), authcontract.SubjectAccountDeleted,
+		&authcontract.AuthAccountDeleted{UserId: token, OccurredAt: timestamppb.Now()}))
+	// The sweep, on its 20ms interval here, may remove it too: both calls
+	// are DeleteCredential, which converges.
+	require.Eventually(t, func() bool {
+		return slices.Contains(e.auth.DeletedIDs(), token)
+	}, 10*time.Second, 20*time.Millisecond, "the credential is removed once the profile is gone")
+
+	code, _ = e.do(t, http.MethodGet, "/users/me", nil, token)
+	require.Equal(t, http.StatusNotFound, code, "the profile is gone")
+
+	// Objects go after the rows, so this is polled.
+	require.Eventually(t, func() bool {
+		_, _, err := e.images.Get(t.Context(), blob.Keys.ChannelImage(channelID, "avatar"))
+		return errors.Is(err, blob.ErrNotFound)
+	}, 10*time.Second, 20*time.Millisecond, "branding goes with the channel")
 
 	gone, err := port.GetChannelByHandle(
 		t.Context(),

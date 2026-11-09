@@ -175,9 +175,21 @@ surface that satisfies its consumers.
 | `analytics`       | `GetRealtimeViews`                                                                       | none                                                                             |
 | `recommendations` | `Recommend`, `RankSuggestions`, `GetViewerSignals`, `SetSuppression`, `ClearSuppression` | `feed`, `search`, `notifications`                                                |
 
-`auth` provides a port but consumes none, and is called only during
-registration, never on the request path, where tokens are verified offline
-against the published key set instead.
+`auth` provides a port but consumes none, and is called only by `users`: during
+registration, and to remove the credential of an account it has erased. It is
+never called on the request path, where tokens are verified offline against the
+published key set instead.
+
+Account deletion shows why the rules above hold together. It asks for the
+account's password, which only `auth` can check, since its contract must not
+compare passwords; so the endpoint is `auth`'s. `users` owns what is erased, and
+already calls `auth`, so a port from `auth` to `users` would close a cycle.
+Deletion therefore reaches `users` as an event, `streamy.auth.account.deleted`:
+`auth` announces that the holder deleted the account and does not wait for the
+reaction. `users` erases the profile, publishes `streamy.users.profile.deleted`
+for everyone else, and only then removes the credential through
+`DeleteCredential`, so a profile never outlives its credential. See
+[users](./users.md#account-deletion-across-a-boundary).
 
 `GetSubscriberIDs` is paginated and exists for notification fan-out. It is the
 one port whose result set is unbounded, and the only one where the monolith's
@@ -221,6 +233,7 @@ parts and its secondary ones as four.
 
 | Subject                                   | Publisher       | Consumers                                                                                                                         |
 | ----------------------------------------- | --------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `streamy.auth.account.deleted`            | `auth`          | `users`                                                                                                                           |
 | `streamy.users.profile.created`           | `users`         | `analytics`                                                                                                                       |
 | `streamy.users.profile.deleted`           | `users`         | every module holding user-scoped rows                                                                                             |
 | `streamy.users.channel.created`           | `users`         | `search`, `analytics`                                                                                                             |

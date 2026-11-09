@@ -67,6 +67,30 @@ func (getJwksResponse GetJwksResponse) Validate(v *validate.V) {
 	}
 }
 
+// Validate checks DeleteAccountBody against the constraints in the
+// specification.
+func (deleteAccountBody DeleteAccountBody) Validate(v *validate.V) {
+	for _, name := range deleteAccountBody.missingFields {
+		v.Field(name).Fail("missing", "Field required")
+	}
+	if !validate.Absent(deleteAccountBody.missingFields, "password") {
+		if utf8.RuneCountInString(string(deleteAccountBody.Password)) < 1 {
+			v.Field("password").Fail("string_too_short", "String should have at least 1 character", "min_length", 1)
+		}
+		if utf8.RuneCountInString(string(deleteAccountBody.Password)) > 256 {
+			v.Field("password").Fail("string_too_long", "String should have at most 256 characters", "max_length", 256)
+		}
+	}
+}
+
+// Validate checks DeleteAccountResponse against the constraints in the
+// specification.
+func (deleteAccountResponse DeleteAccountResponse) Validate(v *validate.V) {
+	for _, name := range deleteAccountResponse.missingFields {
+		v.Field(name).Fail("missing", "Field required")
+	}
+}
+
 // Validate checks GetJwksResponseKeysItem against the constraints in the
 // specification.
 func (getJwksResponseKeysItem GetJwksResponseKeysItem) Validate(v *validate.V) {

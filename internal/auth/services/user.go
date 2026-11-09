@@ -1,11 +1,18 @@
 package services
 
 import (
+	"context"
 	"database/sql"
+	"fmt"
 	"uuid"
+
+	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/franco-grobler/streamy-backend/internal/auth/hashers"
 	"github.com/franco-grobler/streamy-backend/internal/auth/models"
+	authcontract "github.com/franco-grobler/streamy-backend/pkg/contracts/auth"
+	"github.com/franco-grobler/streamy-backend/pkg/outbox"
+	"github.com/franco-grobler/streamy-backend/pkg/pg"
 )
 
 var _ models.UserService = (*UserService)(nil)
@@ -14,15 +21,17 @@ var _ models.UserService = (*UserService)(nil)
 type UserService struct {
 	DB     *sql.DB
 	Hasher hashers.Hasher
+	// Outbox carries the events a change publishes, in its transaction.
+	Outbox *outbox.Outbox
 
 	// dummyHash is compared against when no user was found, so that an unknown
 	// username costs the same work as a known one.
 	dummyHash string
 }
 
-// NewUserService creates a new UserService instance.
-func NewUserService(db *sql.DB, hasher hashers.Hasher) *UserService {
-	service := &UserService{DB: db, Hasher: hasher}
+// NewUserService creates a new UserService instance, publishing through ob.
+func NewUserService(db *sql.DB, hasher hashers.Hasher, ob *outbox.Outbox) *UserService {
+	service := &UserService{DB: db, Hasher: hasher, Outbox: ob}
 
 	// Hashing a value nobody can supply gives a hash with the same parameters,
 	// and therefore the same cost, as a real one.
@@ -77,7 +86,7 @@ func (u *UserService) GetUserByUUID(uuid uuid.UUID) (*models.User, error) {
 	query := `
 		SELECT id, uuid, username, password_hash, created_at, updated_at, last_login
 		FROM auth.users
-		WHERE uuid = $1
+		WHERE uuid = $1 AND deleted_at IS NULL
 	`
 
 	err := u.DB.QueryRow(query, uuid.String()).Scan(
@@ -103,7 +112,7 @@ func (u *UserService) GetUserByUsername(username string) (*models.User, error) {
 	query := `
 		SELECT id, uuid, username, password_hash, created_at, updated_at, last_login
 		FROM auth.users
-		WHERE username = $1
+		WHERE username = $1 AND deleted_at IS NULL
 	`
 
 	err := u.DB.QueryRow(query, username).Scan(
@@ -157,6 +166,31 @@ func (u *UserService) UpdatePassword(uuid uuid.UUID, raw string) error {
 func (u *UserService) DeleteUser(uuid uuid.UUID) error {
 	_, err := u.DB.Exec(`DELETE FROM auth.users WHERE uuid = $1`, uuid.String())
 	return err
+}
+
+// DeleteAccount implements models.UserService. The row stays, disabled, until
+// users has erased the profile and removes it through DeleteUser: removing it
+// here would leave a profile with no credential, which the monolith's foreign
+// key refuses and the micro-services build could not clean up.
+func (u *UserService) DeleteAccount(ctx context.Context, id uuid.UUID) error {
+	return pg.InTx(ctx, u.DB, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `
+			UPDATE auth.users
+			SET deleted_at = NOW(), updated_at = NOW()
+			WHERE uuid = $1 AND deleted_at IS NULL`, id.String())
+		if err != nil {
+			return fmt.Errorf("disable credential: %w", err)
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return nil
+		}
+
+		return u.Outbox.Enqueue(ctx, tx, authcontract.SubjectAccountDeleted,
+			&authcontract.AuthAccountDeleted{
+				UserId:     id.String(),
+				OccurredAt: timestamppb.Now(),
+			})
+	})
 }
 
 // RecordLogin stamps the user's most recent successful authentication.

@@ -159,25 +159,6 @@ func (s *Service) UpdateOwnProfile(
 	return s.profile(p), nil
 }
 
-// DeleteOwnAccount implements Handler.
-func (s *Service) DeleteOwnAccount(
-	ctx context.Context,
-	_ DeleteOwnAccountRequest,
-) (*DeleteOwnAccountResponse, error) {
-	caller, err := authn.Require(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	if err := s.accounts.Delete(ctx, caller.UserID); err != nil {
-		return nil, err
-	}
-
-	return &DeleteOwnAccountResponse{
-		Message: "The account is being deleted. Its data is erased from every module shortly.",
-	}, nil
-}
-
 // GetPreferences implements Handler.
 func (s *Service) GetPreferences(
 	ctx context.Context,

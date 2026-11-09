@@ -1,3 +1,4 @@
-h1:vxhKYinPUCUxF/Qwr3Wvvm3S8QZ0vlXmsXkI7AMp2Jw=
+h1:Guik+MB01+l980wZYi9F1aXAc8eTOLd6WK8ZyW/7SCY=
 20260904000000_init_auth_schema.sql h1:Vj9Foe+0Dek3sx6H19JYRvr5FKKX2zUhCgd3zexRrE4=
 20260905000000_users_id_to_uuid.sql h1:Yu2OlfrdwqhW+6MMcs0+m13c3BSUty1EDnPaUlgsgm8=
+20261108103605_account_deletion_outbox.sql h1:Lhx90xuOxBgqxnOLSAOooOTuCzByKSSalLZcUTKm86U=

@@ -2870,6 +2870,316 @@ paths:
                                                     type: object
                                                     description: The constraint that failed, such as `min_length`.
                                                     additionalProperties: true
+    /auth/account/deletion:
+        post:
+            tags: [Authentication service]
+            summary: Delete the caller's account, confirmed with its password
+            description: |
+                Deletes the account the access token belongs to, once the password
+                proves the caller holds it: a signed-in session alone is not enough.
+                The password costs the same rate-limited Argon2id comparison as
+                `POST /auth/token`.
+
+                Returns `202`, not `204`. The credential stops working at once, so
+                the account can no longer sign in or refresh its tokens. The profile,
+                channels and everything else follow shortly: auth publishes
+                `streamy.auth.account.deleted`, users erases the profile on it and
+                then removes the credential, and every other module cascades on
+                `streamy.users.profile.deleted`. An access token already issued stays
+                valid until it expires, as every token does.
+
+                Repeating the request for an account that is already deleted answers
+                `202` again, so a client that lost the first answer can retry.
+            operationId: deleteAccount
+            security:
+                - bearerAuth: []
+            requestBody:
+                required: true
+                content:
+                    application/json:
+                        schema:
+                            type: object
+                            description: The confirmation an account deletion needs.
+                            required:
+                                - password
+                            properties:
+                                password:
+                                    type: string
+                                    format: password
+                                    description: The account's current password.
+                                    minLength: 1
+                                    maxLength: 256
+            responses:
+                "202":
+                    description: The deletion was accepted and is in progress.
+                    content:
+                        application/json:
+                            schema:
+                                type: object
+                                description: |
+                                    Acknowledges a deletion that has been accepted but not completed. The erasure
+                                    is a cascade across every module driven by events, so the request cannot
+                                    honestly claim it is done.
+                                required:
+                                    - message
+                                properties:
+                                    message:
+                                        type: string
+                "401":
+                    description: The access token is missing, invalid or expired.
+                    content:
+                        application/problem+json:
+                            schema:
+                                type: object
+                                description: |
+                                    An RFC 9457 problem document, sent as `application/problem+json`. Every
+                                    failure takes this shape, whether the request failed validation or a handler
+                                    refused it.
+                                required:
+                                    - title
+                                    - status
+                                properties:
+                                    type:
+                                        type: string
+                                        description: A machine-readable identifier for the kind of failure, such as `unauthorized`.
+                                    title:
+                                        type: string
+                                        description: A short summary of the kind of failure.
+                                    status:
+                                        type: integer
+                                        format: int32
+                                        description: The HTTP status code, repeated for convenience.
+                                    detail:
+                                        type: string
+                                        description: An explanation specific to this occurrence.
+                                    instance:
+                                        type: string
+                                        description: The path of the request that failed.
+                                    trace_id:
+                                        type: string
+                                        description: A correlation id for the request, when one is available.
+                                    errors:
+                                        type: array
+                                        description: One entry per field that failed validation.
+                                        items:
+                                            type: object
+                                            description: One field that failed validation.
+                                            required:
+                                                - type
+                                                - loc
+                                                - msg
+                                            properties:
+                                                type:
+                                                    type: string
+                                                    description: A machine-readable identifier for the failure, such as `string_too_short`.
+                                                loc:
+                                                    type: array
+                                                    description: |
+                                                        The path to the offending value, beginning with the part of the request it
+                                                        was found in, such as `["body", "password"]`.
+                                                    items:
+                                                        oneOf:
+                                                            - type: string
+                                                            - type: integer
+                                                msg:
+                                                    type: string
+                                                    description: A human-readable explanation.
+                                                ctx:
+                                                    type: object
+                                                    description: The constraint that failed, such as `min_length`.
+                                                    additionalProperties: true
+                "403":
+                    description: |
+                        The password is not the account's. The token is valid, so this is
+                        not a `401`: the caller is signed in but has not proved they may
+                        delete the account.
+                    content:
+                        application/problem+json:
+                            schema:
+                                type: object
+                                description: |
+                                    An RFC 9457 problem document, sent as `application/problem+json`. Every
+                                    failure takes this shape, whether the request failed validation or a handler
+                                    refused it.
+                                required:
+                                    - title
+                                    - status
+                                properties:
+                                    type:
+                                        type: string
+                                        description: A machine-readable identifier for the kind of failure, such as `unauthorized`.
+                                    title:
+                                        type: string
+                                        description: A short summary of the kind of failure.
+                                    status:
+                                        type: integer
+                                        format: int32
+                                        description: The HTTP status code, repeated for convenience.
+                                    detail:
+                                        type: string
+                                        description: An explanation specific to this occurrence.
+                                    instance:
+                                        type: string
+                                        description: The path of the request that failed.
+                                    trace_id:
+                                        type: string
+                                        description: A correlation id for the request, when one is available.
+                                    errors:
+                                        type: array
+                                        description: One entry per field that failed validation.
+                                        items:
+                                            type: object
+                                            description: One field that failed validation.
+                                            required:
+                                                - type
+                                                - loc
+                                                - msg
+                                            properties:
+                                                type:
+                                                    type: string
+                                                    description: A machine-readable identifier for the failure, such as `string_too_short`.
+                                                loc:
+                                                    type: array
+                                                    description: |
+                                                        The path to the offending value, beginning with the part of the request it
+                                                        was found in, such as `["body", "password"]`.
+                                                    items:
+                                                        oneOf:
+                                                            - type: string
+                                                            - type: integer
+                                                msg:
+                                                    type: string
+                                                    description: A human-readable explanation.
+                                                ctx:
+                                                    type: object
+                                                    description: The constraint that failed, such as `min_length`.
+                                                    additionalProperties: true
+                "422":
+                    description: The request body is not valid JSON, or has no password.
+                    content:
+                        application/problem+json:
+                            schema:
+                                type: object
+                                description: |
+                                    An RFC 9457 problem document, sent as `application/problem+json`. Every
+                                    failure takes this shape, whether the request failed validation or a handler
+                                    refused it.
+                                required:
+                                    - title
+                                    - status
+                                properties:
+                                    type:
+                                        type: string
+                                        description: A machine-readable identifier for the kind of failure, such as `unauthorized`.
+                                    title:
+                                        type: string
+                                        description: A short summary of the kind of failure.
+                                    status:
+                                        type: integer
+                                        format: int32
+                                        description: The HTTP status code, repeated for convenience.
+                                    detail:
+                                        type: string
+                                        description: An explanation specific to this occurrence.
+                                    instance:
+                                        type: string
+                                        description: The path of the request that failed.
+                                    trace_id:
+                                        type: string
+                                        description: A correlation id for the request, when one is available.
+                                    errors:
+                                        type: array
+                                        description: One entry per field that failed validation.
+                                        items:
+                                            type: object
+                                            description: One field that failed validation.
+                                            required:
+                                                - type
+                                                - loc
+                                                - msg
+                                            properties:
+                                                type:
+                                                    type: string
+                                                    description: A machine-readable identifier for the failure, such as `string_too_short`.
+                                                loc:
+                                                    type: array
+                                                    description: |
+                                                        The path to the offending value, beginning with the part of the request it
+                                                        was found in, such as `["body", "password"]`.
+                                                    items:
+                                                        oneOf:
+                                                            - type: string
+                                                            - type: integer
+                                                msg:
+                                                    type: string
+                                                    description: A human-readable explanation.
+                                                ctx:
+                                                    type: object
+                                                    description: The constraint that failed, such as `min_length`.
+                                                    additionalProperties: true
+                "500":
+                    description: The deletion could not be recorded.
+                    content:
+                        application/problem+json:
+                            schema:
+                                type: object
+                                description: |
+                                    An RFC 9457 problem document, sent as `application/problem+json`. Every
+                                    failure takes this shape, whether the request failed validation or a handler
+                                    refused it.
+                                required:
+                                    - title
+                                    - status
+                                properties:
+                                    type:
+                                        type: string
+                                        description: A machine-readable identifier for the kind of failure, such as `unauthorized`.
+                                    title:
+                                        type: string
+                                        description: A short summary of the kind of failure.
+                                    status:
+                                        type: integer
+                                        format: int32
+                                        description: The HTTP status code, repeated for convenience.
+                                    detail:
+                                        type: string
+                                        description: An explanation specific to this occurrence.
+                                    instance:
+                                        type: string
+                                        description: The path of the request that failed.
+                                    trace_id:
+                                        type: string
+                                        description: A correlation id for the request, when one is available.
+                                    errors:
+                                        type: array
+                                        description: One entry per field that failed validation.
+                                        items:
+                                            type: object
+                                            description: One field that failed validation.
+                                            required:
+                                                - type
+                                                - loc
+                                                - msg
+                                            properties:
+                                                type:
+                                                    type: string
+                                                    description: A machine-readable identifier for the failure, such as `string_too_short`.
+                                                loc:
+                                                    type: array
+                                                    description: |
+                                                        The path to the offending value, beginning with the part of the request it
+                                                        was found in, such as `["body", "password"]`.
+                                                    items:
+                                                        oneOf:
+                                                            - type: string
+                                                            - type: integer
+                                                msg:
+                                                    type: string
+                                                    description: A human-readable explanation.
+                                                ctx:
+                                                    type: object
+                                                    description: The constraint that failed, such as `min_length`.
+                                                    additionalProperties: true
     /videos/{id}/comments:
         parameters:
             - name: id
@@ -13960,52 +14270,6 @@ paths:
                                             type: array
                                             items:
                                                 type: string
-                "401":
-                    description: The caller is not authenticated.
-                    content:
-                        application/json:
-                            schema:
-                                type: object
-                                description: A structured error response.
-                                required:
-                                    - message
-                                properties:
-                                    message:
-                                        type: string
-                                    fields:
-                                        type: object
-                                        description: Field specific validation messages, keyed by field name.
-                                        additionalProperties:
-                                            type: array
-                                            items:
-                                                type: string
-            security:
-                - bearerAuth: []
-        delete:
-            tags: [Users service]
-            summary: Delete the caller's account
-            description: |
-                Returns `202`, not `204`. The erasure is a cascade across twelve modules
-                driven by `streamy.users.profile.deleted`, and claiming it complete when
-                the request returns would be a lie in the monolith and a race in
-                micro-services.
-            operationId: deleteOwnAccount
-            responses:
-                "202":
-                    description: The deletion was accepted and is in progress.
-                    content:
-                        application/json:
-                            schema:
-                                type: object
-                                description: |
-                                    Acknowledges a deletion that has been accepted but not completed. The erasure
-                                    is a cascade across twelve modules driven by an event, so the request cannot
-                                    honestly claim it is done.
-                                required:
-                                    - message
-                                properties:
-                                    message:
-                                        type: string
                 "401":
                     description: The caller is not authenticated.
                     content:

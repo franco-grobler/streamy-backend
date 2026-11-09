@@ -18,6 +18,11 @@ const (
 	// detailKeySetUnavailable is the one 500 whose detail is safe to show:
 	// it says what failed without saying why.
 	detailKeySetUnavailable = "the key set is unavailable"
+
+	// detailWrongPassword refuses an account deletion whose password is not
+	// the account's. It is a 403, not a 401: the token is valid, and a 401
+	// would tell a client to sign in again rather than to retype it.
+	detailWrongPassword = "the password is incorrect"
 )
 
 // Each problem is built per request rather than shared, because rendering one
@@ -29,6 +34,10 @@ func invalidCredentials() *apierr.Problem {
 
 func invalidRefreshToken() *apierr.Problem {
 	return apierr.Unauthorized(detailInvalidRefreshToken) //nolint:misspell // apierr's name
+}
+
+func wrongPassword() *apierr.Problem {
+	return apierr.Forbidden(detailWrongPassword)
 }
 
 func keySetUnavailable() *apierr.Problem {

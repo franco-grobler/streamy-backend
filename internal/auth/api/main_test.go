@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -21,6 +22,7 @@ import (
 
 	"github.com/franco-grobler/streamy-backend/internal/auth/hashers"
 	"github.com/franco-grobler/streamy-backend/internal/auth/models"
+	"github.com/franco-grobler/streamy-backend/pkg/authn"
 	"github.com/franco-grobler/streamy-backend/pkg/jwt"
 )
 
@@ -43,6 +45,11 @@ type stubUserService struct {
 	lookupErr error
 	// recordErr, when set, is returned by RecordLogin.
 	recordErr error
+
+	// deletedAccounts lists the accounts DeleteAccount was asked to delete,
+	// and deleteErr, when set, is what it fails with.
+	deletedAccounts []uuid.UUID
+	deleteErr       error
 }
 
 func newStubUserService(t *testing.T) *stubUserService {
@@ -103,6 +110,11 @@ func (s *stubUserService) GetUserByUUID(id uuid.UUID) (*models.User, error) {
 func (s *stubUserService) UpdateUser(*models.User) error          { return nil }
 func (s *stubUserService) UpdatePassword(uuid.UUID, string) error { return nil }
 func (s *stubUserService) DeleteUser(uuid.UUID) error             { return nil }
+
+func (s *stubUserService) DeleteAccount(_ context.Context, id uuid.UUID) error {
+	s.deletedAccounts = append(s.deletedAccounts, id)
+	return s.deleteErr
+}
 
 func (s *stubUserService) RecordLogin(id uuid.UUID) error {
 	s.recordedLogs = append(s.recordedLogs, id)
@@ -199,7 +211,8 @@ func newTestHandler(t *testing.T) (http.Handler, *stubUserService, *stubIssuer) 
 	users := newStubUserService(t)
 	issuer := newStubIssuer(t)
 
-	handler := NewHandler(NewService(users, issuer, []string{"test-audience"}))
+	handler := NewHandler(NewService(users, issuer, []string{"test-audience"}),
+		authn.New(issuer, "test-issuer"))
 
 	return handler, users, issuer
 }
@@ -532,7 +545,8 @@ func TestRefreshTokenRejectsInvalidTokens(t *testing.T) {
 
 	for name, token := range tests {
 		t.Run(name, func(t *testing.T) {
-			handler := NewHandler(NewService(users, issuer, []string{"test-audience"}))
+			handler := NewHandler(NewService(users, issuer, []string{"test-audience"}),
+				authn.New(issuer, "test-issuer"))
 
 			recorder := post(t, handler, "/auth/token/refresh", map[string]any{"refresh": token})
 
@@ -625,7 +639,8 @@ func TestJwksPublishesVerificationKeys(t *testing.T) {
 // null, which a verifier would reject.
 func TestJwksPublishesAnEmptySet(t *testing.T) {
 	users := newStubUserService(t)
-	handler := NewHandler(NewService(users, emptyIssuer{newStubIssuer(t)}, nil))
+	issuer := emptyIssuer{newStubIssuer(t)}
+	handler := NewHandler(NewService(users, issuer, nil), authn.New(issuer, "test-issuer"))
 
 	recorder := getJwks(handler)
 
@@ -660,6 +675,7 @@ func TestRoutesAreLimitedToTheSpecification(t *testing.T) {
 		{http.MethodGet, "/auth/token", http.StatusMethodNotAllowed},
 		{http.MethodPost, "/auth/.well-known/jwks.json", http.StatusMethodNotAllowed},
 		{http.MethodGet, "/auth/unknown", http.StatusNotFound},
+		{http.MethodDelete, "/auth/account/deletion", http.StatusMethodNotAllowed},
 	}
 
 	for _, tt := range tests {
@@ -671,4 +687,151 @@ func TestRoutesAreLimitedToTheSpecification(t *testing.T) {
 			assert.Equal(t, tt.status, recorder.Code)
 		})
 	}
+}
+
+// deleteAccount asks to delete the account token belongs to, sending body as
+// JSON; an empty token sends no Authorization header.
+func deleteAccount(
+	t *testing.T,
+	handler http.Handler,
+	token string,
+	body any,
+) *httptest.ResponseRecorder {
+	t.Helper()
+
+	encoded, err := json.Marshal(body)
+	require.NoError(t, err)
+
+	request := httptest.NewRequest(http.MethodPost, "/auth/account/deletion",
+		bytes.NewReader(encoded))
+	request.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		request.Header.Set("Authorization", "Bearer "+token)
+	}
+
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, request)
+
+	return recorder
+}
+
+func TestDeleteAccountWithThePassword(t *testing.T) {
+	handler, users, issuer := newTestHandler(t)
+	token := issuer.sign(users.user().UUID.String(), jwt.Access, time.Hour)
+
+	recorder := deleteAccount(t, handler, token, map[string]any{"password": testPassword})
+
+	require.Equal(t, http.StatusAccepted, recorder.Code, recorder.Body.String())
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body))
+	assert.Contains(t, body["message"], "being deleted", "accepted, not done")
+	assert.Equal(t, []uuid.UUID{users.user().UUID}, users.deletedAccounts)
+	assert.Equal(t, 1, users.compareCalls, "the password is checked, at its full cost")
+}
+
+func TestDeleteAccountRefusesAWrongPassword(t *testing.T) {
+	handler, users, issuer := newTestHandler(t)
+	token := issuer.sign(users.user().UUID.String(), jwt.Access, time.Hour)
+
+	recorder := deleteAccount(t, handler, token, map[string]any{"password": "not the password"})
+
+	problem := requireProblem(t, recorder, http.StatusForbidden)
+	assert.Equal(t, apierr.SlugForbidden, problem.Type)
+	assert.Equal(t, detailWrongPassword, problem.Detail)
+	assert.Empty(t, recorder.Header().Get("WWW-Authenticate"),
+		"the token is fine, so nothing tells the client to sign in again")
+	assert.Empty(t, users.deletedAccounts, "a signed-in session alone deletes nothing")
+}
+
+func TestDeleteAccountValidatesTheBody(t *testing.T) {
+	handler, users, issuer := newTestHandler(t)
+	token := issuer.sign(users.user().UUID.String(), jwt.Access, time.Hour)
+
+	tests := map[string]struct {
+		body any
+		slug string
+	}{
+		"no password":    {map[string]any{}, "missing"},
+		"empty password": {map[string]any{"password": ""}, "string_too_short"},
+		"too long":       {map[string]any{"password": strings.Repeat("x", 257)}, "string_too_long"},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			recorder := deleteAccount(t, handler, token, tt.body)
+
+			problem := requireProblem(t, recorder, http.StatusUnprocessableEntity)
+			requireFieldError(t, problem, "password", tt.slug)
+		})
+	}
+
+	assert.Empty(t, users.deletedAccounts)
+	assert.Zero(t, users.compareCalls, "validation runs before any hashing")
+}
+
+func TestDeleteAccountNeedsAnAccessToken(t *testing.T) {
+	handler, users, issuer := newTestHandler(t)
+	subject := users.user().UUID.String()
+
+	tests := map[string]string{
+		"no token":      "",
+		"refresh token": issuer.sign(subject, jwt.Refresh, time.Hour),
+		"expired":       issuer.sign(subject, jwt.Access, -time.Hour),
+		"not a JWT":     "not-a-token",
+	}
+
+	for name, token := range tests {
+		t.Run(name, func(t *testing.T) {
+			recorder := deleteAccount(t, handler, token, map[string]any{"password": testPassword})
+
+			requireProblem(t, recorder, http.StatusUnauthorized)
+		})
+	}
+
+	assert.Empty(t, users.deletedAccounts)
+	assert.Zero(t, users.compareCalls)
+}
+
+// A credential that is disabled or gone was deleted already, so a client that
+// lost the first answer and asks again is told the same.
+func TestDeleteAccountRepeated(t *testing.T) {
+	handler, users, issuer := newTestHandler(t)
+	token := issuer.sign(uuid.NewV7().String(), jwt.Access, time.Hour)
+
+	recorder := deleteAccount(t, handler, token, map[string]any{"password": "anything"})
+
+	require.Equal(t, http.StatusAccepted, recorder.Code, recorder.Body.String())
+	assert.Empty(t, users.deletedAccounts, "nothing is left to delete")
+}
+
+func TestDeleteAccountFailuresDoNotLeakDetails(t *testing.T) {
+	tests := map[string]func(*stubUserService){
+		"lookup": func(u *stubUserService) { u.lookupErr = errors.New(secretDetail) },
+		"delete": func(u *stubUserService) { u.deleteErr = errors.New(secretDetail) },
+	}
+
+	for name, breakIt := range tests {
+		t.Run(name, func(t *testing.T) {
+			handler, users, issuer := newTestHandler(t)
+			token := issuer.sign(users.user().UUID.String(), jwt.Access, time.Hour)
+			breakIt(users)
+
+			recorder := deleteAccount(t, handler, token, map[string]any{"password": testPassword})
+
+			assert.NotContains(t, recorder.Body.String(), secretDetail)
+			problem := requireProblem(t, recorder, http.StatusInternalServerError)
+			assert.Equal(t, apierr.SlugInternal, problem.Type)
+		})
+	}
+}
+
+// Reached without a caller, as a direct call would be, the handler still
+// refuses rather than deleting anyone.
+func TestDeleteAccountRequiresACaller(t *testing.T) {
+	users := newStubUserService(t)
+	service := NewService(users, newStubIssuer(t), nil)
+
+	_, err := service.DeleteAccount(t.Context(), DeleteAccountRequest{})
+	require.Error(t, err)
+	assert.Empty(t, users.deletedAccounts)
 }

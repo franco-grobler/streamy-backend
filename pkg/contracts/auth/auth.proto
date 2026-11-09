@@ -9,20 +9,24 @@ syntax = "proto3";
 
 package streamy.auth;
 
+import "google/protobuf/timestamp.proto";
+
 option go_package = "github.com/franco-grobler/streamy-backend/pkg/contracts/auth;auth";
 
-// AuthService is called only by users, during registration and account
-// deletion. auth consumes no port and publishes no event.
+// AuthService is called only by users, during registration and to remove the
+// credential of an account it has erased. auth consumes no port. It publishes
+// one event, AuthAccountDeleted, when an account holder deletes their account.
 service AuthService {
   // CreateCredential mints a credential for a newly registered account. It is
   // the first step of registration because a credential with no profile is
   // recoverable and a profile with no credential is not.
   rpc CreateCredential(CreateCredentialRequest) returns (CreateCredentialResponse);
 
-  // DeleteCredential removes a credential, on account deletion or to
-  // compensate a profile write that failed after CreateCredential succeeded.
-  // It is idempotent, so a compensation can be retried without first asking
-  // whether the previous attempt landed.
+  // DeleteCredential removes a credential, once users has erased an account
+  // whose holder deleted it, or to compensate a profile write that failed
+  // after CreateCredential succeeded. It is idempotent, so a compensation can
+  // be retried without first asking whether the previous attempt landed. It
+  // publishes nothing: users already knows.
   rpc DeleteCredential(DeleteCredentialRequest) returns (DeleteCredentialResponse);
 }
 
@@ -51,3 +55,13 @@ message DeleteCredentialRequest {
 // DeleteCredentialResponse is empty. It exists so the call can grow a result
 // without changing its signature.
 message DeleteCredentialResponse {}
+
+// AuthAccountDeleted is published on streamy.auth.account.deleted when an
+// account holder deletes their account with their password. The credential can
+// no longer sign in from that moment; users erases the profile on this event,
+// and then removes the credential through DeleteCredential.
+message AuthAccountDeleted {
+  // The public UUID of the credential, which users keys the profile on.
+  string user_id = 1;
+  google.protobuf.Timestamp occurred_at = 2;
+}

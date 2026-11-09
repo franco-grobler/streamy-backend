@@ -1,0 +1,11 @@
+type: object
+description: The confirmation an account deletion needs.
+required:
+  - password
+properties:
+  password:
+    type: string
+    format: password
+    description: The account's current password.
+    minLength: 1
+    maxLength: 256

@@ -18,6 +18,7 @@ import (
 
 	"github.com/franco-grobler/streamy-backend/internal/users"
 	"github.com/franco-grobler/streamy-backend/internal/users/models"
+	"github.com/franco-grobler/streamy-backend/pkg/bus"
 	authcontract "github.com/franco-grobler/streamy-backend/pkg/contracts/auth"
 	userscontract "github.com/franco-grobler/streamy-backend/pkg/contracts/users"
 	"github.com/franco-grobler/streamy-backend/pkg/outbox"
@@ -61,8 +62,9 @@ type AccountsOptions struct {
 	CleanupInterval time.Duration
 }
 
-// Accounts implements models.Accounts: registration, reconnection and
-// deletion, each of which spans users and auth.
+// Accounts implements models.Accounts: registration and reconnection, which
+// span users and auth, and the erasure of an account whose holder deleted it
+// in auth (AccountDeleted).
 type Accounts struct {
 	db      *sql.DB
 	outbox  *outbox.Outbox
@@ -262,93 +264,139 @@ func (a *Accounts) insertProfile(
 	return profile, nil
 }
 
-// Delete implements models.Accounts. The profile goes first, because a
-// credential with no profile is recoverable and a profile with no credential
-// is not; a credential auth does not delete now is queued for the sweep.
-// Deleting an account whose profile is already gone still converges: it is
-// how a deletion interrupted half way is finished.
-func (a *Accounts) Delete(ctx context.Context, userID uuid.UUID) error {
-	var images []string
+// ConsumerAccountDeleted names users' reaction to streamy.auth.account.deleted
+// in processed_events.
+const ConsumerAccountDeleted = "users.account-deleted"
 
-	err := pg.InTx(ctx, a.db, func(tx *sql.Tx) error {
-		if err := lockAccount(ctx, tx, userID); err != nil {
-			return err
-		}
-
+// AccountDeleted handles streamy.auth.account.deleted: the account holder
+// deleted their account in auth, with their password, and auth has disabled
+// the credential so it can no longer sign in.
+//
+// The profile goes first, in the transaction that records the event as
+// processed, so a redelivery does nothing and a failure leaves the event to
+// be redelivered whole. That transaction also queues the credential for the
+// sweep, so a crash before the next step still converges. Then the credential
+// is removed through auth, which is the one call this makes to another
+// module, and the branding images from storage: rows before objects, so the
+// store may hold orphans but never the reverse.
+func (a *Accounts) AccountDeleted() bus.Handler {
+	return func(ctx context.Context, msg bus.Message) error {
 		var (
-			channelIDs []uuid.UUID
-			err        error
+			userID uuid.UUID
+			images []string
+			erased bool
 		)
-		channelIDs, images, err = ownedChannels(ctx, tx, userID)
-		if err != nil {
+
+		apply := outbox.On(a.outbox, a.db, ConsumerAccountDeleted,
+			func(
+				ctx context.Context,
+				tx *sql.Tx,
+				_ bus.Message,
+				e *authcontract.AuthAccountDeleted,
+			) error {
+				id, err := uuid.Parse(e.GetUserId())
+				if err != nil {
+					return bus.Permanent(fmt.Errorf("account deleted: user_id %q: %w",
+						e.GetUserId(), err))
+				}
+
+				userID = id
+				images, err = a.erase(ctx, tx, id)
+				erased = err == nil
+				return err
+			})
+		if err := apply(ctx, msg); err != nil {
 			return err
 		}
 
-		if err := eraseAccount(ctx, tx, userID); err != nil {
-			return err
+		if erased {
+			a.finishDeletion(ctx, userID, images)
 		}
 
-		if len(channelIDs) > 0 {
-			// Handles are retained, not deleted, so a channel with an
-			// audience cannot have its handle taken the moment it is freed.
-			if _, err := tx.ExecContext(ctx, `
-				update users.handles set channel_id = null, released_at = now()
-				where channel_id = any($1::uuid[])`, pg.UUIDs(channelIDs)); err != nil {
-				return fmt.Errorf("release handles: %w", err)
-			}
-		}
+		return nil
+	}
+}
 
-		// Channels, their links and the preferences cascade.
-		if _, err := tx.ExecContext(ctx,
-			`delete from users.profiles where auth_id = $1`, userID.String()); err != nil {
-			return fmt.Errorf("delete profile: %w", err)
-		}
-
-		ids := make([]string, len(channelIDs))
-		for i, c := range channelIDs {
-			ids[i] = c.String()
-		}
-
-		return a.outbox.Enqueue(
-			ctx,
-			tx,
-			userscontract.SubjectProfileDeleted,
-			&userscontract.UsersProfileDeleted{
-				UserId:     userID.String(),
-				ChannelIds: ids,
-				OccurredAt: timestamppb.Now(),
-			},
-		)
-	})
-	if err != nil {
-		return err
+// erase is the transactional half of an account deletion: the profile, its
+// channels and preferences, the erasure record that stops the credential
+// reconnecting, the credential's place in the cleanup queue, and
+// profile.deleted. It returns the branding images to remove once it commits.
+// Erasing an account whose profile is already gone still records the erasure
+// and publishes, so every module cascades on rows a credential without a
+// profile may have written.
+func (a *Accounts) erase(ctx context.Context, tx *sql.Tx, userID uuid.UUID) ([]string, error) {
+	if err := lockAccount(ctx, tx, userID); err != nil {
+		return nil, err
 	}
 
-	// The erasure is committed; what follows must finish even if the caller
-	// has gone.
+	channelIDs, images, err := ownedChannels(ctx, tx, userID)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := eraseAccount(ctx, tx, userID); err != nil {
+		return nil, err
+	}
+
+	if len(channelIDs) > 0 {
+		// Handles are retained, not deleted, so a channel with an audience
+		// cannot have its handle taken the moment it is freed.
+		if _, err := tx.ExecContext(ctx, `
+			update users.handles set channel_id = null, released_at = now()
+			where channel_id = any($1::uuid[])`, pg.UUIDs(channelIDs)); err != nil {
+			return nil, fmt.Errorf("release handles: %w", err)
+		}
+	}
+
+	// Channels, their links and the preferences cascade.
+	if _, err := tx.ExecContext(ctx,
+		`delete from users.profiles where auth_id = $1`, userID.String()); err != nil {
+		return nil, fmt.Errorf("delete profile: %w", err)
+	}
+
+	// Queued now and dropped once auth confirms, so that a crash between
+	// this commit and the call still leaves the sweep to remove the
+	// credential.
+	if err := a.queueCleanup(ctx, tx, userID, cleanupDeletion,
+		time.Now().Add(a.options.CleanupInterval), nil); err != nil {
+		return nil, err
+	}
+
+	ids := make([]string, len(channelIDs))
+	for i, c := range channelIDs {
+		ids[i] = c.String()
+	}
+
+	return images, a.outbox.Enqueue(
+		ctx,
+		tx,
+		userscontract.SubjectProfileDeleted,
+		&userscontract.UsersProfileDeleted{
+			UserId:     userID.String(),
+			ChannelIds: ids,
+			OccurredAt: timestamppb.Now(),
+		},
+	)
+}
+
+// finishDeletion runs what follows a committed erasure: removing the
+// credential, which auth only disabled, and the branding images. Neither can
+// fail the deletion; the sweep retries the credential.
+func (a *Accounts) finishDeletion(ctx context.Context, userID uuid.UUID, images []string) {
+	// The erasure is committed; what follows must finish even if the
+	// delivery is abandoned.
 	ctx = context.WithoutCancel(ctx)
 
 	if err := a.deleteCredential(ctx, userID); err != nil {
-		users.Logger.WarnContext(
-			ctx,
-			"account deletion: credential not deleted; queued for cleanup",
-			"user_id",
-			userID.String(),
-			"error",
-			err,
-		)
-
-		if qerr := a.queueCleanup(
-			ctx,
-			a.db,
-			userID,
-			cleanupDeletion,
-			time.Now(),
-			err,
-		); qerr != nil {
-			users.Logger.ErrorContext(ctx, "account deletion: could not queue the credential",
-				"user_id", userID.String(), "error", qerr)
-		}
+		users.Logger.WarnContext(ctx, "account deletion: credential not deleted; swept later",
+			"user_id", userID.String(), "error", err)
+	} else if _, err := a.db.ExecContext(ctx,
+		`delete from users.credential_cleanups where auth_id = $1`, userID.String(),
+	); err != nil {
+		// The sweep finds the credential gone, which DeleteCredential
+		// accepts, and drops the row then.
+		users.Logger.WarnContext(ctx, "account deletion: cleanup row not dropped",
+			"user_id", userID.String(), "error", err)
 	}
 
 	// Rows before objects: the store may hold orphans, never the reverse.
@@ -358,8 +406,6 @@ func (a *Accounts) Delete(ctx context.Context, userID uuid.UUID) error {
 				"key", key, "error", err)
 		}
 	}
-
-	return nil
 }
 
 // ownedChannels lists the channels a user owns and their branding images.
@@ -524,6 +570,8 @@ func (a *Accounts) cleanup(ctx context.Context, c cleanup) (bool, error) {
 	return true, nil
 }
 
+// queueCleanup queues a credential for the sweep. cause is why auth has not
+// deleted it yet, or nil when no attempt has been made.
 func (a *Accounts) queueCleanup(
 	ctx context.Context,
 	q pg.Querier,
@@ -532,12 +580,17 @@ func (a *Accounts) queueCleanup(
 	notBefore time.Time,
 	cause error,
 ) error {
+	var lastError sql.NullString
+	if cause != nil {
+		lastError = sql.NullString{String: cause.Error(), Valid: true}
+	}
+
 	_, err := q.ExecContext(ctx, `
 		insert into users.credential_cleanups (auth_id, reason, not_before, last_error)
 		values ($1, $2, $3, $4)
 		on conflict (auth_id) do update set
 			reason = excluded.reason, not_before = excluded.not_before, last_error = excluded.last_error`,
-		id.String(), reason, notBefore, cause.Error())
+		id.String(), reason, notBefore, lastError)
 	if err != nil {
 		return fmt.Errorf("queue cleanup: %w", err)
 	}

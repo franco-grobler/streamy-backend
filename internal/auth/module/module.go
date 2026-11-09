@@ -13,6 +13,7 @@ import (
 	"time"
 	"uuid"
 
+	"golang.org/x/sync/errgroup"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -22,8 +23,10 @@ import (
 	"github.com/franco-grobler/streamy-backend/internal/auth/models"
 	"github.com/franco-grobler/streamy-backend/internal/auth/services"
 	authmigrations "github.com/franco-grobler/streamy-backend/migrations/auth"
+	"github.com/franco-grobler/streamy-backend/pkg/authn"
 	authcontract "github.com/franco-grobler/streamy-backend/pkg/contracts/auth"
 	"github.com/franco-grobler/streamy-backend/pkg/migrate"
+	"github.com/franco-grobler/streamy-backend/pkg/outbox"
 	"github.com/franco-grobler/streamy-backend/pkg/pg"
 	"github.com/franco-grobler/streamy-backend/pkg/platform"
 )
@@ -37,17 +40,22 @@ const keyReloadInterval = 30 * time.Minute
 // Module is the auth module.
 type Module struct {
 	config  auth.Config
+	deps    platform.Deps
 	logger  *slog.Logger
+	outbox  *outbox.Outbox
 	users   models.UserService
 	jwt     *services.JwtService
 	handler api.Handler
+	// authenticator identifies the caller of account deletion, against the
+	// very keys this module signs with.
+	authenticator *authn.Authenticator
 }
 
 var _ platform.Module = (*Module)(nil)
 
 // New builds the module. Auth consumes no ports, and deps.Auth is unused: it
-// is the module that authenticates everyone else, and its own endpoints are
-// how a caller gets a token in the first place.
+// is the module that authenticates everyone else, so it verifies the one
+// token it asks for (on account deletion) against its own keys.
 func New(config auth.Config, deps platform.Deps) (*Module, error) {
 	// First, so every instrument below is taken from the module's own
 	// providers.
@@ -66,14 +74,27 @@ func New(config auth.Config, deps platform.Deps) (*Module, error) {
 		return nil, fmt.Errorf("auth: load signing keys: %w", err)
 	}
 
-	users := services.NewUserService(deps.DB, hasher)
+	ob, err := outbox.New("auth")
+	if err != nil {
+		return nil, fmt.Errorf("auth: %w", err)
+	}
+
+	logger := deps.Logger
+	if logger == nil {
+		logger = auth.Logger
+	}
+
+	users := services.NewUserService(deps.DB, hasher, ob)
 
 	return &Module{
-		config:  config,
-		logger:  deps.Logger,
-		users:   users,
-		jwt:     jwtService,
-		handler: api.NewService(users, jwtService, []string{config.Jwt.Issuer}),
+		config:        config,
+		deps:          deps,
+		logger:        logger,
+		outbox:        ob,
+		users:         users,
+		jwt:           jwtService,
+		handler:       api.NewService(users, jwtService, []string{config.Jwt.Issuer}),
+		authenticator: authn.New(jwtService, config.Jwt.Issuer),
 	}, nil
 }
 
@@ -87,15 +108,36 @@ func Migrations() migrate.Module {
 
 // Register implements platform.Module.
 func (m *Module) Register(mux *http.ServeMux) {
-	api.Register(mux, m.handler)
+	api.Register(mux, m.handler, m.authenticator)
 }
 
 // Subscribe implements platform.Module. Auth consumes no events.
 func (m *Module) Subscribe() error { return nil }
 
-// Run implements platform.Module: it picks up rotated signing keys without a
+// Run implements platform.Module: the outbox relay, which publishes
+// streamy.auth.account.deleted, and picking up rotated signing keys without a
 // restart.
 func (m *Module) Run(ctx context.Context) error {
+	g, ctx := errgroup.WithContext(ctx)
+
+	g.Go(func() error {
+		return m.outbox.Relay(m.deps.DB, m.deps.Bus, outbox.RelayOptions{
+			DSN:           m.deps.DSN,
+			Logger:        m.logger,
+			MeterProvider: m.deps.Telemetry.Meter,
+		}).Run(ctx)
+	})
+
+	g.Go(func() error {
+		m.reloadKeys(ctx)
+		return nil
+	})
+
+	return g.Wait()
+}
+
+// reloadKeys re-reads the signing keys on keyReloadInterval until ctx ends.
+func (m *Module) reloadKeys(ctx context.Context) {
 	ticker := time.NewTicker(keyReloadInterval)
 	defer ticker.Stop()
 
@@ -108,7 +150,7 @@ func (m *Module) Run(ctx context.Context) error {
 				m.logger.Error("failed to reload signing keys", "error", err)
 			}
 		case <-ctx.Done():
-			return nil
+			return
 		}
 	}
 }

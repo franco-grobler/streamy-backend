@@ -35,17 +35,19 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// AuthService is called only by users, during registration and account
-// deletion. auth consumes no port and publishes no event.
+// AuthService is called only by users, during registration and to remove the
+// credential of an account it has erased. auth consumes no port. It publishes
+// one event, AuthAccountDeleted, when an account holder deletes their account.
 type AuthServiceClient interface {
 	// CreateCredential mints a credential for a newly registered account. It is
 	// the first step of registration because a credential with no profile is
 	// recoverable and a profile with no credential is not.
 	CreateCredential(ctx context.Context, in *CreateCredentialRequest, opts ...grpc.CallOption) (*CreateCredentialResponse, error)
-	// DeleteCredential removes a credential, on account deletion or to
-	// compensate a profile write that failed after CreateCredential succeeded.
-	// It is idempotent, so a compensation can be retried without first asking
-	// whether the previous attempt landed.
+	// DeleteCredential removes a credential, once users has erased an account
+	// whose holder deleted it, or to compensate a profile write that failed
+	// after CreateCredential succeeded. It is idempotent, so a compensation can
+	// be retried without first asking whether the previous attempt landed. It
+	// publishes nothing: users already knows.
 	DeleteCredential(ctx context.Context, in *DeleteCredentialRequest, opts ...grpc.CallOption) (*DeleteCredentialResponse, error)
 }
 
@@ -81,17 +83,19 @@ func (c *authServiceClient) DeleteCredential(ctx context.Context, in *DeleteCred
 // All implementations must embed UnimplementedAuthServiceServer
 // for forward compatibility.
 //
-// AuthService is called only by users, during registration and account
-// deletion. auth consumes no port and publishes no event.
+// AuthService is called only by users, during registration and to remove the
+// credential of an account it has erased. auth consumes no port. It publishes
+// one event, AuthAccountDeleted, when an account holder deletes their account.
 type AuthServiceServer interface {
 	// CreateCredential mints a credential for a newly registered account. It is
 	// the first step of registration because a credential with no profile is
 	// recoverable and a profile with no credential is not.
 	CreateCredential(context.Context, *CreateCredentialRequest) (*CreateCredentialResponse, error)
-	// DeleteCredential removes a credential, on account deletion or to
-	// compensate a profile write that failed after CreateCredential succeeded.
-	// It is idempotent, so a compensation can be retried without first asking
-	// whether the previous attempt landed.
+	// DeleteCredential removes a credential, once users has erased an account
+	// whose holder deleted it, or to compensate a profile write that failed
+	// after CreateCredential succeeded. It is idempotent, so a compensation can
+	// be retried without first asking whether the previous attempt landed. It
+	// publishes nothing: users already knows.
 	DeleteCredential(context.Context, *DeleteCredentialRequest) (*DeleteCredentialResponse, error)
 	mustEmbedUnimplementedAuthServiceServer()
 }

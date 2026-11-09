@@ -5,16 +5,15 @@ import (
 	"uuid"
 )
 
-// Accounts runs the flows that span users and auth.
+// Accounts runs the flows that span users and auth that the API starts.
+// Account deletion is not one: it starts in auth, which alone can check the
+// password it asks for, and reaches users as streamy.auth.account.deleted.
 type Accounts interface {
 	// Register creates a credential in auth, then the profile here.
 	Register(ctx context.Context, reg Registration) (*Profile, error)
 	// Reconnect creates the profile of a credential that already exists,
 	// for a caller who proved they hold it by signing in.
 	Reconnect(ctx context.Context, userID uuid.UUID, p NewProfile) (*Profile, error)
-	// Delete erases the profile and its channels, publishes
-	// profile.deleted, and deletes the credential.
-	Delete(ctx context.Context, userID uuid.UUID) error
 }
 
 // Profiles reads and writes profiles and their preferences.
