@@ -18,6 +18,9 @@ metadata:
     helm.sh/hook-weight: "0"
     # The finished Job is kept until the next release, so its logs can be read.
     helm.sh/hook-delete-policy: before-hook-creation
+    {{- with $m.migrations.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
 spec:
   backoffLimit: {{ $m.migrations.backoffLimit }}
   activeDeadlineSeconds: {{ $m.migrations.activeDeadlineSeconds }}

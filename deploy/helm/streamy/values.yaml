@@ -126,6 +126,12 @@ monolith:
     # release is installed and so needs post-install on the first install.
     # Upgrades always migrate before rolling out (pre-upgrade).
     installHook: auto
+    # -- More annotations on the migration Job. Under Argo CD, which turns
+    # any pre- hook into PreSync and so would run it before the bundled
+    # PostgreSQL exists, set argocd.argoproj.io/hook: PostSync (with
+    # argocd.argoproj.io/hook-delete-policy: BeforeHookCreation): Argo CD's
+    # own hook annotation takes precedence over Helm's. See the chart README.
+    annotations: {}
     backoffLimit: 6
     activeDeadlineSeconds: 600
     resources:

@@ -142,6 +142,26 @@ than generating a new one; as hooks they also survive `helm uninstall`, which
 keeps them matching the PostgreSQL and Garage volumes that also survive it.
 Delete the namespace to start from nothing.
 
+**Under Argo CD** this ordering does not hold. Argo CD maps Helm's hooks onto
+its own sync phases and has no install or upgrade of its own, so it turns any
+`pre-` hook, `pre-upgrade` included, into a PreSync hook: the migration would
+run before anything else exists and wait in `wait-for-database` for a
+PostgreSQL that is only created once it finishes. Give the Job Argo CD's own
+hook, which takes precedence over Helm's:
+
+```yaml
+monolith:
+  migrations:
+    annotations:
+      argocd.argoproj.io/hook: PostSync
+      argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+```
+
+It then runs once everything else is healthy, on install and on every sync.
+On an upgrade that means the new pods start before the migration finishes;
+their readiness asks only that the database answers, so a release whose code
+needs the new schema can fail requests for the seconds the migration takes.
+
 The migration Job is kept after it succeeds, until the next release replaces
 it, so its log can be read:
 
