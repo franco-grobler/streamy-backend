@@ -184,7 +184,14 @@ Garage needs keys in its own shapes: an access key of `GK` and 24 hex digits,
 a secret of 64 hex digits. Generated ones are; supplied ones
 (`storage.credentials`) must be, or the bootstrap Job fails saying so. Its RPC
 secret and admin token are generated into their own Secret
-(`streamy-garage`).
+(`streamy-garage`), or read from `garage.auth.existingSecret` (keys `rpcSecret`,
+64 hex digits, and `adminToken`).
+
+**Under Argo CD**, set all three existing secrets (`database.auth`,
+`storage.credentials`, `garage.auth`). Generated values are kept across
+upgrades by looking up the Secret already in the cluster, and Argo CD renders
+the chart without cluster access, so there they would change on every sync,
+away from what PostgreSQL and Garage were first set up with.
 
 The image is the upstream `dxflrs/garage`, pinned by digest. It has no shell,
 so the bootstrap Job runs in `curlimages/curl`, also pinned. CI and

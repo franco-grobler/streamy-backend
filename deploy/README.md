@@ -96,3 +96,21 @@ devbox run -- just kind-down --cluster    # delete the kind cluster
 ```sh
 devbox run -- just helm-check   # helm lint + kubeconform -strict on both charts
 ```
+
+## Published images and charts
+
+Every push to `main` publishes, from CI, to the `streamy` organisation's
+container registry on the lab's Forgejo:
+
+| What                 | Where                                                                                 |
+| -------------------- | ------------------------------------------------------------------------------------- |
+| Monolith image       | `forgejo.apps.lab.bamboo.grobler.fyi/streamy/streamy-monolith:<commit>` and `:main`     |
+| Key replacer image   | `forgejo.apps.lab.bamboo.grobler.fyi/streamy/streamy-key-replacer:<commit>` and `:main` |
+| `streamy` chart      | `oci://forgejo.apps.lab.bamboo.grobler.fyi/streamy/streamy`, `<version>-g<commit>`     |
+| `streamy-loadtest`   | `oci://forgejo.apps.lab.bamboo.grobler.fyi/streamy/streamy-loadtest`, likewise         |
+
+`<commit>` is the first 12 characters of the commit. The images are built by
+`buildkitd` on builder, rootless, as `streamy-packages`; a pull request from a
+fork gets no secrets, so its images are proven on `main` instead. The
+organisation is private: pulling needs a `read:package` token
+(homelab-infra's `docs/runbooks/repos.md`).

@@ -108,7 +108,7 @@ imagePullSecrets:
 {{- end }}
 
 {{- define "streamy.garage.secretName" -}}
-{{- include "streamy.componentName" (dict "root" . "component" "garage") }}
+{{- default (include "streamy.componentName" (dict "root" . "component" "garage")) .Values.garage.auth.existingSecret -}}
 {{- end }}
 
 {{/* Where clients read the public bucket: Garage's website endpoint. */}}

@@ -23,9 +23,13 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same branch supersedes an in-flight run.
+# A newer push to a pull request supersedes its in-flight run. A push to main
+# never does: each is a group of its own, so every merge's run finishes and
+# publishes, even when several land in a row (on 2026-11-08 every main run was
+# cancelled by the next merge). Main runs can then overlap, which is why the
+# publish job moves :main only while its commit is still main's head.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: true
 
 env:
@@ -375,61 +379,187 @@ jobs:
           echo "--- seed.js"
           k6 inspect loadtest/seed.js >/dev/null
 
-  # Proves deploy/monolith/Containerfile builds; nothing is pushed.
+  # Builds both images through buildkitd on builder (homelab-infra's ADR
+  # 0039), on every pull request and push, and pushes nothing: the publish job
+  # does, once every check has passed. The job holds only buildctl and a client
+  # certificate; the build runs in the daemon, rootless, with its layer cache
+  # kept between runs, which the publish job then pushes from. The runner gives
+  # jobs no Docker socket, so nothing builds in the job itself.
   #
-  # The runner mounts no Docker socket into job containers and grants them no
-  # CAP_SYS_ADMIN, so neither docker build nor buildah or BuildKit can run
-  # here. kaniko can: it builds unprivileged, by unpacking each stage over the
-  # filesystem of the container it runs in. Its own image is busybox with no
-  # node and no certificate-checking wget, so this job takes the executor out
-  # of that image (by digest, with crane) and runs it in the Go image, after
-  # git has fetched the sources. Because kaniko replaces the container's
-  # filesystem, the build is the last step and no action runs here: an
-  # action's post step would find no node. v1.24.0 is kaniko's last upstream
-  # release; the project is archived.
+  # A pull request from a fork (agents-bot's) gets no secrets, so it skips this
+  # job, and Forgejo shows it as skipped rather than passed. Its images are
+  # first built on main, where a failure here stops the publish job.
   image:
-    name: Monolith image builds
+    name: Image builds (${{ matrix.image }})
+    if: >-
+      github.event_name == 'push' ||
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: docker
     container:
-      image: golang:1.27.1-trixie
+      image: node:24.12.0-bookworm
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: monolith
+            dockerfile: deploy/monolith
+            args: ""
+          - image: key-replacer
+            dockerfile: deploy
+            args: --opt build-arg:MODULE=key-replacer
     env:
-      KANIKO_IMAGE: gcr.io/kaniko-project/executor:v1.24.0-debug@sha256:2562c4fe551399514277ffff7dcca9a3b1628c4ea38cb017d7286dc6ea52f4cd
-      # The checksum is the release asset's own.
-      CRANE_VERSION: 0.22.1
-      CRANE_SHA256: 0ab7a1d6932a213aed964ce97666c3077fe691c8606413674a8b3e0b9ec4cda0
+      # The daemon's own version. The checksum is the release asset's own.
+      BUILDKIT_VERSION: 0.34.1
+      BUILDKIT_SHA256: a59539daf547fe0958efe2d07e41c0a6944e1112a66d7e519ec1cf5b673ef15b
+      BUILDKIT_HOST: ${{ vars.BUILDKIT_HOST }}
     steps:
-      # git, not actions/checkout; see above.
-      - name: Checkout
-        env:
-          TOKEN: ${{ github.token }}
-          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          auth="Authorization: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
-          git config --global --add safe.directory "$PWD"
-          git init --quiet .
-          git -c http.extraHeader="$auth" fetch --quiet --depth 1 \
-            "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git" "$GITHUB_REF"
-          git checkout --quiet FETCH_HEAD
-          test "$(git rev-parse HEAD)" = "$SHA"
+      - uses: https://data.forgejo.org/actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
 
-      - name: kaniko
+      # The job's own temporary directory, gone with its container.
+      - name: Client certificate
+        env:
+          BUILDKIT_CA: ${{ secrets.BUILDKIT_CA }}
+          BUILDKIT_CERT: ${{ secrets.BUILDKIT_CERT }}
+          BUILDKIT_KEY: ${{ secrets.BUILDKIT_KEY }}
+        run: |
+          certs=$(mktemp -d)
+          printf '%s\n' "$BUILDKIT_CA" >"$certs/ca.pem"
+          printf '%s\n' "$BUILDKIT_CERT" >"$certs/cert.pem"
+          printf '%s\n' "$BUILDKIT_KEY" >"$certs/key.pem"
+          echo "CERTS=$certs" >>"$GITHUB_ENV"
+
+      - name: Install buildctl
         run: |
           cd "$(mktemp -d)"
-          curl -fsSLo crane.tar.gz "https://github.com/google/go-containerregistry/releases/download/v${CRANE_VERSION}/go-containerregistry_Linux_x86_64.tar.gz"
-          echo "$CRANE_SHA256  crane.tar.gz" | sha256sum -c -
-          tar -xzf crane.tar.gz -C /usr/local/bin crane
-          crane export "$KANIKO_IMAGE" - | tar -x -C / kaniko
-          /kaniko/executor version
+          curl -fsSLo buildkit.tar.gz "https://github.com/moby/buildkit/releases/download/v${BUILDKIT_VERSION}/buildkit-v${BUILDKIT_VERSION}.linux-amd64.tar.gz"
+          echo "$BUILDKIT_SHA256  buildkit.tar.gz" | sha256sum -c -
+          tar -xzf buildkit.tar.gz --strip-components=1 -C /usr/local/bin bin/buildctl
+          buildctl --version
 
-      # /kaniko is the one directory kaniko leaves alone, so its certificates
-      # outlive the system's.
       - name: Build
+        run: |
+          # shellcheck disable=SC2086 # the matrix's args are words
+          buildctl --addr "$BUILDKIT_HOST" --tlscacert "$CERTS/ca.pem" \
+            --tlscert "$CERTS/cert.pem" --tlskey "$CERTS/key.pem" \
+            build --progress plain --frontend dockerfile.v0 \
+            --local context=. --local dockerfile=${{ matrix.dockerfile }} \
+            --opt filename=Containerfile ${{ matrix.args }}
+
+  # On main, once every check has passed: both images, pushed from buildkitd's
+  # cache (the image job built them moments before), tagged with the commit's
+  # first 12 characters, and as main while this commit is still main's head.
+  # The registry token is in the one step that writes it, and in no pull
+  # request's run.
+  publish:
+    name: Publish images (${{ matrix.image }})
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, lint, generated, tidy, commits, helm, k6, image]
+    runs-on: docker
+    container:
+      image: node:24.12.0-bookworm
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: monolith
+            dockerfile: deploy/monolith
+            args: ""
+          - image: key-replacer
+            dockerfile: deploy
+            args: --opt build-arg:MODULE=key-replacer
+    env:
+      # As in the image job.
+      BUILDKIT_VERSION: 0.34.1
+      BUILDKIT_SHA256: a59539daf547fe0958efe2d07e41c0a6944e1112a66d7e519ec1cf5b673ef15b
+      BUILDKIT_HOST: ${{ vars.BUILDKIT_HOST }}
+      REGISTRY: ${{ vars.REGISTRY }}
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      # buildctl hands the daemon the registry credentials from
+      # ~/.docker/config.json for the push.
+      - name: Credentials
         env:
-          SSL_CERT_DIR: /kaniko/ssl/certs
-        run: >-
-          /kaniko/executor --force
-          --context "dir://$PWD"
-          --dockerfile "$PWD/deploy/monolith/Containerfile"
-          --no-push
-          --single-snapshot
-          --image-download-retry 5
+          BUILDKIT_CA: ${{ secrets.BUILDKIT_CA }}
+          BUILDKIT_CERT: ${{ secrets.BUILDKIT_CERT }}
+          BUILDKIT_KEY: ${{ secrets.BUILDKIT_KEY }}
+          REGISTRY_USER: ${{ vars.REGISTRY_USER }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          certs=$(mktemp -d)
+          printf '%s\n' "$BUILDKIT_CA" >"$certs/ca.pem"
+          printf '%s\n' "$BUILDKIT_CERT" >"$certs/cert.pem"
+          printf '%s\n' "$BUILDKIT_KEY" >"$certs/key.pem"
+          echo "CERTS=$certs" >>"$GITHUB_ENV"
+          mkdir -p ~/.docker
+          auth=$(printf '%s:%s' "$REGISTRY_USER" "$REGISTRY_TOKEN" | base64 -w0)
+          printf '{"auths":{"%s":{"auth":"%s"}}}\n' "$REGISTRY" "$auth" >~/.docker/config.json
+
+      - name: Install buildctl
+        run: |
+          cd "$(mktemp -d)"
+          curl -fsSLo buildkit.tar.gz "https://github.com/moby/buildkit/releases/download/v${BUILDKIT_VERSION}/buildkit-v${BUILDKIT_VERSION}.linux-amd64.tar.gz"
+          echo "$BUILDKIT_SHA256  buildkit.tar.gz" | sha256sum -c -
+          tar -xzf buildkit.tar.gz --strip-components=1 -C /usr/local/bin bin/buildctl
+          buildctl --version
+
+      # Main runs can overlap now that they are never cancelled, so :main moves
+      # only if no later merge has landed: otherwise that merge's run moves it.
+      - name: Push
+        run: |
+          ref="$REGISTRY/streamy/streamy-${{ matrix.image }}"
+          names="$ref:${GITHUB_SHA::12}"
+          head=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$head" = "$GITHUB_SHA" ]; then
+            names="$names,$ref:main"
+          else
+            echo "::notice::main has moved on to ${head::12}; leaving :main to its run."
+          fi
+          echo "Pushing $names"
+          # shellcheck disable=SC2086 # the matrix's args are words
+          buildctl --addr "$BUILDKIT_HOST" --tlscacert "$CERTS/ca.pem" \
+            --tlscert "$CERTS/cert.pem" --tlskey "$CERTS/key.pem" \
+            build --progress plain --frontend dockerfile.v0 \
+            --local context=. --local dockerfile=${{ matrix.dockerfile }} \
+            --opt filename=Containerfile ${{ matrix.args }} \
+            --output "type=image,\"name=$names\",push=true"
+
+  # On main, once both images are published: both charts, as OCI artefacts in
+  # the same registry, at their Chart.yaml version with the commit appended
+  # (0.3.0-g<commit>), so a deployment pins chart and images to one commit.
+  # The g keeps the version valid semver when a commit is all digits.
+  charts:
+    name: Publish charts
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [publish]
+    runs-on: docker
+    container:
+      image: node:24.12.0-bookworm
+    env:
+      # As in the helm job.
+      HELM_VERSION: 4.3.1
+      HELM_SHA256: 0403a88ae20913d11b10a2467b50087721fea7581736da6b9d3992f5357fe54b
+      REGISTRY: ${{ vars.REGISTRY }}
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+      - name: Install helm
+        run: |
+          cd "$(mktemp -d)"
+          curl -fsSLo helm.tar.gz "https://get.helm.sh/helm-v${HELM_VERSION}-linux-amd64.tar.gz"
+          echo "$HELM_SHA256  helm.tar.gz" | sha256sum -c -
+          tar -xzf helm.tar.gz --strip-components=1 -C /usr/local/bin linux-amd64/helm
+          helm version --short
+      - name: Package and push
+        env:
+          REGISTRY_USER: ${{ vars.REGISTRY_USER }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          printf '%s' "$REGISTRY_TOKEN" |
+            helm registry login "$REGISTRY" --username "$REGISTRY_USER" --password-stdin
+          out=$(mktemp -d)
+          sha=${GITHUB_SHA::12}
+          for chart in streamy streamy-loadtest; do
+            version="$(sed -n 's/^version: //p' "deploy/helm/$chart/Chart.yaml")-g$sha"
+            helm package "deploy/helm/$chart" --version "$version" --destination "$out"
+            helm push "$out/$chart-$version.tgz" "oci://$REGISTRY/streamy"
+          done

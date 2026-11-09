@@ -360,6 +360,12 @@ garage:
   # website endpoint), since Garage can make a whole bucket public but not a
   # prefix of one.
   enabled: true
+  auth:
+    # -- Read Garage's rpcSecret (64 hex digits) and adminToken from this
+    # secret instead of generating them. Generated ones are kept across
+    # upgrades by looking up the existing Secret, which a renderer without
+    # cluster access (Argo CD) cannot do, so there they change on every sync.
+    existingSecret: ""
   image:
     repository: docker.io/dxflrs/garage
     tag: v2.4.1
