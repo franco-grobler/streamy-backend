@@ -104,6 +104,10 @@ func (s *Service) queryHits(ctx context.Context, q models.Query) (*models.HitPag
 	if q.MinResolution != nil {
 		where = append(where, "d.max_resolution >= "+arg(*q.MinResolution))
 	}
+	if q.Restricted {
+		where = append(where, "(not d.age_restricted or d.channel_id = "+
+			arg(pg.Nullable(q.OwnChannel))+"::uuid)")
+	}
 
 	after := ""
 	if q.After != nil {
@@ -115,10 +119,11 @@ func (s *Service) queryHits(ctx context.Context, q models.Query) (*models.HitPag
 	}
 
 	query := fmt.Sprintf(`select h.entity_id, h.type, h.score, h.title, h.description,
-			h.channel_id, h.published_at, (%[1]s)::text
+			h.channel_id, h.published_at, h.age_restricted, (%[1]s)::text
 		from (
 			select d.entity_id, d.type, ts_rank_cd(d.document, q.q) as score, d.title,
-				d.description, d.channel_id, d.published_at, d.views, d.likes
+				d.description, d.channel_id, d.published_at, d.views, d.likes,
+				d.age_restricted
 			from search.documents d, websearch_to_tsquery('english', $1) as q(q)
 			where %[2]s
 		) h %[3]s
@@ -138,7 +143,7 @@ func (s *Service) queryHits(ctx context.Context, q models.Query) (*models.HitPag
 			typ string
 		)
 		if err := rows.Scan(pg.UUID(&h.ID), &typ, &h.Score, &h.Title, &h.Description,
-			pg.NullUUID(&h.ChannelID), &h.PublishedAt, &h.Key); err != nil {
+			pg.NullUUID(&h.ChannelID), &h.PublishedAt, &h.AgeRestricted, &h.Key); err != nil {
 			return nil, fmt.Errorf("search: scan hit: %w", err)
 		}
 		h.Type = models.EntityType(typ)
@@ -159,7 +164,8 @@ func (s *Service) queryHits(ctx context.Context, q models.Query) (*models.HitPag
 }
 
 // QueryHits is the index query alone, without hydration, for the published
-// port: identifiers and scores of public documents.
+// port: identifiers and scores of public documents. It names no viewer, so
+// restricted mode does not apply, as for an anonymous search.
 func (s *Service) QueryHits(ctx context.Context, q models.Query) (*models.HitPage, error) {
 	q.Sort = models.SortRelevance
 	return s.queryHits(ctx, q)
@@ -192,16 +198,24 @@ func typeLabel(types []models.EntityType) string {
 	return string(types[0])
 }
 
-// Search implements models.SearchService.
+// Search implements models.SearchService. Only public documents are
+// indexed, so results are the same for everyone, except that a signed-in
+// viewer whose restricted mode is on gets no age-restricted video but those
+// on their own channel. users is asked only when a page holds one, and the
+// page is then read again without them, so that it is still full.
 func (s *Service) Search(
 	ctx context.Context,
 	q models.Query,
 	viewer *uuid.UUID,
 ) (*models.Results, error) {
-	_ = viewer // Results are the same for everyone: only public documents are indexed.
-
 	start := time.Now()
 	page, err := s.queryHits(ctx, q)
+	if err == nil && viewer != nil && slices.ContainsFunc(page.Hits, func(h *models.Hit) bool {
+		return h.AgeRestricted
+	}) && s.restrictedMode(ctx, *viewer) {
+		q.Restricted, q.OwnChannel = true, s.channelOf(ctx, *viewer)
+		page, err = s.queryHits(ctx, q)
+	}
 	if err != nil {
 		return nil, err
 	}

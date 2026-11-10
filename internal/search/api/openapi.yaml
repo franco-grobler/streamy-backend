@@ -519,7 +519,9 @@ paths:
                                         description: The indexed text, as it was tokenised.
                                     signals:
                                         type: object
-                                        description: Ranking signals held against the document.
+                                        description: |
+                                            Ranking signals and filter values held against the document. A flag is 1
+                                            or 0: `hasCaptions`, and for a video `ageRestricted`.
                                         additionalProperties:
                                             type: number
                                             format: double

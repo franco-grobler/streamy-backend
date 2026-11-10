@@ -37,9 +37,9 @@ allOf:
 
           An age-restricted video is hidden from a signed-in viewer whose
           restricted mode is on (`restrictedMode` in their viewer
-          preferences), other than its owner: it is left out of the feeds,
-          related videos, channel lists and playlists, and opening it is
-          refused with `403`.
+          preferences), other than its owner: it is left out of every listing
+          (search, the feeds, related videos, channel lists, playlists and
+          new-upload notifications), and opening it is refused with `403`.
           Anonymous viewers have no preferences, so it is not hidden from them.
       durationSeconds:
         type: integer

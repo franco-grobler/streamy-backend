@@ -390,3 +390,92 @@ func TestQueryDatabaseFailures(t *testing.T) {
 	_, err = e.Service.ReindexOnce(t.Context())
 	assert.Error(t, err)
 }
+
+// flag marks an indexed video age-restricted, as video.updated reports it.
+func flag(t *testing.T, e *searchtest.Env, id uuid.UUID) {
+	t.Helper()
+
+	v := e.Video.Get(id.String())
+	v.AgeRestricted = true
+	e.Video.Put(v)
+	searchtest.Apply(t, e, videocontract.SubjectUpdated, &videocontract.VideoUpdated{
+		VideoId: id.String(),
+		ChangedFields: []videocontract.VideoField{
+			videocontract.VideoField_VIDEO_FIELD_AGE_RESTRICTED,
+		},
+		AgeRestricted: true,
+		OccurredAt:    e.At(time.Millisecond),
+	}, e.Service.OnVideoUpdated)
+}
+
+func TestSearchAppliesRestrictedMode(t *testing.T) {
+	e := searchtest.New(t)
+	owner := uuid.NewV7()
+	mine := e.CreateChannel(t, owner, "@owner", "Owner")
+	flagged := e.PublishVideo(t, mine, "Cats unfiltered", "")
+	flag(t, e, flagged)
+	plain := e.PublishVideo(t, uuid.NewV7(), "Cats", "")
+	restricted, open := uuid.NewV7(), uuid.NewV7()
+	e.Users.Restrict(restricted)
+	e.Users.Restrict(owner)
+
+	d, err := e.Service.GetDocument(t.Context(), flagged)
+	require.NoError(t, err)
+	assert.True(t, d.AgeRestricted, "indexed from video.updated")
+
+	search := func(viewer *uuid.UUID, q models.Query) []uuid.UUID {
+		t.Helper()
+		res, err := e.Service.Search(t.Context(), q, viewer)
+		require.NoError(t, err)
+		out := make([]uuid.UUID, len(res.Items))
+		for i, r := range res.Items {
+			out[i] = r.ID
+		}
+		return out
+	}
+	cats := models.Query{Text: "cats", Types: []models.EntityType{models.TypeVideo}}
+	both := []uuid.UUID{flagged, plain}
+
+	assert.ElementsMatch(t, both, search(nil, cats), "anonymous searches are not filtered")
+	assert.Zero(t, e.Users.Count("GetViewerPreferences"), "and ask users nothing")
+
+	assert.ElementsMatch(t, both, search(&open, cats))
+	assert.Equal(t, 1, e.Users.Count("GetViewerPreferences"))
+	assert.Zero(t, e.Users.Count("GetChannelForUser"), "nothing to exempt")
+
+	assert.Equal(t, []uuid.UUID{plain}, search(&restricted, cats))
+	assert.ElementsMatch(t, both, search(&owner, cats),
+		"a viewer still finds their own channel's videos")
+
+	page := cats
+	page.Limit = 1
+	got := search(&restricted, page)
+	assert.Equal(t, []uuid.UUID{plain}, got, "the page is filled without the hidden video")
+
+	calls := e.Users.Count("GetViewerPreferences")
+	assert.Equal(t, []uuid.UUID{plain}, search(&restricted, models.Query{Text: "cats -unfiltered"}))
+	assert.Equal(t, calls, e.Users.Count("GetViewerPreferences"),
+		"a page without an age-restricted video asks users nothing")
+
+	e.Users.PrefsErr = errors.New("users is down")
+	assert.Equal(t, []uuid.UUID{plain}, search(&open, cats), "restricted mode fails safe")
+
+	// The port names no viewer, so it is not filtered.
+	hits, err := e.Service.QueryHits(t.Context(), cats)
+	require.NoError(t, err)
+	assert.Len(t, hits.Hits, 2)
+}
+
+func TestRestrictedModeWithoutTheViewersChannel(t *testing.T) {
+	e := searchtest.New(t)
+	flagged := e.PublishVideo(t, uuid.NewV7(), "Dogs unfiltered", "")
+	flag(t, e, flagged)
+	plain := e.PublishVideo(t, uuid.NewV7(), "Dogs", "")
+	viewer := uuid.NewV7()
+	e.Users.Restrict(viewer)
+
+	res, err := e.Service.Search(t.Context(), models.Query{Text: "dogs"}, &viewer)
+	require.NoError(t, err)
+	require.Len(t, res.Items, 1, "a viewer with no channel exempts nothing")
+	assert.Equal(t, plain, res.Items[0].ID)
+}

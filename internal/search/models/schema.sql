@@ -25,6 +25,10 @@ create table search.documents (
   duration_seconds int,
   has_captions boolean,
   max_resolution int,
+  -- A video its creator marked age-restricted: left out of the results of a
+  -- viewer whose restricted mode is on, unless the video is on their own
+  -- channel.
+  age_restricted boolean not null default false,
   views bigint not null default 0,
   likes bigint not null default 0,
   -- Weighted: title above keywords above description.

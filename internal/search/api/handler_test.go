@@ -360,10 +360,16 @@ func TestIndexDocumentOverHTTP(t *testing.T) {
 	assert.Contains(t, res.body["text"], "'sail'")
 	signals := obj(t, res.body["signals"])
 	assert.EqualValues(t, 60, signals["durationSeconds"])
+	assert.EqualValues(t, 0, signals["ageRestricted"])
 	assert.Contains(t, signals, "views")
 	assert.NotEmpty(t, res.body["lastEventId"])
 	assert.NotEmpty(t, res.body["lastEventAt"])
 	assert.NotEmpty(t, res.body["indexedAt"])
+
+	channel := h.CreateChannel(t, uuid.NewV7(), "@sailing", "Sailing")
+	res = h.do(t, http.MethodGet, "/search/index/"+channel.String(), op, nil)
+	require.Equal(t, http.StatusOK, res.status, string(res.raw))
+	assert.NotContains(t, obj(t, res.body["signals"]), "ageRestricted", "a video's flag only")
 
 	assert.Equal(t, http.StatusNotFound,
 		h.do(t, http.MethodGet, "/search/index/"+uuid.NewV7().String(), op, nil).status)
@@ -375,8 +381,8 @@ func TestIndexDocumentOverHTTP(t *testing.T) {
 func TestIndexDocumentSignals(t *testing.T) {
 	h := newHarness(t)
 	video := h.PublishVideo(t, uuid.NewV7(), "Signals", "")
-	_, err := h.DB.Exec(`update search.documents set has_captions = true, max_resolution = 1080
-		where entity_id = $1`, video.String())
+	_, err := h.DB.Exec(`update search.documents set has_captions = true, max_resolution = 1080,
+		age_restricted = true where entity_id = $1`, video.String())
 	require.NoError(t, err)
 
 	res := h.do(t, http.MethodGet, "/search/index/"+video.String(), h.tokens.Issue(h.operator), nil)
@@ -384,6 +390,7 @@ func TestIndexDocumentSignals(t *testing.T) {
 	signals := obj(t, res.body["signals"])
 	assert.EqualValues(t, 1, signals["hasCaptions"])
 	assert.EqualValues(t, 1080, signals["maxResolution"])
+	assert.EqualValues(t, 1, signals["ageRestricted"])
 
 	_, err = h.DB.Exec(`update search.documents set has_captions = false where entity_id = $1`,
 		video.String())

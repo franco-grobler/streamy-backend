@@ -221,7 +221,7 @@ type GetIndexDocumentResponse struct {
 	Type SearchQueryParamsType `json:"type"`
 	// Text the indexed text, as it was tokenised.
 	Text optional.Optional[string] `json:"text,omitzero"`
-	// Signals ranking signals held against the document.
+	// Signals ranking signals and filter values held against the document. A flag is 1
 	Signals     optional.Optional[map[string]float64] `json:"signals,omitzero"`
 	LastEventID optional.Optional[schemas.UUID]       `json:"lastEventId,omitzero"`
 	LastEventAt optional.Optional[time.Time]          `json:"lastEventAt,omitzero"`

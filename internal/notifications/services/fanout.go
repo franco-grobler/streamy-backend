@@ -35,6 +35,9 @@ type Job struct {
 	// Resumed is true when this claim took the job from a worker whose lease
 	// lapsed.
 	Resumed bool
+	// ageRestricted is whether the video is age-restricted, read from video
+	// on the claim's first page; nil until then.
+	ageRestricted *bool
 }
 
 // OnVideoPublished creates the fan-out job for a publication. It is
@@ -196,6 +199,11 @@ func (s *Service) FanoutPage(ctx context.Context, j *Job) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	recipients, restricted, err := s.dropRestricted(ctx, j, recipients)
+	if err != nil {
+		return false, err
+	}
+	suppressed += restricted
 
 	next := page.GetNextCursor()
 	done := next == ""

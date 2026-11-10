@@ -35,20 +35,78 @@ import (
 // Unavailable is the error a fake returns when told to fail.
 var Unavailable = status.Error(codes.Unavailable, "fake: unavailable")
 
-// Users fakes the users port's GetChannels.
+// Users fakes the users port's GetChannels and GetViewerPreferences.
 type Users struct {
 	userscontract.Port
 
-	mu       sync.Mutex
-	channels map[string]*userscontract.Channel
+	mu         sync.Mutex
+	channels   map[string]*userscontract.Channel
+	restricted map[string]bool
+	noProfile  map[string]bool
 	// Err, when set, fails every call.
 	Err   error
 	Calls int
+	// PrefsErr, when set, fails GetViewerPreferences alone.
+	PrefsErr   error
+	PrefsCalls int
 }
 
 // NewUsers returns an empty fake.
 func NewUsers() *Users {
-	return &Users{channels: map[string]*userscontract.Channel{}}
+	return &Users{
+		channels:   map[string]*userscontract.Channel{},
+		restricted: map[string]bool{},
+		noProfile:  map[string]bool{},
+	}
+}
+
+// Restrict turns viewer's restricted mode on. Any other viewer has it off.
+func (u *Users) Restrict(viewer uuid.UUID) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.restricted[viewer.String()] = true
+}
+
+// NoProfile makes GetViewerPreferences leave viewer out, as users does for a
+// viewer it holds no profile for.
+func (u *Users) NoProfile(viewer uuid.UUID) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.noProfile[viewer.String()] = true
+}
+
+// SetPrefsErr sets or clears the GetViewerPreferences failure.
+func (u *Users) SetPrefsErr(err error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.PrefsErr = err
+}
+
+// GetViewerPreferences implements users.Port.
+func (u *Users) GetViewerPreferences(
+	_ context.Context,
+	req *userscontract.GetViewerPreferencesRequest,
+) (*userscontract.GetViewerPreferencesResponse, error) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	u.PrefsCalls++
+
+	if u.PrefsErr != nil {
+		return nil, u.PrefsErr
+	}
+
+	res := &userscontract.GetViewerPreferencesResponse{
+		Preferences: map[string]*userscontract.ViewerPreferences{},
+	}
+	for _, id := range req.GetViewerIds() {
+		if !u.noProfile[id] {
+			res.Preferences[id] = &userscontract.ViewerPreferences{
+				RestrictedMode: u.restricted[id],
+			}
+		}
+	}
+
+	return res, nil
 }
 
 // Channel records a channel owned by owner and returns its id.
@@ -123,6 +181,13 @@ func (v *Video) Add(channel uuid.UUID, title string) uuid.UUID {
 	}
 
 	return id
+}
+
+// AgeRestrict marks a video age-restricted.
+func (v *Video) AgeRestrict(id uuid.UUID) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.videos[id.String()].AgeRestricted = true
 }
 
 // Corrupt gives a video a channel id that does not parse.

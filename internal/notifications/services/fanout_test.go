@@ -299,6 +299,88 @@ func TestFanoutFiltersByLevelPreferencesAndSignals(t *testing.T) {
 	assert.Equal(t, 4, e.Count(t, `select filtered from notification.fanout_jobs`))
 }
 
+// An age-restricted upload is not announced to subscribers whose restricted
+// mode is on, or whose preference users cannot give; the rest hear about it.
+func TestFanoutLeavesOutRestrictedSubscribers(t *testing.T) {
+	e := nt.New(t)
+	ctx := t.Context()
+	channel := e.Users.Channel(uuid.NewV7(), "Channel")
+	open, restricted, unknown := uuid.NewV7(), uuid.NewV7(), uuid.NewV7()
+	e.Engagement.Add(channel, open, restricted, unknown)
+	for _, u := range []uuid.UUID{open, restricted, unknown} {
+		_, err := e.Service.SetLevel(ctx, u, channel, models.LevelAll)
+		require.NoError(t, err)
+	}
+	e.Users.Restrict(restricted)
+	e.Users.NoProfile(unknown)
+
+	video := e.Video.Add(channel, "Flagged")
+	e.Video.AgeRestrict(video)
+	p := publication(channel, nil)
+	p.VideoId = video.String()
+	publish(t, e, p)
+	drain(t, e.Service)
+
+	assert.ElementsMatch(t, []uuid.UUID{open}, recipients(t, e))
+	assert.Equal(t, 2, e.Count(t, `select filtered from notification.fanout_jobs`),
+		"the restricted and the profile-less subscriber count as filtered")
+	assert.Equal(t, 1, e.Users.PrefsCalls, "one call for the page")
+}
+
+// An upload that is not age-restricted asks users nothing.
+func TestFanoutOfAnUnrestrictedVideoAsksNobody(t *testing.T) {
+	e := nt.New(t)
+	channel := e.Users.Channel(uuid.NewV7(), "Channel")
+	restricted := uuid.NewV7()
+	e.Engagement.Add(channel, restricted)
+	_, err := e.Service.SetLevel(t.Context(), restricted, channel, models.LevelAll)
+	require.NoError(t, err)
+	e.Users.Restrict(restricted)
+
+	video := e.Video.Add(channel, "Plain")
+	p := publication(channel, nil)
+	p.VideoId = video.String()
+	publish(t, e, p)
+	drain(t, e.Service)
+
+	assert.ElementsMatch(t, []uuid.UUID{restricted}, recipients(t, e))
+	assert.Zero(t, e.Users.PrefsCalls)
+}
+
+// Restricted mode fails safe in a fan-out by failing the page: the job is
+// released and finishes once video and users answer again.
+func TestFanoutReleasesTheJobWhenRestrictedModeCannotBeChecked(t *testing.T) {
+	for name, fail := range map[string]func(e *nt.Env, err error){
+		"video": func(e *nt.Env, err error) { e.Video.SetErr(err) },
+		"users": func(e *nt.Env, err error) { e.Users.SetPrefsErr(err) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := nt.New(t)
+			channel := e.Users.Channel(uuid.NewV7(), "Channel")
+			viewer := uuid.NewV7()
+			e.Engagement.Add(channel, viewer)
+			_, err := e.Service.SetLevel(t.Context(), viewer, channel, models.LevelAll)
+			require.NoError(t, err)
+			video := e.Video.Add(channel, "Flagged")
+			e.Video.AgeRestrict(video)
+			p := publication(channel, nil)
+			p.VideoId = video.String()
+			publish(t, e, p)
+
+			fail(e, nt.Unavailable)
+			j, err := e.Service.ClaimJob(t.Context())
+			require.NoError(t, err)
+			require.Error(t, e.Service.RunJob(t.Context(), j))
+			assert.Equal(t, "pending", jobState(t, e, p.GetVideoId()))
+			assert.Empty(t, recipients(t, e), "nobody is notified while it cannot be checked")
+
+			fail(e, nil)
+			drain(t, e.Service)
+			assert.ElementsMatch(t, []uuid.UUID{viewer}, recipients(t, e))
+		})
+	}
+}
+
 func recipients(t *testing.T, e *nt.Env) []uuid.UUID {
 	t.Helper()
 	rows, err := e.DB.Query(`select recipient_id from notification.notifications`)

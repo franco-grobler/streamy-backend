@@ -12912,7 +12912,9 @@ paths:
                                         description: The indexed text, as it was tokenised.
                                     signals:
                                         type: object
-                                        description: Ranking signals held against the document.
+                                        description: |
+                                            Ranking signals and filter values held against the document. A flag is 1
+                                            or 0: `hasCaptions`, and for a video `ageRestricted`.
                                         additionalProperties:
                                             type: number
                                             format: double
@@ -14356,13 +14358,13 @@ paths:
                                         description: |
                                             Hide age-restricted videos from this viewer.
 
-                                            A video its creator marked `ageRestricted` is left out of the feeds
-                                            (home, subscriptions, trending), related videos, channel lists and other
-                                            people's playlists; in the viewer's own playlists (Liked videos and
-                                            Watch later included) it stays as an `unavailable` item. Opening it (the
-                                            watch page or playback) is refused with `403` and the problem type
+                                            A video its creator marked `ageRestricted` is left out of search
+                                            results, the feeds (home, subscriptions, trending), related videos,
+                                            channel lists and other people's playlists, and its upload is not
+                                            announced to this viewer; in the viewer's own playlists (Liked videos
+                                            and Watch later included) it stays as an `unavailable` item. Opening it
+                                            (the watch page or playback) is refused with `403` and the problem type
                                             `age_restricted`. The viewer's own videos are never hidden from them.
-                                            Search results and new-upload notifications do not apply it yet.
                                     autoplay:
                                         type: boolean
                                     defaultQuality:
@@ -14432,13 +14434,13 @@ paths:
                                     description: |
                                         Hide age-restricted videos from this viewer.
 
-                                        A video its creator marked `ageRestricted` is left out of the feeds
-                                        (home, subscriptions, trending), related videos, channel lists and other
-                                        people's playlists; in the viewer's own playlists (Liked videos and
-                                        Watch later included) it stays as an `unavailable` item. Opening it (the
-                                        watch page or playback) is refused with `403` and the problem type
+                                        A video its creator marked `ageRestricted` is left out of search
+                                        results, the feeds (home, subscriptions, trending), related videos,
+                                        channel lists and other people's playlists, and its upload is not
+                                        announced to this viewer; in the viewer's own playlists (Liked videos
+                                        and Watch later included) it stays as an `unavailable` item. Opening it
+                                        (the watch page or playback) is refused with `403` and the problem type
                                         `age_restricted`. The viewer's own videos are never hidden from them.
-                                        Search results and new-upload notifications do not apply it yet.
                                 autoplay:
                                     type: boolean
                                 defaultQuality:
@@ -14481,13 +14483,13 @@ paths:
                                         description: |
                                             Hide age-restricted videos from this viewer.
 
-                                            A video its creator marked `ageRestricted` is left out of the feeds
-                                            (home, subscriptions, trending), related videos, channel lists and other
-                                            people's playlists; in the viewer's own playlists (Liked videos and
-                                            Watch later included) it stays as an `unavailable` item. Opening it (the
-                                            watch page or playback) is refused with `403` and the problem type
+                                            A video its creator marked `ageRestricted` is left out of search
+                                            results, the feeds (home, subscriptions, trending), related videos,
+                                            channel lists and other people's playlists, and its upload is not
+                                            announced to this viewer; in the viewer's own playlists (Liked videos
+                                            and Watch later included) it stays as an `unavailable` item. Opening it
+                                            (the watch page or playback) is refused with `403` and the problem type
                                             `age_restricted`. The viewer's own videos are never hidden from them.
-                                            Search results and new-upload notifications do not apply it yet.
                                     autoplay:
                                         type: boolean
                                     defaultQuality:
@@ -15869,9 +15871,9 @@ paths:
 
                                                         An age-restricted video is hidden from a signed-in viewer whose
                                                         restricted mode is on (`restrictedMode` in their viewer
-                                                        preferences), other than its owner: it is left out of the feeds,
-                                                        related videos, channel lists and playlists, and opening it is
-                                                        refused with `403`.
+                                                        preferences), other than its owner: it is left out of every listing
+                                                        (search, the feeds, related videos, channel lists, playlists and
+                                                        new-upload notifications), and opening it is refused with `403`.
                                                         Anonymous viewers have no preferences, so it is not hidden from them.
                                                 durationSeconds:
                                                     type: integer
@@ -16163,9 +16165,9 @@ paths:
 
                                                             An age-restricted video is hidden from a signed-in viewer whose
                                                             restricted mode is on (`restrictedMode` in their viewer
-                                                            preferences), other than its owner: it is left out of the feeds,
-                                                            related videos, channel lists and playlists, and opening it is
-                                                            refused with `403`.
+                                                            preferences), other than its owner: it is left out of every listing
+                                                            (search, the feeds, related videos, channel lists, playlists and
+                                                            new-upload notifications), and opening it is refused with `403`.
                                                             Anonymous viewers have no preferences, so it is not hidden from them.
                                                     durationSeconds:
                                                         type: integer
@@ -16298,9 +16300,9 @@ paths:
 
                                                 An age-restricted video is hidden from a signed-in viewer whose
                                                 restricted mode is on (`restrictedMode` in their viewer
-                                                preferences), other than its owner: it is left out of the feeds,
-                                                related videos, channel lists and playlists, and opening it is
-                                                refused with `403`.
+                                                preferences), other than its owner: it is left out of every listing
+                                                (search, the feeds, related videos, channel lists, playlists and
+                                                new-upload notifications), and opening it is refused with `403`.
                                                 Anonymous viewers have no preferences, so it is not hidden from them.
                                         durationSeconds:
                                             type: integer
@@ -16477,9 +16479,9 @@ paths:
 
                                                 An age-restricted video is hidden from a signed-in viewer whose
                                                 restricted mode is on (`restrictedMode` in their viewer
-                                                preferences), other than its owner: it is left out of the feeds,
-                                                related videos, channel lists and playlists, and opening it is
-                                                refused with `403`.
+                                                preferences), other than its owner: it is left out of every listing
+                                                (search, the feeds, related videos, channel lists, playlists and
+                                                new-upload notifications), and opening it is refused with `403`.
                                                 Anonymous viewers have no preferences, so it is not hidden from them.
                                         durationSeconds:
                                             type: integer
@@ -16756,9 +16758,9 @@ paths:
 
                                                 An age-restricted video is hidden from a signed-in viewer whose
                                                 restricted mode is on (`restrictedMode` in their viewer
-                                                preferences), other than its owner: it is left out of the feeds,
-                                                related videos, channel lists and playlists, and opening it is
-                                                refused with `403`.
+                                                preferences), other than its owner: it is left out of every listing
+                                                (search, the feeds, related videos, channel lists, playlists and
+                                                new-upload notifications), and opening it is refused with `403`.
                                                 Anonymous viewers have no preferences, so it is not hidden from them.
                                         durationSeconds:
                                             type: integer
@@ -16986,9 +16988,9 @@ paths:
 
                                                 An age-restricted video is hidden from a signed-in viewer whose
                                                 restricted mode is on (`restrictedMode` in their viewer
-                                                preferences), other than its owner: it is left out of the feeds,
-                                                related videos, channel lists and playlists, and opening it is
-                                                refused with `403`.
+                                                preferences), other than its owner: it is left out of every listing
+                                                (search, the feeds, related videos, channel lists, playlists and
+                                                new-upload notifications), and opening it is refused with `403`.
                                                 Anonymous viewers have no preferences, so it is not hidden from them.
                                         durationSeconds:
                                             type: integer
@@ -19083,9 +19085,9 @@ paths:
 
                                                         An age-restricted video is hidden from a signed-in viewer whose
                                                         restricted mode is on (`restrictedMode` in their viewer
-                                                        preferences), other than its owner: it is left out of the feeds,
-                                                        related videos, channel lists and playlists, and opening it is
-                                                        refused with `403`.
+                                                        preferences), other than its owner: it is left out of every listing
+                                                        (search, the feeds, related videos, channel lists, playlists and
+                                                        new-upload notifications), and opening it is refused with `403`.
                                                         Anonymous viewers have no preferences, so it is not hidden from them.
                                                 durationSeconds:
                                                     type: integer

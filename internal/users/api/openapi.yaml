@@ -365,13 +365,13 @@ paths:
                                         description: |
                                             Hide age-restricted videos from this viewer.
 
-                                            A video its creator marked `ageRestricted` is left out of the feeds
-                                            (home, subscriptions, trending), related videos, channel lists and other
-                                            people's playlists; in the viewer's own playlists (Liked videos and
-                                            Watch later included) it stays as an `unavailable` item. Opening it (the
-                                            watch page or playback) is refused with `403` and the problem type
+                                            A video its creator marked `ageRestricted` is left out of search
+                                            results, the feeds (home, subscriptions, trending), related videos,
+                                            channel lists and other people's playlists, and its upload is not
+                                            announced to this viewer; in the viewer's own playlists (Liked videos
+                                            and Watch later included) it stays as an `unavailable` item. Opening it
+                                            (the watch page or playback) is refused with `403` and the problem type
                                             `age_restricted`. The viewer's own videos are never hidden from them.
-                                            Search results and new-upload notifications do not apply it yet.
                                     autoplay:
                                         type: boolean
                                     defaultQuality:
@@ -438,13 +438,13 @@ paths:
                                     description: |
                                         Hide age-restricted videos from this viewer.
 
-                                        A video its creator marked `ageRestricted` is left out of the feeds
-                                        (home, subscriptions, trending), related videos, channel lists and other
-                                        people's playlists; in the viewer's own playlists (Liked videos and
-                                        Watch later included) it stays as an `unavailable` item. Opening it (the
-                                        watch page or playback) is refused with `403` and the problem type
+                                        A video its creator marked `ageRestricted` is left out of search
+                                        results, the feeds (home, subscriptions, trending), related videos,
+                                        channel lists and other people's playlists, and its upload is not
+                                        announced to this viewer; in the viewer's own playlists (Liked videos
+                                        and Watch later included) it stays as an `unavailable` item. Opening it
+                                        (the watch page or playback) is refused with `403` and the problem type
                                         `age_restricted`. The viewer's own videos are never hidden from them.
-                                        Search results and new-upload notifications do not apply it yet.
                                 autoplay:
                                     type: boolean
                                 defaultQuality:
@@ -487,13 +487,13 @@ paths:
                                         description: |
                                             Hide age-restricted videos from this viewer.
 
-                                            A video its creator marked `ageRestricted` is left out of the feeds
-                                            (home, subscriptions, trending), related videos, channel lists and other
-                                            people's playlists; in the viewer's own playlists (Liked videos and
-                                            Watch later included) it stays as an `unavailable` item. Opening it (the
-                                            watch page or playback) is refused with `403` and the problem type
+                                            A video its creator marked `ageRestricted` is left out of search
+                                            results, the feeds (home, subscriptions, trending), related videos,
+                                            channel lists and other people's playlists, and its upload is not
+                                            announced to this viewer; in the viewer's own playlists (Liked videos
+                                            and Watch later included) it stays as an `unavailable` item. Opening it
+                                            (the watch page or playback) is refused with `403` and the problem type
                                             `age_restricted`. The viewer's own videos are never hidden from them.
-                                            Search results and new-upload notifications do not apply it yet.
                                     autoplay:
                                         type: boolean
                                     defaultQuality:

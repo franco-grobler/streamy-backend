@@ -300,6 +300,12 @@ func (s *Service) GetIndexDocument(
 			signals["hasCaptions"] = 1
 		}
 	}
+	if d.Type == models.TypeVideo {
+		signals["ageRestricted"] = 0
+		if d.AgeRestricted {
+			signals["ageRestricted"] = 1
+		}
+	}
 
 	out := &GetIndexDocumentResponse{
 		ID:        d.EntityID,

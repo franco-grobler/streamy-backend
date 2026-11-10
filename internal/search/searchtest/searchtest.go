@@ -61,17 +61,17 @@ func (c *calls) Count(op string) int {
 	return c.n[op]
 }
 
-// Users fakes the users port over a set of channels.
+// Users fakes the users port over a set of channels, and the viewers set
+// with Restrict.
 type Users struct {
-	// Embedded for the operations this module does not consume, such as
-	// GetViewerPreferences: calling one panics.
-	userscontract.Port
-
 	calls
-	mu       sync.Mutex
-	channels map[string]*userscontract.Channel
+	mu         sync.Mutex
+	channels   map[string]*userscontract.Channel
+	restricted map[string]bool
 	// Err fails every call.
 	Err error
+	// PrefsErr fails GetViewerPreferences and GetChannelForUser alone.
+	PrefsErr error
 }
 
 var _ userscontract.Port = (*Users)(nil)
@@ -139,12 +139,59 @@ func (u *Users) GetChannelByHandle(
 	return &userscontract.GetChannelByHandleResponse{}, nil
 }
 
-// GetChannelForUser implements users.Port; search never calls it.
+// Restrict turns viewer's restricted mode on. Any other viewer has it off.
+func (u *Users) Restrict(viewer uuid.UUID) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	if u.restricted == nil {
+		u.restricted = map[string]bool{}
+	}
+	u.restricted[viewer.String()] = true
+}
+
+// GetChannelForUser implements users.Port, from the channels' owners.
 func (u *Users) GetChannelForUser(
-	context.Context,
-	*userscontract.GetChannelForUserRequest,
+	_ context.Context,
+	req *userscontract.GetChannelForUserRequest,
 ) (*userscontract.GetChannelForUserResponse, error) {
-	return nil, errors.New("searchtest: GetChannelForUser is not faked")
+	u.add("GetChannelForUser")
+	u.mu.Lock()
+	defer u.mu.Unlock()
+
+	if u.Err != nil || u.PrefsErr != nil {
+		return nil, errors.Join(u.Err, u.PrefsErr)
+	}
+
+	for _, c := range u.channels {
+		if c.GetUserId() == req.GetUserId() {
+			return &userscontract.GetChannelForUserResponse{Channel: c}, nil
+		}
+	}
+
+	return &userscontract.GetChannelForUserResponse{}, nil
+}
+
+// GetViewerPreferences implements users.Port: every viewer has a profile.
+func (u *Users) GetViewerPreferences(
+	_ context.Context,
+	req *userscontract.GetViewerPreferencesRequest,
+) (*userscontract.GetViewerPreferencesResponse, error) {
+	u.add("GetViewerPreferences")
+	u.mu.Lock()
+	defer u.mu.Unlock()
+
+	if u.Err != nil || u.PrefsErr != nil {
+		return nil, errors.Join(u.Err, u.PrefsErr)
+	}
+
+	res := &userscontract.GetViewerPreferencesResponse{
+		Preferences: map[string]*userscontract.ViewerPreferences{},
+	}
+	for _, id := range req.GetViewerIds() {
+		res.Preferences[id] = &userscontract.ViewerPreferences{RestrictedMode: u.restricted[id]}
+	}
+
+	return res, nil
 }
 
 // Video fakes the video port over a set of videos.

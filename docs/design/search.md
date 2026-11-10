@@ -74,6 +74,30 @@ Results are hydrated before they are returned: the index holds identifiers and
 ranking signals, and titles, thumbnails and counts come from the owning modules
 through batched port calls.
 
+### Restricted mode
+
+A video's document carries whether its creator marked it age-restricted,
+indexed from `GetVideos` like its other values and refreshed when
+`video.updated` lists `VIDEO_FIELD_AGE_RESTRICTED`. A signed-in viewer whose
+restricted mode is on gets no age-restricted video in `/search`, except those
+on their own channel. The filter is part of the index query, not a pass over
+the hydrated page, so pages stay full and the cursor stays correct.
+
+Results are the same for everyone otherwise, so the viewer's preference is
+asked for (`users.GetViewerPreferences`) only when a page holds an
+age-restricted video; the page is then read again with the filter, after one
+`users.GetChannelForUser` to find the viewer's own channel. When `users` cannot
+answer, restricted mode applies and the viewer's own channel is not exempt:
+see [users](./users.md). Anonymous searches, and the `Query` port, which names
+no viewer, are not filtered.
+
+Suggestions are not filtered either, and this is a known gap, out of scope
+here. `/search/suggest` completes from `search.query_log`, the queries people
+typed, which carry no link to any video, so another viewer's query (an
+age-restricted video's title, say) can still be suggested to a viewer whose
+restricted mode is on. Closing it would mean matching logged queries against
+age-restricted documents.
+
 ### Models
 
 | Model            | Description                                                      |
@@ -114,13 +138,14 @@ kept rather than deleted, on the same footing as
 
 ### Ports consumed
 
-| Provider          | Operations        | Why                                  |
-| ----------------- | ----------------- | ------------------------------------ |
-| `video`           | `GetVideos`       | Hydrate results                      |
-| `users`           | `GetChannels`     | Hydrate results                      |
-| `playlists`       | `GetPlaylists`    | Hydrate results                      |
-| `engagement`      | `GetVideoStats`   | View and like counts on results      |
-| `recommendations` | `RankSuggestions` | Personalise the order of completions |
+| Provider          | Operations                                  | Why                                  |
+| ----------------- | ------------------------------------------- | ------------------------------------ |
+| `video`           | `GetVideos`                                 | Hydrate results                      |
+| `users`           | `GetChannels`                               | Hydrate results                      |
+| `users`           | `GetViewerPreferences`, `GetChannelForUser` | Apply a viewer's restricted mode     |
+| `playlists`       | `GetPlaylists`                              | Hydrate results                      |
+| `engagement`      | `GetVideoStats`                             | View and like counts on results      |
+| `recommendations` | `RankSuggestions`                           | Personalise the order of completions |
 
 Four batched calls per result page, regardless of how many results it holds.
 That fixed fan-out is the module's architectural signature: cheap in the

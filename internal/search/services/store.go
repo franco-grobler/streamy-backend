@@ -21,7 +21,8 @@ const (
 // documentColumns are the written columns of a document, in the order
 // upsertDocument binds them.
 const documentColumns = `entity_id, type, title, description, keywords, channel_id, owner_id,
-	published_at, duration_seconds, has_captions, max_resolution, views, likes, indexed_at`
+	published_at, duration_seconds, has_captions, max_resolution, views, likes, indexed_at,
+	age_restricted`
 
 func nullInt(v *int32) any {
 	if v == nil {
@@ -52,15 +53,16 @@ func upsertDocument(ctx context.Context, q pg.Querier, table string, d *models.D
 			owner_id = excluded.owner_id, published_at = excluded.published_at,
 			duration_seconds = excluded.duration_seconds, has_captions = excluded.has_captions,
 			max_resolution = excluded.max_resolution, views = excluded.views,
-			likes = excluded.likes, indexed_at = excluded.indexed_at`
+			likes = excluded.likes, indexed_at = excluded.indexed_at,
+			age_restricted = excluded.age_restricted`
 	}
 
 	_, err := q.ExecContext(ctx, `insert into `+table+` (`+documentColumns+`)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`+conflict,
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`+conflict,
 		d.EntityID.String(), string(d.Type), d.Title, d.Description, d.Keywords,
 		pg.Nullable(d.ChannelID), pg.Nullable(d.OwnerID), d.PublishedAt,
 		nullInt(d.DurationSeconds), nullBool(d.HasCaptions), nullInt(d.MaxResolution),
-		d.Views, d.Likes, d.IndexedAt,
+		d.Views, d.Likes, d.IndexedAt, d.AgeRestricted,
 	)
 	if err != nil {
 		return fmt.Errorf("search: index document: %w", err)
@@ -93,14 +95,14 @@ func (s *Service) GetDocument(ctx context.Context, id uuid.UUID) (*models.Docume
 
 	err := s.db.QueryRowContext(ctx, `select d.entity_id, d.type, d.title, d.description,
 		d.keywords, d.channel_id, d.owner_id, d.published_at, d.duration_seconds, d.has_captions,
-		d.max_resolution, d.views, d.likes, d.indexed_at, d.document::text,
+		d.max_resolution, d.views, d.likes, d.indexed_at, d.document::text, d.age_restricted,
 		st.last_event_id, st.last_event_at, st.applied_at, st.removed, st.deleted
 		from search.documents d
 		left join search.index_state st on st.entity_id = d.entity_id
 		where d.entity_id = $1`, id.String()).Scan(
 		pg.UUID(&d.EntityID), &typ, &d.Title, &d.Description, &d.Keywords,
 		pg.NullUUID(&d.ChannelID), pg.NullUUID(&d.OwnerID), &d.PublishedAt, &duration, &captions,
-		&resolution, &d.Views, &d.Likes, &d.IndexedAt, &d.Text,
+		&resolution, &d.Views, &d.Likes, &d.IndexedAt, &d.Text, &d.AgeRestricted,
 		pg.NullUUID(&st.LastEventID), &eventAt, &appliedAt, &removed, &deleted,
 	)
 	if errors.Is(err, sql.ErrNoRows) {

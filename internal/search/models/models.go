@@ -41,9 +41,11 @@ type Document struct {
 	DurationSeconds *int32
 	HasCaptions     *bool
 	MaxResolution   *int32
-	Views           int64
-	Likes           int64
-	IndexedAt       time.Time
+	// AgeRestricted is a video its creator marked age-restricted.
+	AgeRestricted bool
+	Views         int64
+	Likes         int64
+	IndexedAt     time.Time
 
 	// SourceUpdatedAt is when the owner last changed the entity, where its
 	// contract says; zero where it does not. Fetched, not stored.
@@ -97,6 +99,10 @@ type Query struct {
 	Sort          Sort
 	After         *Cursor
 	Limit         int
+	// Restricted leaves out age-restricted videos, other than those on
+	// OwnChannel: the viewer's restricted mode is on.
+	Restricted bool
+	OwnChannel *uuid.UUID
 }
 
 // VideoFiltered reports whether a video-only filter is set.
@@ -114,6 +120,8 @@ type Hit struct {
 	Description string
 	ChannelID   *uuid.UUID
 	PublishedAt time.Time
+	// AgeRestricted is a video its creator marked age-restricted.
+	AgeRestricted bool
 	// key is the sort key, for the next page's cursor.
 	Key string
 }

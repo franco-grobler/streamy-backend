@@ -174,6 +174,7 @@ func (s *Service) videoDocuments(
 			Keywords:        strings.Join(v.GetTags(), " "),
 			PublishedAt:     v.GetPublishedAt().AsTime().UTC(),
 			DurationSeconds: &duration,
+			AgeRestricted:   v.GetAgeRestricted(),
 			IndexedAt:       s.clock(),
 			SourceUpdatedAt: v.GetUpdatedAt().AsTime().UTC(),
 		}
@@ -291,6 +292,7 @@ var indexedVideoFields = []videocontract.VideoField{
 	videocontract.VideoField_VIDEO_FIELD_TAGS,
 	videocontract.VideoField_VIDEO_FIELD_DURATION,
 	videocontract.VideoField_VIDEO_FIELD_CAPTIONS,
+	videocontract.VideoField_VIDEO_FIELD_AGE_RESTRICTED,
 }
 
 // OnVideoUpdated reindexes a video when a field the index holds changed, and

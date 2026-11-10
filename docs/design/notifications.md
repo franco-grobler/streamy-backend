@@ -122,12 +122,13 @@ it now costs nothing.
 
 ### Ports consumed
 
-| Provider          | Operations         | Why                                          |
-| ----------------- | ------------------ | -------------------------------------------- |
-| `engagement`      | `GetSubscriberIDs` | Enumerate a channel's subscribers, paginated |
-| `users`           | `GetChannels`      | Channel name and avatar in the notification  |
-| `video`           | `GetVideos`        | Video title and thumbnail                    |
-| `recommendations` | `GetViewerSignals` | Filter a fan-out page by `personalised`      |
+| Provider          | Operations             | Why                                          |
+| ----------------- | ---------------------- | -------------------------------------------- |
+| `engagement`      | `GetSubscriberIDs`     | Enumerate a channel's subscribers, paginated |
+| `users`           | `GetChannels`          | Channel name and avatar in the notification  |
+| `users`           | `GetViewerPreferences` | Drop restricted subscribers for an age flag  |
+| `video`           | `GetVideos`            | Video title and thumbnail, and its age flag  |
+| `recommendations` | `GetViewerSignals`     | Filter a fan-out page by `personalised`      |
 
 `GetSubscriberIDs` is the only unbounded port call in the platform, and this is
 its only consumer. In the monolith it is a cursor over a local table; in
@@ -176,6 +177,25 @@ implementation is measured under two very different workloads.
 
 Notifications are unique on recipient, kind and subject, so even a lost cursor
 cannot produce a duplicate in the inbox.
+
+### Restricted mode
+
+A new upload its creator marked age-restricted is not announced to a
+subscriber whose restricted mode is on: they would not be shown the video, so
+neither the inbox nor a push should show it to them. The flag is read from
+`video.GetVideos` once per claim of the job, not taken from `video.published`,
+so marking a video between publication and fan-out is honoured. For an
+age-restricted video, each page's remaining recipients are checked in one
+`users.GetViewerPreferences` call, and the restricted ones are counted in
+`streamy.notifications.filtered` with the reason `restricted_mode`.
+
+Restricted mode fails safe (see [users](./users.md)), and here that means the
+page fails: when `video` or `users` cannot answer, the job is released for a
+later attempt at the same cursor, as an `engagement` failure releases it,
+rather than notifying a restricted subscriber or dropping everyone on the
+page. A notification already delivered is not withdrawn when the creator marks
+the video later, or when the subscriber turns restricted mode on later; opening
+it is refused like any other way of opening the video.
 
 ### Levels
 

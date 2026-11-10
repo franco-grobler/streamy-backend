@@ -145,7 +145,7 @@ audience cannot have its handle taken the moment it is freed.
 | `GetChannels`          | `video`, `comments`, `feed`, `search`, `notifications`, `analytics`, `playlists`, `engagement` |
 | `GetChannelByHandle`   | `feed`, `search`                                                                 |
 | `GetChannelForUser`    | `video`, `analytics`                                                             |
-| `GetViewerPreferences` | `video`                                                                          |
+| `GetViewerPreferences` | `video`, `search`, `notifications`                                               |
 
 `GetChannels` takes a slice of identifiers and returns a map. Every consumer
 uses it to hydrate a list, and a per-item version would turn a thirty-item feed
@@ -178,7 +178,9 @@ rather than adding a serial hop.
 Restricted mode hides the videos a creator marked age-restricted. `video`
 applies it in `IsVisibleTo`, which `feed`, `playback`, `playlists`,
 `engagement` and `comments` already ask, and in its own listing and watch page;
-see [video](./video.md).
+see [video](./video.md). `search` applies it to its own index, and
+`notifications` to a new upload's fan-out, which is the batched case: one call
+per page of subscribers.
 
 ### Ports consumed
 
