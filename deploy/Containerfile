@@ -2,10 +2,9 @@
 # services of the micro-services build and the gateway are built by
 # deploy/service/Containerfile, on the monolith's base.
 ARG GO_VERSION=1.27.1
-# transcode shells out to FFmpeg; pass --build-arg WITH_FFMPEG=yes for the
-# images that run it (transcode and monolith). The version matches the one
-# pinned in devbox.json, and the binaries are static, so they run on the
-# distroless base.
+# WITH_FFMPEG=yes adds a static FFmpeg, matching the version pinned in
+# devbox.json. No image built here needs it any more: transcode and the
+# monolith are built on Debian with its ffmpeg.
 ARG FFMPEG_VERSION=8.1.2
 ARG WITH_FFMPEG=no
 

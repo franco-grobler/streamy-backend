@@ -22,3 +22,7 @@ flake.lock
 flake.nix
 docker-compose.yaml
 Containerfile
+
+# Signing keys stay out of every image: auth mounts them at run time, and a
+# key directory the key replacer created as root cannot be sent as context.
+/config/auth/secrets

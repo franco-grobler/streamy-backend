@@ -20,7 +20,7 @@ Docker must be running.
 
 ```sh
 devbox run -- just generate-key           # once: auth needs a signing key
-devbox run -- just compose-microservices  # docker compose --profile microservices up -d --build gateway
+devbox run -- just compose-microservices  # docker compose --profile microservices up -d --build
 ```
 
 This builds an image per module and the gateway from `service/Containerfile`,
@@ -36,8 +36,9 @@ devbox run -- just seed && devbox run -- just loadtest smoke
 ```
 
 If a kind cluster already holds those ports, move Compose's with
-`STREAMY_HTTP_PORT`, `STREAMY_S3_PORT` and `STREAMY_WEB_PORT`, and pass the
-gateway's address to the tests. `just compose-stop` stops everything.
+`STREAMY_HTTP_PORT`, `STREAMY_S3_PORT`, `STREAMY_WEB_PORT` and
+`STREAMY_PROMETHEUS_PORT`, and pass the gateway's address to the tests.
+`just compose-stop` stops everything.
 
 ## Bring it up on kind
 
@@ -62,7 +63,7 @@ The kind config maps these to the host:
 
 ```sh
 curl -i http://localhost:8080/healthz                        # 204
-curl -i http://localhost:8080/readyz                         # 204 once the database answers
+curl -i http://localhost:8080/readyz                         # 204: the monolith once its database answers; the gateway always
 curl -s http://localhost:8080/auth/.well-known/jwks.json     # the signing keys
 kubectl --context kind-streamy -n streamy get pods
 ```

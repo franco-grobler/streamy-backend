@@ -11,10 +11,10 @@ compose-start:
 compose-stop:
     docker compose --profile microservices down --remove-orphans
 
-# Build and start the micro-services build: every service, NATS, Garage and the gateway on :8080
+# Build and start the micro-services build: every service, NATS, Garage, the collector and the gateway on :8080
 [group("Compose")]
 compose-microservices:
-    docker compose --profile microservices up -d --build gateway
+    docker compose --profile microservices up -d --build
 
 # Build key replacer image
 [group("Docker")]
