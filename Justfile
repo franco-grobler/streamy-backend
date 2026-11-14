@@ -46,11 +46,12 @@ lint:
     go vet ./...
     golangci-lint run
 
-# Regenerate every module's API, the shared schemas, and the unified spec
+# Regenerate every module's API, the shared schemas, the unified spec, and the gateway's routes
 [group("Codegen")]
 gen-api:
     go tool go-api-gen build
     go tool go-api-gen unify
+    go run ./internal/tools/genroutes
 
 # Fail if the generated API code, bundled specs or unified spec are out of date
 [group("Codegen")]

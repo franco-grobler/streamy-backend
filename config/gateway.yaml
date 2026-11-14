@@ -1,0 +1,30 @@
+# The gateway of the micro-services build: one base URL for the whole public
+# API, proxying each request to the service that owns its route. Override any
+# key with STREAMY_GATEWAY_<KEY>, e.g. STREAMY_GATEWAY_UPSTREAMS_USERS.
+server:
+  host: ""
+  port: 8080
+
+# Where each module's HTTP API is served.
+upstreams:
+  auth: http://auth:8080
+  users: http://users:8080
+  video: http://video:8080
+  transcode: http://transcode:8080
+  playback: http://playback:8080
+  engagement: http://engagement:8080
+  comments: http://comments:8080
+  playlists: http://playlists:8080
+  search: http://search:8080
+  feed: http://feed:8080
+  notifications: http://notifications:8080
+  analytics: http://analytics:8080
+  recommendations: http://recommendations:8080
+
+transport:
+  # Idle keep-alive connections held to each service. A connection is
+  # opened per request in flight beyond this, so size it to the gateway's
+  # concurrency per service rather than leave Go's default of two.
+  maxIdleConnsPerHost: 256
+  idleConnTimeout: 90s
+  dialTimeout: 5s
