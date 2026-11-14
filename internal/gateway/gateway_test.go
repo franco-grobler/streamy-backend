@@ -56,6 +56,7 @@ func newGateway(t *testing.T, urls map[string]string) http.Handler {
 	cfg := gateway.Config{Upstreams: urls}
 	h, err := gateway.New(cfg, gateway.Options{})
 	require.NoError(t, err)
+	t.Cleanup(h.Close)
 
 	return h
 }

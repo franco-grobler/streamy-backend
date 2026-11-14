@@ -23,4 +23,5 @@ func TestLoadNamesAnUpstreamForEveryModule(t *testing.T) {
 	assert.Equal(t, ":8080", cfg.Address())
 	assert.Equal(t, 256, cfg.Transport.MaxIdleConnsPerHost)
 	assert.Equal(t, 5*time.Second, cfg.Transport.DialTimeout)
+	assert.Equal(t, 30*time.Second, cfg.Transport.RotateEvery)
 }

@@ -24,6 +24,9 @@ type Config struct {
 		MaxIdleConnsPerHost int
 		IdleConnTimeout     time.Duration
 		DialTimeout         time.Duration
+		// RotateEvery retires the pooled connections to every service this
+		// often. Zero never does.
+		RotateEvery time.Duration
 	}
 }
 

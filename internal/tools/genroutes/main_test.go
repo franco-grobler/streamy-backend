@@ -35,7 +35,9 @@ func TestGenerateFindsEveryRegisteredPattern(t *testing.T) {
 
 import "net/http"
 
-func register(mux *http.ServeMux, other *http.ServeMux) {
+type registrar interface{ Handle(string, http.Handler) }
+
+func register(mux *http.ServeMux, other registrar) {
 	mux.Handle("GET /demo/{id}", nil)
 	mux.HandleFunc("POST /demo", nil)
 	other.Handle("GET /not-a-route", nil)
@@ -90,4 +92,37 @@ func indexOf(s, sub string) int {
 		}
 	}
 	return -1
+}
+
+// The mux is found by its type, not its name, so a generator that renames
+// the parameter still has every route read.
+func TestGenerateFindsTheMuxWhateverItIsCalled(t *testing.T) {
+	root := t.TempDir()
+	writeServer(t, root, "demo", `package api
+
+import "net/http"
+
+func register(m *http.ServeMux) { m.Handle("GET /demo", nil) }
+`)
+
+	src, err := generate(root)
+
+	require.NoError(t, err)
+	assert.Contains(t, string(src), `{Pattern: "GET /demo", Module: "demo"}`)
+}
+
+// A server registering nothing is a generator change this tool has not
+// caught up with, not a module without routes.
+func TestGenerateRefusesAServerWithNoRoutes(t *testing.T) {
+	root := t.TempDir()
+	writeServer(t, root, "demo", `package api
+
+import "net/http"
+
+func register(mux *http.ServeMux) { _ = mux }
+`)
+
+	_, err := generate(root)
+
+	assert.ErrorContains(t, err, "demo")
 }

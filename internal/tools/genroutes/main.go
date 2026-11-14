@@ -85,8 +85,9 @@ var Routes = []Route{
 	return format.Source(b.Bytes())
 }
 
-// patterns returns the string literal patterns registered on mux in file, in
-// source order.
+// patterns returns the string literal patterns registered in file, in source
+// order: every Handle or HandleFunc call on a parameter of type
+// *http.ServeMux.
 func patterns(file string) ([]string, error) {
 	f, err := parser.ParseFile(token.NewFileSet(), file, nil, 0)
 	if err != nil {
@@ -94,32 +95,72 @@ func patterns(file string) ([]string, error) {
 	}
 
 	var found []string
-	ast.Inspect(f, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok || len(call.Args) != 2 {
-			return true
+	for _, decl := range f.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Body == nil {
+			continue
 		}
-		sel, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok || (sel.Sel.Name != "Handle" && sel.Sel.Name != "HandleFunc") {
-			return true
+		muxes := serveMuxParams(fn)
+		if len(muxes) == 0 {
+			continue
 		}
-		if recv, ok := sel.X.(*ast.Ident); !ok || recv.Name != "mux" {
-			return true
-		}
-		lit, ok := call.Args[0].(*ast.BasicLit)
-		if !ok || lit.Kind != token.STRING {
-			err = fmt.Errorf("a route at %v is not a string literal", call.Pos())
-			return false
-		}
-		pattern, unquoteErr := strconv.Unquote(lit.Value)
-		if unquoteErr != nil {
-			err = unquoteErr
-			return false
-		}
-		found = append(found, pattern)
 
-		return true
-	})
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			if err != nil {
+				return false
+			}
+			call, ok := n.(*ast.CallExpr)
+			if !ok || len(call.Args) != 2 {
+				return true
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok || (sel.Sel.Name != "Handle" && sel.Sel.Name != "HandleFunc") {
+				return true
+			}
+			if recv, ok := sel.X.(*ast.Ident); !ok || !muxes[recv.Name] {
+				return true
+			}
+			lit, ok := call.Args[0].(*ast.BasicLit)
+			if !ok || lit.Kind != token.STRING {
+				err = fmt.Errorf("a route in %s is not a string literal", fn.Name.Name)
+				return false
+			}
+			pattern, unquoteErr := strconv.Unquote(lit.Value)
+			if unquoteErr != nil {
+				err = unquoteErr
+				return false
+			}
+			found = append(found, pattern)
+
+			return true
+		})
+	}
+	if err == nil && len(found) == 0 {
+		err = errors.New("no route is registered on an *http.ServeMux")
+	}
 
 	return found, err
+}
+
+// serveMuxParams names fn's parameters of type *http.ServeMux.
+func serveMuxParams(fn *ast.FuncDecl) map[string]bool {
+	names := map[string]bool{}
+	for _, field := range fn.Type.Params.List {
+		star, ok := field.Type.(*ast.StarExpr)
+		if !ok {
+			continue
+		}
+		sel, ok := star.X.(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "ServeMux" {
+			continue
+		}
+		if pkg, ok := sel.X.(*ast.Ident); !ok || pkg.Name != "http" {
+			continue
+		}
+		for _, name := range field.Names {
+			names[name.Name] = true
+		}
+	}
+
+	return names
 }

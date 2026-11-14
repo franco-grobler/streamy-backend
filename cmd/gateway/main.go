@@ -64,6 +64,7 @@ func run() (err error) {
 	if err != nil {
 		return err
 	}
+	defer handler.Close()
 
 	server := &http.Server{
 		Addr:              cfg.Address(),
