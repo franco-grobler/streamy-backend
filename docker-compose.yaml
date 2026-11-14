@@ -80,6 +80,10 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+      # Creating fourteen databases on first start can outlast the retries
+      # on a slow disk; failures during it do not count.
+      start_period: 3m
+      start_interval: 2s
     volumes:
       - db-data:/var/lib/postgresql/data
       - ./deploy/postgres:/docker-entrypoint-initdb.d:ro
