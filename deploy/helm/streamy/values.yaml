@@ -332,6 +332,8 @@ microservices:
   # long NATS waits on a handler before redelivering.
   bus:
     # Below database.maxOpenConns: each running handler holds a connection.
+    # A subscription holds a worker only while its handler runs, so services
+    # with more subscriptions than this (analytics has 14) are not starved.
     workers: 8
     maxAttempts: 5
     maxAge: 24h
@@ -339,6 +341,13 @@ microservices:
     # front against nats.maxFileStore, so thirteen of them must fit there:
     # the chart refuses values that do not. 100 MiB holds over an hour of
     # the heartbeat firehose at the load test's rate.
+    #
+    # Known limit: at the cap the oldest events go whether every group has
+    # read them or not. A group further behind than its stream holds, such
+    # as a consumer stalled for over an hour under load, loses the evicted
+    # events, dead letters included, with no error. Watch
+    # streamy.bus.consumer.pending, each group's unacknowledged messages, and
+    # raise the cap (and nats.maxFileStore) for longer runs.
     maxBytes: 104857600
     ackWait: 30s
 

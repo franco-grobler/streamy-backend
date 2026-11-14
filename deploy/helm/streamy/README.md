@@ -315,6 +315,12 @@ stream at most `microservices.bus.maxBytes` (100 MiB), oldest events first, so
 a long run cannot fill the broker's disk. JetStream reserves each stream's cap
 up front, so the chart refuses caps whose sum exceeds the store.
 
+That cap is a known limit: the oldest events go whether every group has read
+them or not, so a group further behind than its stream holds (over an hour of
+heartbeats at the load test's rate) loses the evicted events, dead letters
+included, with no error. `streamy.bus.consumer.pending` reports each group's
+unacknowledged messages; raise both caps for longer runs.
+
 The mode refuses `storage.backend: local` (no other service could read one pod's
 disk), more than one playback replica without Valkey, and a missing broker
 (`nats.enabled: false` with no `nats.url`).
