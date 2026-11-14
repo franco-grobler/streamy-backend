@@ -229,8 +229,8 @@ microservices:
     # -- Each service's own pool. Thirteen of them share the server's
     # max_connections, unlike the monolith's single pool.
     database:
-      maxOpenConns: 10
-      maxIdleConns: 5
+      maxOpenConns: 12
+      maxIdleConns: 6
     probes:
       liveness:
         httpGet:
@@ -328,9 +328,13 @@ microservices:
   # attempts before a dead letter, how long a stream keeps an event, and how
   # long NATS waits on a handler before redelivering.
   bus:
-    workers: 16
+    # Below database.maxOpenConns: each running handler holds a connection.
+    workers: 8
     maxAttempts: 5
     maxAge: 24h
+    # Per stream, in bytes, oldest events first; sized with
+    # nats.maxFileStore so the streams fit the broker's volume.
+    maxBytes: 536870912
     ackWait: 30s
 
   # -- How long a gRPC connection lives before the server asks the client to
@@ -428,6 +432,12 @@ nats:
   persistence:
     size: 2Gi
     storageClass: ""
+  # -- JetStream's limits: below the volume and the memory limit, so the
+  # broker refuses a publish (which the outbox retries) rather than fill its
+  # disk or be killed.
+  maxFileStore: 1536M
+  maxMemoryStore: 64M
+  goMemLimit: 400MiB
   resources:
     requests:
       cpu: 50m

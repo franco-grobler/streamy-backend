@@ -79,6 +79,6 @@ spec:
                 topologyKey: kubernetes.io/hostname
                 labelSelector:
                   matchLabels:
-                    {{- include "streamy.selectorLabels" (dict "root" . "component" "monolith") | nindent 20 }}
+                    {{- include "streamy.selectorLabels" (dict "root" . "component" (ternary "monolith" "auth" (eq .Values.mode "monolith"))) | nindent 20 }}
       {{- end }}
 {{- end }}

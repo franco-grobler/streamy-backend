@@ -47,31 +47,34 @@ else
 	kind create cluster --name "$CLUSTER_NAME" --config "$REPO_ROOT/deploy/kind/cluster.yaml"
 fi
 
+# Every image the mode runs is deployed at IMAGE_TAG; BUILD_ONLY narrows only
+# what is built and loaded, so the rest must already be loaded at that tag.
 helm_images=()
+for image in $default_images; do
+	case "$image" in
+	monolith) helm_images+=(--set "monolith.image.tag=$IMAGE_TAG") ;;
+	key-replacer) helm_images+=(--set "auth.keyReplacer.image.tag=$IMAGE_TAG") ;;
+	gateway) helm_images+=(--set "microservices.gateway.image.tag=$IMAGE_TAG") ;;
+	*) helm_images+=(--set "microservices.modules.$image.image.tag=$IMAGE_TAG") ;;
+	esac
+done
+
 for image in $BUILD_ONLY; do
 	case "$image" in
 	monolith)
 		containerfile="$REPO_ROOT/deploy/monolith/Containerfile"
 		build_args=()
-		helm_images+=(--set "monolith.image.tag=$IMAGE_TAG")
 		;;
 	key-replacer)
 		containerfile="$REPO_ROOT/deploy/Containerfile"
 		build_args=(--build-arg "MODULE=key-replacer")
-		helm_images+=(--set "auth.keyReplacer.image.tag=$IMAGE_TAG")
 		;;
-	gateway)
-		containerfile="$REPO_ROOT/deploy/service/Containerfile"
-		build_args=(--build-arg "MODULE=gateway")
-		helm_images+=(--set "microservices.gateway.image.tag=$IMAGE_TAG")
-		;;
-	auth | users | video | transcode | playback | engagement | comments | playlists | search | feed | notifications | analytics | recommendations)
+	gateway | auth | users | video | transcode | playback | engagement | comments | playlists | search | feed | notifications | analytics | recommendations)
 		containerfile="$REPO_ROOT/deploy/service/Containerfile"
 		build_args=(--build-arg "MODULE=$image")
 		if [ "$image" = transcode ]; then
 			build_args+=(--build-arg "FFMPEG=yes")
 		fi
-		helm_images+=(--set "microservices.modules.$image.image.tag=$IMAGE_TAG")
 		;;
 	*)
 		echo "unknown image '$image' in BUILD_ONLY" >&2

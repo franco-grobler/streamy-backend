@@ -17,9 +17,14 @@
 {{- end }}
 {{- end }}
 
-{{/* A component's resource name: <fullname>-<component>. */}}
+{{/*
+A component's resource name: <fullname>-<component>. The release part is cut
+to fit, not the component, so two components of a long-named release never
+end up with one name.
+*/}}
 {{- define "streamy.componentName" -}}
-{{- printf "%s-%s" (include "streamy.fullname" .root) .component | trunc 63 | trimSuffix "-" }}
+{{- $room := int (max 1 (sub 62 (len .component))) -}}
+{{- printf "%s-%s" (include "streamy.fullname" .root | trunc $room | trimSuffix "-") .component | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
 {{- define "streamy.chart" -}}
@@ -90,17 +95,17 @@ imagePullSecrets:
 {{- default (include "streamy.componentName" (dict "root" . "component" "database")) .Values.database.auth.existingSecret -}}
 {{- end }}
 
-{{/* The databases the bundled PostgreSQL creates, for the selected mode. */}}
+{{/*
+The databases the bundled PostgreSQL creates: both builds', whichever is
+installed, so its environment does not change, and the server does not
+restart, when a release switches between them.
+*/}}
 {{- define "streamy.database.names" -}}
-{{- if eq .Values.mode "monolith" -}}
-{{- .Values.database.name -}}
-{{- else -}}
-{{- $names := list -}}
+{{- $names := list .Values.database.name -}}
 {{- range $module, $_ := .Values.microservices.modules -}}
 {{- $names = append $names (include "streamy.database.moduleName" (dict "root" $ "module" $module)) -}}
 {{- end -}}
 {{- $names | sortAlpha | uniq | join " " -}}
-{{- end -}}
 {{- end }}
 
 {{/* A module's database in micro-services mode. Called with (dict "root" $ "module" <name>). */}}
@@ -449,7 +454,7 @@ playback feed
 
 {{/* The headless Service a module's port is called on, one address per pod. */}}
 {{- define "streamy.service.grpcName" -}}
-{{- printf "%s-grpc" (include "streamy.service.fullname" .) | trunc 63 | trimSuffix "-" }}
+{{- include "streamy.componentName" (dict "root" .root "component" (printf "%s-grpc" .module)) }}
 {{- end }}
 
 {{/*
@@ -545,6 +550,8 @@ the Deployment and the migration Job. Called with
   value: {{ $root.Values.microservices.bus.maxAttempts | quote }}
 - name: STREAMY_SERVICE_NATS_MAXAGE
   value: {{ $root.Values.microservices.bus.maxAge | quote }}
+- name: STREAMY_SERVICE_NATS_MAXBYTES
+  value: {{ $root.Values.microservices.bus.maxBytes | int64 | quote }}
 - name: STREAMY_SERVICE_NATS_ACKWAIT
   value: {{ $root.Values.microservices.bus.ackWait | quote }}
 - name: STREAMY_SERVICE_STORAGE_BACKEND
@@ -578,6 +585,9 @@ the Deployment and the migration Job. Called with
 # The buckets are provisioned by the chart (garage.bootstrap), not at start-up.
 - name: STREAMY_SERVICE_STORAGE_S3_ENSUREBUCKET
   value: "false"
+{{- /* Only playback uses Valkey. Configuring it elsewhere would put it in
+every service's readiness, so a Valkey restart took the whole API down. */}}
+{{- if eq .module "playback" }}
 {{- with include "streamy.valkey.address" $root }}
 - name: STREAMY_SERVICE_VALKEY_ADDRESS
   value: {{ . | quote }}
@@ -589,6 +599,7 @@ the Deployment and the migration Job. Called with
     secretKeyRef:
       name: {{ . }}
       key: {{ $root.Values.valkey.auth.passwordKey }}
+{{- end }}
 {{- end }}
 {{- end }}
 {{- if eq .module "playback" }}

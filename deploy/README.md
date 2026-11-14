@@ -59,8 +59,10 @@ MODE=microservices devbox run -- just kind-up
 ```
 
 which builds an image per module and the gateway instead of the monolith, and
-installs the chart with `mode=microservices`. The gateway takes the monolith's
-NodePort, so everything below is the same for either build.
+installs the chart with `mode=microservices`. `BUILD_ONLY` rebuilds a subset,
+but every other image is deployed at the same `IMAGE_TAG`, so pass the tag
+already loaded: `IMAGE_TAG=<tag> BUILD_ONLY=users`. The gateway takes the
+monolith's NodePort, so everything below is the same for either build.
 
 The kind config maps these to the host:
 

@@ -203,7 +203,7 @@ spec:
           averageUtilization: {{ . }}
     {{- end }}
 {{- end }}
-{{- if and $g.podDisruptionBudget.enabled (or $g.autoscaling.enabled (gt (int $g.replicaCount) 1)) }}
+{{- if and $g.podDisruptionBudget.enabled (ternary (gt (int $g.autoscaling.minReplicas) 1) (gt (int $g.replicaCount) 1) $g.autoscaling.enabled) }}
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget

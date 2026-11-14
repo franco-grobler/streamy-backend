@@ -291,14 +291,28 @@ A service's settings are `microservices.defaults` with
 differs (transcode, for one, gets more CPU, memory and scratch space for
 ffmpeg). Every module must be listed; an empty map takes the defaults. Each
 reaches the others' ports on their headless Service
-(`dns:///<release>-<module>-grpc:9090`), so its gRPC client balances over every
-replica rather than holding one connection to one pod, and verifies tokens
-against auth's published key set. Only auth mounts the signing keys.
+(`dns:///<fullname>-<module>-grpc:9090`, where `<fullname>` is the release name,
+with `-streamy` appended unless it already contains it), so its gRPC client
+balances over every replica rather than holding one connection to one pod, and
+verifies tokens against auth's published key set. Only auth mounts the signing
+keys.
 
 The bundled PostgreSQL creates databases only when its data directory is first
-initialised, so the databases Job creates whatever is missing on every install
-and upgrade: a release switched from the monolith works without a new volume.
+initialised, so a databases Job hook creates whatever is missing on every
+install and upgrade, in either mode, before the migrations: a release switched
+from one build to the other works without a new volume. Both builds' databases
+are always listed, so switching does not restart PostgreSQL.
 `database.perModule` renames a module's database.
+
+Switching an installed release between modes with a NodePort on the API (as the
+kind values set) needs the old build's Service to release the port first,
+because Helm creates the new Service before deleting the old one:
+`kubectl patch service <fullname>-monolith --type merge -p '{"spec":{"type":"ClusterIP"}}'`
+(or `-gateway` to switch back). `deploy/kind/up.sh` does this itself.
+
+NATS stores at most `nats.maxFileStore` (1536M of its 2Gi volume) and each
+stream at most `microservices.bus.maxBytes` (512 MiB), oldest events first, so a
+long run cannot fill the broker's disk.
 
 The mode refuses `storage.backend: local` (no other service could read one pod's
 disk), more than one playback replica without Valkey, and a missing broker
@@ -307,6 +321,30 @@ disk), more than one playback replica without Valkey, and a missing broker
 On kind, `MODE=microservices deploy/kind/up.sh` builds every service and the
 gateway, and the gateway takes the NodePort the monolith uses, so
 `localhost:8080` is the API whichever build is installed.
+
+## Comparing the builds
+
+The defaults make each build work, not the two equal. Before a measured run, set
+the budgets the comparison needs and record them with the results. With the kind
+values the application tier gets:
+
+|                        | Monolith (`monolith.*`)                        | Micro-services (`microservices.*`)                                                                       |
+| ---------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| Replicas               | 2                                              | 1 per module, 2 gateways                                                                                 |
+| CPU / memory limits    | 2 CPU / 1Gi each: 4 CPU, 2Gi                   | 1 CPU / 512Mi per service (transcode 2 CPU / 1Gi, auth 768Mi), gateways 2 CPU / 512Mi: about 18 CPU, 8Gi |
+| Event handlers at once | 16 per replica: 32                             | 8 per service: 104                                                                                       |
+| Database connections   | 50 per replica: 100                            | 12 per service: 156, plus each relay's listener                                                          |
+| Concurrent encodes     | `transcode.workers.concurrency` per replica: 2 | the same, per transcode replica: 1                                                                       |
+
+Common choices are equal total CPU and memory limits across the two, or no CPU
+limits in either on a dedicated node. Either way, keep concurrent encodes equal
+(transcode replicas times its concurrency) and note the handler and connection
+totals, which differ by design.
+
+The two images share a Debian release, user and Go version, but their base image
+tags and apt `ffmpeg` float. Build both from one commit in one run (CI does), or
+pin the base by digest, so a monolith image and a transcode image built on
+different days do not carry different encoders.
 
 ## Values layout
 
