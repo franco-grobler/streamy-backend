@@ -1,3 +1,51 @@
+# The micro-services build runs under the microservices profile: NATS, Garage,
+# a service per module and the gateway in front of them. Without the profile,
+# Compose runs only the infrastructure a monolith on the host uses.
+#
+#   docker compose --profile microservices up -d --build gateway
+#
+# The gateway is the API on localhost:${STREAMY_HTTP_PORT:-8080}, as the monolith
+# would be. Host ports that may be taken (by a kind cluster, say) are
+# overridable: STREAMY_HTTP_PORT, STREAMY_S3_PORT and STREAMY_WEB_PORT.
+
+# Fixed development credentials for Garage, in the shapes it requires; never
+# used outside a throwaway node. deploy/garage/dev.sh uses the same.
+x-garage-credentials: &garage-credentials
+  ACCESS_KEY: GK0123456789abcdef01234567
+  SECRET_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+  ADMIN_TOKEN: streamy-dev-admin-token
+
+# What every service shares: config/service.yaml's settings for this network.
+x-service-env: &service-env
+  STREAMY_SERVICE_DATABASE_HOST: db
+  STREAMY_SERVICE_DATABASE_PASSWORD: streamy
+  STREAMY_SERVICE_NATS_URL: nats://nats:4222
+  STREAMY_SERVICE_STORAGE_S3_ENDPOINT: garage:3900
+  STREAMY_SERVICE_STORAGE_S3_ACCESSKEY: GK0123456789abcdef01234567
+  STREAMY_SERVICE_STORAGE_S3_SECRETKEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+  # What pre-signed URLs and public image URLs name: where a client on the
+  # host reaches Garage.
+  STREAMY_SERVICE_STORAGE_S3_PUBLICENDPOINT: localhost:${STREAMY_S3_PORT:-9000}
+  STREAMY_SERVICE_STORAGE_S3_PUBLICBASEURL: http://localhost:${STREAMY_WEB_PORT:-9002}
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+
+# A module's service: it applies its migrations to its own database, then
+# serves. Compose runs one replica of each, so migrating at start is safe; the
+# chart runs migrations as a Job instead.
+x-service: &service
+  profiles: [microservices]
+  restart: on-failure
+  entrypoint: ["/bin/sh", "-c", "/app/service migrate && exec /app/service serve"]
+  depends_on: &service-depends
+    db:
+      condition: service_healthy
+    nats:
+      condition: service_healthy
+    garage-bootstrap:
+      condition: service_completed_successfully
+  networks:
+    streamy-network:
+
 services:
   # One Postgres container for local development, holding a separate database
   # per application. Add a name to STREAMY_DATABASES to give a new application
@@ -19,9 +67,11 @@ services:
       # 5432 is left free for anything already running on the host.
       - 15432:5432
     healthcheck:
-      # The image runs the init scripts before it accepts connections, so
-      # readiness means every application database exists.
-      test: ["CMD-SHELL", "pg_isready -U streamy -d streamy"]
+      # The image runs the init scripts on a server that listens only on its
+      # socket, then restarts it on TCP. Asking over TCP is what makes
+      # readiness mean every application database exists: over the socket,
+      # the init server already answers.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U streamy -d streamy"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -50,6 +100,287 @@ services:
       retries: 10
     networks:
       streamy-network:
+
+  # The micro-services build's broker. JetStream keeps each module's events
+  # in a stream of its own (docs/design/microservices.md).
+  nats:
+    image: nats:2.15.2-alpine@sha256:afae2fdbe2e326c65e1246cb83b9d05d319188734f3bd577ac8072daae78a10f
+    profiles: [microservices]
+    hostname: nats
+    restart: always
+    command: ["--jetstream", "--store_dir", "/data", "--http_port", "8222"]
+    ports:
+      # 4222 is left free for anything already running on the host.
+      - 14222:4222
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8222/healthz?js-enabled-only=true"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    volumes:
+      - nats-data:/data
+    networks:
+      streamy-network:
+
+  # Object storage shared by every service, set up as the chart sets up its
+  # own (deploy/garage/bootstrap.sh).
+  garage:
+    image: docker.io/dxflrs/garage:v2.4.1@sha256:9c96caa2612d3411acc5b0e6701fb238dbfba33e533a6d7d3d811a4b12d0d020
+    profiles: [microservices]
+    hostname: garage
+    restart: always
+    environment:
+      GARAGE_RPC_SECRET: "0000000000000000000000000000000000000000000000000000000000000000"
+      GARAGE_ADMIN_TOKEN: streamy-dev-admin-token
+    configs:
+      - source: garage
+        target: /etc/garage.toml
+    ports:
+      - ${STREAMY_S3_PORT:-9000}:3900
+      - ${STREAMY_WEB_PORT:-9002}:3902
+    volumes:
+      - garage-meta:/var/lib/garage/meta
+      - garage-data:/var/lib/garage/data
+    networks:
+      streamy-network:
+
+  garage-bootstrap:
+    image: docker.io/curlimages/curl:8.22.0@sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777
+    profiles: [microservices]
+    entrypoint: ["sh", "/bootstrap.sh"]
+    environment:
+      <<: *garage-credentials
+      ADMIN: http://garage:3903
+      BUCKET: streamy
+      PUBLIC_BUCKET: streamy-public
+      # Garage's web endpoint picks the bucket by Host: the host clients use.
+      PUBLIC_ALIASES: localhost
+      CAPACITY: "10000000000"
+    volumes:
+      - ./deploy/garage/bootstrap.sh:/bootstrap.sh:ro
+    depends_on:
+      - garage
+    restart: on-failure
+    networks:
+      streamy-network:
+
+  auth:
+    <<: *service
+    image: streamy-auth:compose
+    build:
+      context: .
+      dockerfile: deploy/service/Containerfile
+      args:
+        MODULE: auth
+    hostname: auth
+    # The key replacer writes its keys as root, with a directory only root
+    # may read. The chart runs both as 65532 instead, sharing a volume.
+    user: "0:0"
+    volumes:
+      - ./config/auth/secrets:/app/config/auth/secrets:ro
+    # auth fails to start until the key replacer has written a key, and is
+    # restarted until it has.
+    depends_on:
+      <<: *service-depends
+      key-replacer:
+        condition: service_started
+    environment:
+      <<: *service-env
+
+  users:
+    <<: *service
+    image: streamy-users:compose
+    build:
+      context: .
+      dockerfile: deploy/service/Containerfile
+      args:
+        MODULE: users
+    hostname: users
+    environment:
+      <<: *service-env
+
+  video:
+    <<: *service
+    image: streamy-video:compose
+    build:
+      context: .
+      dockerfile: deploy/service/Containerfile
+      args:
+        MODULE: video
+    hostname: video
+    environment:
+      <<: *service-env
+
+  transcode:
+    <<: *service
+    image: streamy-transcode:compose
+    build:
+      context: .
+      dockerfile: deploy/service/Containerfile
+      args:
+        MODULE: transcode
+        FFMPEG: "yes"
+    hostname: transcode
+    environment:
+      <<: *service-env
+
+  playback:
+    <<: *service
+    image: streamy-playback:compose
+    build:
+      context: .
+      dockerfile: deploy/service/Containerfile
+      args:
+        MODULE: playback
+    hostname: playback
+    environment:
+      <<: *service-env
+      # The manifest URLs playback hands out name the gateway, where clients
+      # reach it.
+      STREAMY_PLAYBACK_PUBLICBASEURL: http://localhost:${STREAMY_HTTP_PORT:-8080}
+
+  engagement:
+    <<: *service
+    image: streamy-engagement:compose
+    build:
+      context: .
+      dockerfile: deploy/service/Containerfile
+      args:
+        MODULE: engagement
+    hostname: engagement
+    environment:
+      <<: *service-env
+
+  comments:
+    <<: *service
+    image: streamy-comments:compose
+    build:
+      context: .
+      dockerfile: deploy/service/Containerfile
+      args:
+        MODULE: comments
+    hostname: comments
+    environment:
+      <<: *service-env
+
+  playlists:
+    <<: *service
+    image: streamy-playlists:compose
+    build:
+      context: .
+      dockerfile: deploy/service/Containerfile
+      args:
+        MODULE: playlists
+    hostname: playlists
+    environment:
+      <<: *service-env
+
+  search:
+    <<: *service
+    image: streamy-search:compose
+    build:
+      context: .
+      dockerfile: deploy/service/Containerfile
+      args:
+        MODULE: search
+    hostname: search
+    environment:
+      <<: *service-env
+
+  feed:
+    <<: *service
+    image: streamy-feed:compose
+    build:
+      context: .
+      dockerfile: deploy/service/Containerfile
+      args:
+        MODULE: feed
+    hostname: feed
+    environment:
+      <<: *service-env
+
+  notifications:
+    <<: *service
+    image: streamy-notifications:compose
+    build:
+      context: .
+      dockerfile: deploy/service/Containerfile
+      args:
+        MODULE: notifications
+    hostname: notifications
+    environment:
+      <<: *service-env
+
+  analytics:
+    <<: *service
+    image: streamy-analytics:compose
+    build:
+      context: .
+      dockerfile: deploy/service/Containerfile
+      args:
+        MODULE: analytics
+    hostname: analytics
+    environment:
+      <<: *service-env
+
+  recommendations:
+    <<: *service
+    image: streamy-recommendations:compose
+    build:
+      context: .
+      dockerfile: deploy/service/Containerfile
+      args:
+        MODULE: recommendations
+    hostname: recommendations
+    environment:
+      <<: *service-env
+
+  # The micro-services build's API: every route, proxied to the service that
+  # owns it.
+  gateway:
+    image: streamy-gateway:compose
+    profiles: [microservices]
+    build:
+      context: .
+      dockerfile: deploy/service/Containerfile
+      args:
+        MODULE: gateway
+    hostname: gateway
+    restart: on-failure
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+    ports:
+      - ${STREAMY_HTTP_PORT:-8080}:8080
+    depends_on:
+      auth:
+        condition: service_started
+      users:
+        condition: service_started
+      video:
+        condition: service_started
+      transcode:
+        condition: service_started
+      playback:
+        condition: service_started
+      engagement:
+        condition: service_started
+      comments:
+        condition: service_started
+      playlists:
+        condition: service_started
+      search:
+        condition: service_started
+      feed:
+        condition: service_started
+      notifications:
+        condition: service_started
+      analytics:
+        condition: service_started
+      recommendations:
+        condition: service_started
+    networks:
+      streamy-network:
+
 
   key-replacer:
     build:
@@ -102,3 +433,27 @@ networks:
 volumes:
   prometheus-data:
   db-data:
+  nats-data:
+  garage-meta:
+  garage-data:
+
+configs:
+  garage:
+    content: |
+      metadata_dir = "/var/lib/garage/meta"
+      data_dir = "/var/lib/garage/data"
+      db_engine = "lmdb"
+      replication_factor = 1
+      rpc_bind_addr = "[::]:3901"
+      rpc_public_addr = "127.0.0.1:3901"
+
+      [s3_api]
+      s3_region = "us-east-1"
+      api_bind_addr = "[::]:3900"
+
+      [s3_web]
+      bind_addr = "[::]:3902"
+      root_domain = ".web.garage.invalid"
+
+      [admin]
+      api_bind_addr = "[::]:3903"

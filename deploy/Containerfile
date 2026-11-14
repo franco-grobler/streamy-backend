@@ -1,4 +1,6 @@
-# Application entrypoint
+# The key replacer, onto distroless: --build-arg MODULE=key-replacer. The
+# services of the micro-services build and the gateway are built by
+# deploy/service/Containerfile, on the monolith's base.
 ARG GO_VERSION=1.27.1
 # transcode shells out to FFmpeg; pass --build-arg WITH_FFMPEG=yes for the
 # images that run it (transcode and monolith). The version matches the one

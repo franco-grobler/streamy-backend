@@ -9,7 +9,12 @@ compose-start:
 # Stop compose stack
 [group("Compose")]
 compose-stop:
-    docker compose down --remove-orphans
+    docker compose --profile microservices down --remove-orphans
+
+# Build and start the micro-services build: every service, NATS, Garage and the gateway on :8080
+[group("Compose")]
+compose-microservices:
+    docker compose --profile microservices up -d --build gateway
 
 # Build key replacer image
 [group("Docker")]
@@ -76,13 +81,14 @@ migrate-diff module name:
 migrate module="auth":
     go run ./cmd/{{module}} migrate
 
-# Build the auth service image
+# Build one service of the micro-services build, or the gateway
 [group("Docker")]
-build-auth:
+build-service module tag="dev":
     docker build \
-      --build-arg="MODULE=auth" \
-      -f deploy/Containerfile \
-      -t streamy_auth \
+      -f deploy/service/Containerfile \
+      --build-arg="MODULE={{module}}" \
+      --build-arg="FFMPEG={{ if module == "transcode" { "yes" } else { "no" } }}" \
+      -t streamy-{{module}}:{{tag}} \
       .
 
 # Build the monolith image: every module, plus ffmpeg for transcode

@@ -1,0 +1,82 @@
+# One service of the micro-services build, or its gateway: any cmd/<MODULE>
+# but the monolith and the key replacer. Build from the repository root:
+#
+#   docker build -f deploy/service/Containerfile --build-arg MODULE=users \
+#     -t streamy-users .
+#   docker build -f deploy/service/Containerfile --build-arg MODULE=transcode \
+#     --build-arg FFMPEG=yes -t streamy-transcode .
+#
+# The runtime is the monolith's (deploy/monolith/Containerfile): the same
+# Debian release, the same user, and for transcode the same Debian ffmpeg, so
+# the two builds differ in what runs, not in the userland under it. A
+# different encoder build would be a confound in exactly the module where the
+# work is heaviest.
+ARG GO_VERSION=1.27.1
+ARG DEBIAN_RELEASE=trixie
+# yes for transcode, which shells out to ffmpeg and ffprobe.
+ARG FFMPEG=no
+
+FROM public.ecr.aws/docker/library/golang:${GO_VERSION}-${DEBIAN_RELEASE} AS builder
+
+WORKDIR /src
+
+# Only the root module: the workspace adds cmd/key-replacer, which no service
+# imports.
+ENV GOWORK=off
+COPY go.mod go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod \
+  go mod download
+
+COPY . ./
+
+# The build cache is shared between every service's build, so building all
+# fourteen compiles the shared packages once.
+ARG MODULE
+RUN --mount=type=cache,target=/go/pkg/mod \
+  --mount=type=cache,target=/root/.cache/go-build \
+  test -n "$MODULE" && test -f "cmd/$MODULE/main.go" \
+  && CGO_ENABLED=0 go build \
+  -trimpath \
+  -ldflags="-s -w" \
+  -o /out/service \
+  "./cmd/$MODULE"
+
+FROM public.ecr.aws/docker/library/debian:${DEBIAN_RELEASE}-slim AS runtime
+
+# ca-certificates lets the S3 client talk TLS to a real object store.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+
+# The uid and gid of distroless' nonroot user, as the monolith's image, so the
+# auth service shares the signing key volume with the key replacer.
+RUN groupadd --system --gid 65532 nonroot \
+  && useradd --system --uid 65532 --gid 65532 --home-dir /app \
+  --shell /usr/sbin/nologin nonroot
+
+FROM runtime AS ffmpeg-no
+
+FROM runtime AS ffmpeg-yes
+# ffmpeg brings ffprobe with it.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ffmpeg \
+  && rm -rf /var/lib/apt/lists/*
+
+FROM ffmpeg-${FFMPEG} AS final
+
+WORKDIR /app
+
+COPY --from=builder /out/service /app/service
+COPY ./config /app/config
+# The default signing key directory, which only auth reads, for running the
+# image with a volume mounted over it.
+RUN mkdir -p /app/config/auth/secrets \
+  && chown -R 65532:65532 /app/config/auth/secrets
+
+USER 65532:65532
+
+# HTTP, and gRPC for the modules that provide a port.
+EXPOSE 8080 9090
+
+ENTRYPOINT ["/app/service"]
+CMD ["serve"]

@@ -1,13 +1,14 @@
 # Deploying Streamy
 
-| Path                      | What                                                                    |
-| ------------------------- | ----------------------------------------------------------------------- |
-| `Containerfile`           | Per-module service images (`--build-arg MODULE=<module>`), distroless   |
-| `monolith/Containerfile`  | The monolith image: debian-slim with ffmpeg/ffprobe, non-root           |
-| `helm/streamy`            | The chart: monolith, PostgreSQL, Garage, key replacer, collector, Prometheus ([README](helm/streamy/README.md)) |
-| `helm/streamy-loadtest`   | Runs `loadtest/` as a k6 Job in the cluster                             |
-| `kind/`                   | A local cluster: config, values, `up.sh`, `down.sh`                     |
-| `postgres/`               | The database init script, shared by Compose and the chart               |
+| Path                     | What                                                                                                            |
+| ------------------------ | --------------------------------------------------------------------------------------------------------------- |
+| `Containerfile`          | The key replacer image (`--build-arg MODULE=key-replacer`), distroless                                          |
+| `monolith/Containerfile` | The monolith image: debian-slim with ffmpeg/ffprobe, non-root                                                   |
+| `service/Containerfile`  | A micro-service or the gateway (`--build-arg MODULE=<module>`), on the monolith's base                          |
+| `helm/streamy`           | The chart: monolith, PostgreSQL, Garage, key replacer, collector, Prometheus ([README](helm/streamy/README.md)) |
+| `helm/streamy-loadtest`  | Runs `loadtest/` as a k6 Job in the cluster                                                                     |
+| `kind/`                  | A local cluster: config, values, `up.sh`, `down.sh`                                                             |
+| `postgres/`              | The database init script, shared by Compose and the chart                                                       |
 
 The load tests themselves are in [`loadtest/`](../loadtest/README.md).
 
@@ -15,26 +16,49 @@ Every tool (kind, kubectl, helm, k6, kubeconform, just) is pinned in
 `devbox.json`; run commands through `devbox run --` or inside `devbox shell`.
 Docker must be running.
 
+## Run the micro-services build with Compose
+
+```sh
+devbox run -- just generate-key           # once: auth needs a signing key
+devbox run -- just compose-microservices  # docker compose --profile microservices up -d --build gateway
+```
+
+This builds an image per module and the gateway from `service/Containerfile`,
+and starts them with NATS, Garage (bootstrapped as the chart bootstraps it),
+PostgreSQL and the collector. Each service migrates its own database, then
+serves; the gateway answers on `localhost:8080`, Garage's S3 API on
+`localhost:9000` and its public images on `localhost:9002`, the same addresses
+the kind cluster uses, so the smoke and load tests run unchanged:
+
+```sh
+devbox run -- just smoke
+devbox run -- just seed && devbox run -- just loadtest smoke
+```
+
+If a kind cluster already holds those ports, move Compose's with
+`STREAMY_HTTP_PORT`, `STREAMY_S3_PORT` and `STREAMY_WEB_PORT`, and pass the
+gateway's address to the tests. `just compose-stop` stops everything.
+
 ## Bring it up on kind
 
 ```sh
 devbox run -- just kind-up          # same as: devbox run -- deploy/kind/up.sh
 ```
 
-This creates the `streamy` kind cluster from `kind/cluster.yaml` (once),
-builds `streamy-monolith` and `streamy-key-replacer` tagged by commit, loads
-them into kind, and runs `helm upgrade --install streamy` into the `streamy`
-namespace with `kind/values.yaml`, waiting for every pod and hook Job. Re-run
-it after a code change: it rebuilds under a new tag and rolls the pods.
+This creates the `streamy` kind cluster from `kind/cluster.yaml` (once), builds
+`streamy-monolith` and `streamy-key-replacer` tagged by commit, loads them into
+kind, and runs `helm upgrade --install streamy` into the `streamy` namespace
+with `kind/values.yaml`, waiting for every pod and hook Job. Re-run it after a
+code change: it rebuilds under a new tag and rolls the pods.
 
 The kind config maps these to the host:
 
-| Service                 | Address                 |
-| ----------------------- | ----------------------- |
-| API                     | http://localhost:8080   |
-| S3 (Garage)             | http://localhost:9000   |
-| Public images (Garage)  | http://localhost:9002   |
-| Prometheus              | http://localhost:9090   |
+| Service                | Address               |
+| ---------------------- | --------------------- |
+| API                    | http://localhost:8080 |
+| S3 (Garage)            | http://localhost:9000 |
+| Public images (Garage) | http://localhost:9002 |
+| Prometheus             | http://localhost:9090 |
 
 ```sh
 curl -i http://localhost:8080/healthz                        # 204
@@ -53,9 +77,9 @@ kubectl -n streamy port-forward svc/streamy-garage 9000:3900 9002:3902 &
 kubectl -n streamy port-forward svc/streamy-prometheus 9090:9090 &
 ```
 
-Useful `up.sh` settings: `SKIP_BUILD=1 IMAGE_TAG=<tag>` redeploys images
-already loaded, `BUILD_ONLY=monolith` rebuilds one image, and anything after the
-script name is passed to `helm upgrade`, e.g. `--set monolith.replicaCount=3`.
+Useful `up.sh` settings: `SKIP_BUILD=1 IMAGE_TAG=<tag>` redeploys images already
+loaded, `BUILD_ONLY=monolith` rebuilds one image, and anything after the script
+name is passed to `helm upgrade`, e.g. `--set monolith.replicaCount=3`.
 
 ## Run the load tests
 
@@ -72,8 +96,8 @@ devbox run -- just loadtest-cluster load main.js \
   --set env.RUN_ID=monolith-load-1
 ```
 
-Then query Prometheus at http://localhost:9090, e.g. the heartbeat p95 as k6
-saw it and the request rate the monolith reported:
+Then query Prometheus at http://localhost:9090, e.g. the heartbeat p95 as k6 saw
+it and the request rate the monolith reported:
 
 ```promql
 k6_http_req_duration_p95{name="POST /playback/sessions/{id}/heartbeat", run_id="monolith-load-1"}
@@ -102,15 +126,15 @@ devbox run -- just helm-check   # helm lint + kubeconform -strict on both charts
 Every push to `main` publishes, from CI, to the `streamy` organisation's
 container registry on the lab's Forgejo:
 
-| What                 | Where                                                                                 |
-| -------------------- | ------------------------------------------------------------------------------------- |
-| Monolith image       | `forgejo.apps.lab.bamboo.grobler.fyi/streamy/streamy-monolith:<commit>` and `:main`     |
-| Key replacer image   | `forgejo.apps.lab.bamboo.grobler.fyi/streamy/streamy-key-replacer:<commit>` and `:main` |
-| `streamy` chart      | `oci://forgejo.apps.lab.bamboo.grobler.fyi/streamy/streamy`, `<version>-g<commit>`     |
-| `streamy-loadtest`   | `oci://forgejo.apps.lab.bamboo.grobler.fyi/streamy/streamy-loadtest`, likewise         |
+| What               | Where                                                                                   |
+| ------------------ | --------------------------------------------------------------------------------------- |
+| Monolith image     | `forgejo.apps.lab.bamboo.grobler.fyi/streamy/streamy-monolith:<commit>` and `:main`     |
+| Key replacer image | `forgejo.apps.lab.bamboo.grobler.fyi/streamy/streamy-key-replacer:<commit>` and `:main` |
+| `streamy` chart    | `oci://forgejo.apps.lab.bamboo.grobler.fyi/streamy/streamy`, `<version>-g<commit>`      |
+| `streamy-loadtest` | `oci://forgejo.apps.lab.bamboo.grobler.fyi/streamy/streamy-loadtest`, likewise          |
 
 `<commit>` is the first 12 characters of the commit. The images are built by
 `buildkitd` on builder, rootless, as `streamy-packages`; a pull request from a
 fork gets no secrets, so its images are proven on `main` instead. The
-organisation is private: pulling needs a `read:package` token
-(homelab-infra's `docs/runbooks/repos.md`).
+organisation is private: pulling needs a `read:package` token (homelab-infra's
+`docs/runbooks/repos.md`).
