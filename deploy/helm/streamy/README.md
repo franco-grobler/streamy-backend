@@ -310,9 +310,10 @@ because Helm creates the new Service before deleting the old one:
 `kubectl patch service <fullname>-monolith --type merge -p '{"spec":{"type":"ClusterIP"}}'`
 (or `-gateway` to switch back). `deploy/kind/up.sh` does this itself.
 
-NATS stores at most `nats.maxFileStore` (1536M of its 2Gi volume) and each
-stream at most `microservices.bus.maxBytes` (512 MiB), oldest events first, so a
-long run cannot fill the broker's disk.
+NATS stores at most `nats.maxFileStore` (1.5 GiB of its 2Gi volume) and each
+stream at most `microservices.bus.maxBytes` (100 MiB), oldest events first, so
+a long run cannot fill the broker's disk. JetStream reserves each stream's cap
+up front, so the chart refuses caps whose sum exceeds the store.
 
 The mode refuses `storage.backend: local` (no other service could read one pod's
 disk), more than one playback replica without Valkey, and a missing broker

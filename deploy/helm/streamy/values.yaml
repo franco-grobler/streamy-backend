@@ -332,9 +332,11 @@ microservices:
     workers: 8
     maxAttempts: 5
     maxAge: 24h
-    # Per stream, in bytes, oldest events first; sized with
-    # nats.maxFileStore so the streams fit the broker's volume.
-    maxBytes: 536870912
+    # Per stream, in bytes, oldest events first. JetStream reserves it up
+    # front against nats.maxFileStore, so thirteen of them must fit there:
+    # the chart refuses values that do not. 100 MiB holds over an hour of
+    # the heartbeat firehose at the load test's rate.
+    maxBytes: 104857600
     ackWait: 30s
 
   # -- How long a gRPC connection lives before the server asks the client to
@@ -435,8 +437,8 @@ nats:
   # -- JetStream's limits: below the volume and the memory limit, so the
   # broker refuses a publish (which the outbox retries) rather than fill its
   # disk or be killed.
-  maxFileStore: 1536M
-  maxMemoryStore: 64M
+  maxFileStore: 1610612736  # 1.5 GiB, in bytes
+  maxMemoryStore: 67108864  # 64 MiB
   goMemLimit: 400MiB
   resources:
     requests:

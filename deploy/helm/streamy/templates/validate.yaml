@@ -7,6 +7,11 @@
 {{- fail "mode: microservices needs storage.backend s3: the local backend keeps media on one pod's disk, which no other service can read" }}
 {{- end }}
 {{- $_ := include "streamy.nats.url" . }}
+{{- $streams := len .Values.microservices.modules }}
+{{- $reserved := mul $streams (int64 .Values.microservices.bus.maxBytes) }}
+{{- if and .Values.nats.enabled (gt (int64 .Values.microservices.bus.maxBytes) 0) (gt $reserved (int64 .Values.nats.maxFileStore)) }}
+{{- fail (printf "microservices.bus.maxBytes x %d streams is %d bytes, more than nats.maxFileStore (%d): JetStream reserves each stream's cap, so the last streams could not be created" $streams $reserved (int64 .Values.nats.maxFileStore)) }}
+{{- end }}
 {{- $catalogue := list "auth" "users" "video" "transcode" "playback" "engagement" "comments" "playlists" "search" "feed" "notifications" "analytics" "recommendations" }}
 {{- range $catalogue }}
 {{- if not (hasKey $.Values.microservices.modules .) }}

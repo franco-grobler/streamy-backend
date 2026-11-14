@@ -20,8 +20,8 @@ data:
       store_dir: /data
       # Below the volume, so the broker refuses a publish (which the outbox
       # retries) rather than fill its disk.
-      max_file_store: {{ $n.maxFileStore }}
-      max_memory_store: {{ $n.maxMemoryStore }}
+      max_file_store: {{ int64 $n.maxFileStore }}
+      max_memory_store: {{ int64 $n.maxMemoryStore }}
     }
 ---
 apiVersion: apps/v1
