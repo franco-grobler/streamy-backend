@@ -381,7 +381,7 @@ jobs:
           echo "--- seed.js"
           k6 inspect loadtest/seed.js >/dev/null
 
-  # Builds both images through buildkitd on builder (homelab-infra's ADR
+  # Builds every image through buildkitd on builder (homelab-infra's ADR
   # 0039), on every pull request and push, and pushes nothing: the publish job
   # does, once every check has passed. The job holds only buildctl and a client
   # certificate; the build runs in the daemon, rootless, with its layer cache
@@ -409,6 +409,50 @@ jobs:
           - image: key-replacer
             dockerfile: deploy
             args: --opt build-arg:MODULE=key-replacer
+          # The micro-services build: the gateway and a service per module,
+          # each from deploy/service/Containerfile.
+          - image: gateway
+            dockerfile: deploy/service
+            args: --opt build-arg:MODULE=gateway
+          - image: auth
+            dockerfile: deploy/service
+            args: --opt build-arg:MODULE=auth
+          - image: users
+            dockerfile: deploy/service
+            args: --opt build-arg:MODULE=users
+          - image: video
+            dockerfile: deploy/service
+            args: --opt build-arg:MODULE=video
+          - image: transcode
+            dockerfile: deploy/service
+            args: --opt build-arg:MODULE=transcode --opt build-arg:FFMPEG=yes
+          - image: playback
+            dockerfile: deploy/service
+            args: --opt build-arg:MODULE=playback
+          - image: engagement
+            dockerfile: deploy/service
+            args: --opt build-arg:MODULE=engagement
+          - image: comments
+            dockerfile: deploy/service
+            args: --opt build-arg:MODULE=comments
+          - image: playlists
+            dockerfile: deploy/service
+            args: --opt build-arg:MODULE=playlists
+          - image: search
+            dockerfile: deploy/service
+            args: --opt build-arg:MODULE=search
+          - image: feed
+            dockerfile: deploy/service
+            args: --opt build-arg:MODULE=feed
+          - image: notifications
+            dockerfile: deploy/service
+            args: --opt build-arg:MODULE=notifications
+          - image: analytics
+            dockerfile: deploy/service
+            args: --opt build-arg:MODULE=analytics
+          - image: recommendations
+            dockerfile: deploy/service
+            args: --opt build-arg:MODULE=recommendations
     env:
       # The daemon's own version. The checksum is the release asset's own.
       BUILDKIT_VERSION: 0.34.1
@@ -447,7 +491,7 @@ jobs:
             --local context=. --local dockerfile=${{ matrix.dockerfile }} \
             --opt filename=Containerfile ${{ matrix.args }}
 
-  # On main, once every check has passed: both images, pushed from buildkitd's
+  # On main, once every check has passed: every image, pushed from buildkitd's
   # cache (the image job built them moments before), tagged with the commit's
   # first 12 characters, and as main while this commit is still main's head.
   # The registry token is in the one step that writes it, and in no pull
@@ -469,6 +513,50 @@ jobs:
           - image: key-replacer
             dockerfile: deploy
             args: --opt build-arg:MODULE=key-replacer
+          # The micro-services build: the gateway and a service per module,
+          # each from deploy/service/Containerfile.
+          - image: gateway
+            dockerfile: deploy/service
+            args: --opt build-arg:MODULE=gateway
+          - image: auth
+            dockerfile: deploy/service
+            args: --opt build-arg:MODULE=auth
+          - image: users
+            dockerfile: deploy/service
+            args: --opt build-arg:MODULE=users
+          - image: video
+            dockerfile: deploy/service
+            args: --opt build-arg:MODULE=video
+          - image: transcode
+            dockerfile: deploy/service
+            args: --opt build-arg:MODULE=transcode --opt build-arg:FFMPEG=yes
+          - image: playback
+            dockerfile: deploy/service
+            args: --opt build-arg:MODULE=playback
+          - image: engagement
+            dockerfile: deploy/service
+            args: --opt build-arg:MODULE=engagement
+          - image: comments
+            dockerfile: deploy/service
+            args: --opt build-arg:MODULE=comments
+          - image: playlists
+            dockerfile: deploy/service
+            args: --opt build-arg:MODULE=playlists
+          - image: search
+            dockerfile: deploy/service
+            args: --opt build-arg:MODULE=search
+          - image: feed
+            dockerfile: deploy/service
+            args: --opt build-arg:MODULE=feed
+          - image: notifications
+            dockerfile: deploy/service
+            args: --opt build-arg:MODULE=notifications
+          - image: analytics
+            dockerfile: deploy/service
+            args: --opt build-arg:MODULE=analytics
+          - image: recommendations
+            dockerfile: deploy/service
+            args: --opt build-arg:MODULE=recommendations
     env:
       # As in the image job.
       BUILDKIT_VERSION: 0.34.1
@@ -526,7 +614,7 @@ jobs:
             --opt filename=Containerfile ${{ matrix.args }} \
             --output "type=image,\"name=$names\",push=true"
 
-  # On main, once both images are published: both charts, as OCI artefacts in
+  # On main, once every image is published: both charts, as OCI artefacts in
   # the same registry, at their Chart.yaml version with the commit appended
   # (0.3.0-g<commit>), so a deployment pins chart and images to one commit.
   # The g keeps the version valid semver when a commit is all digits.

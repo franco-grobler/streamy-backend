@@ -20,7 +20,9 @@ The file system tree view is as follows:
 ```bash
 .
 ├── cmd
-│   └── monolith
+│   ├── monolith       every module in one process
+│   ├── <module>       one module as a service of its own
+│   └── gateway        the micro-services build's API
 ├── deploy
 ├── go.mod
 ├── internal
@@ -52,5 +54,5 @@ already runs locally, at the tool versions `devbox.json` pins:
 | Commits are conventional  | the `commit-msg` hook from `.pre-commit-config.yaml` on each commit and on the pull request title (`scripts/check-commit-msgs.sh`) |
 | Helm charts               | `just helm-check`: `helm lint` and `helm template \| kubeconform -strict`                                         |
 | Load test scripts         | `k6 inspect` on `loadtest/main.js` (every profile) and `loadtest/seed.js`                                         |
-| Image builds              | both images through buildkitd on builder; on `main`, pushed to the `streamy` registry by commit and as `main`     |
+| Image builds              | every image (monolith, key replacer, gateway and a service per module) through buildkitd on builder; on `main`, pushed to the `streamy` registry by commit and as `main` |
 | Publish charts            | on `main` only: both charts, as OCI artefacts at `<version>-g<commit>`, beside the images                         |
