@@ -52,6 +52,16 @@ kind, and runs `helm upgrade --install streamy` into the `streamy` namespace
 with `kind/values.yaml`, waiting for every pod and hook Job. Re-run it after a
 code change: it rebuilds under a new tag and rolls the pods.
 
+The micro-services build installs the same way:
+
+```sh
+MODE=microservices devbox run -- just kind-up
+```
+
+which builds an image per module and the gateway instead of the monolith, and
+installs the chart with `mode=microservices`. The gateway takes the monolith's
+NodePort, so everything below is the same for either build.
+
 The kind config maps these to the host:
 
 | Service                | Address               |

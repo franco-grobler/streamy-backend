@@ -99,7 +99,7 @@ build-monolith tag="dev":
       -t streamy-monolith:{{tag}} \
       .
 
-# Create the kind cluster if needed, build and load the images, and install the chart
+# Create the kind cluster if needed, build and load the images, and install the chart (MODE=microservices for that build)
 [group("Kubernetes")]
 kind-up *helm_args:
     ./deploy/kind/up.sh {{helm_args}}
@@ -115,6 +115,8 @@ helm-check:
     helm lint deploy/helm/streamy deploy/helm/streamy-loadtest
     helm template streamy deploy/helm/streamy | kubeconform -strict -summary
     helm template streamy deploy/helm/streamy -f deploy/kind/values.yaml | kubeconform -strict -summary
+    helm template streamy deploy/helm/streamy --set mode=microservices | kubeconform -strict -summary
+    helm template streamy deploy/helm/streamy -f deploy/kind/values.yaml --set mode=microservices | kubeconform -strict -summary
     helm template streamy-loadtest deploy/helm/streamy-loadtest | kubeconform -strict -summary
 
 # Seed accounts, channels and videos for the browse and watch scenarios (from the host)

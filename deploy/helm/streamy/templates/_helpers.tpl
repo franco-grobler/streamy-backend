@@ -95,8 +95,17 @@ imagePullSecrets:
 {{- if eq .Values.mode "monolith" -}}
 {{- .Values.database.name -}}
 {{- else -}}
-{{- values .Values.database.perModule | sortAlpha | join " " -}}
+{{- $names := list -}}
+{{- range $module, $_ := .Values.microservices.modules -}}
+{{- $names = append $names (include "streamy.database.moduleName" (dict "root" $ "module" $module)) -}}
 {{- end -}}
+{{- $names | sortAlpha | uniq | join " " -}}
+{{- end -}}
+{{- end }}
+
+{{/* A module's database in micro-services mode. Called with (dict "root" $ "module" <name>). */}}
+{{- define "streamy.database.moduleName" -}}
+{{- default (printf "streamy_%s" .module) (get .root.Values.database.perModule .module) -}}
 {{- end }}
 
 {{/* ------------------------------------------------------------------ */}}
@@ -422,4 +431,195 @@ Called with (dict "root" $ "name" <secret> "key" <key> "value" <supplied> "lengt
 {{- randAlphaNum (int .length) -}}
 {{- end -}}
 {{- end -}}
+{{- end }}
+
+{{/* ------------------------------------------------------------------ */}}
+{{/* Micro-services                                                      */}}
+{{/* ------------------------------------------------------------------ */}}
+
+{{/* The modules that serve no port, and so run no gRPC server. */}}
+{{- define "streamy.service.portless" -}}
+playback feed
+{{- end }}
+
+{{/* A module's resource name. Called with (dict "root" $ "module" <name>). */}}
+{{- define "streamy.service.fullname" -}}
+{{- include "streamy.componentName" (dict "root" .root "component" .module) }}
+{{- end }}
+
+{{/* The headless Service a module's port is called on, one address per pod. */}}
+{{- define "streamy.service.grpcName" -}}
+{{- printf "%s-grpc" (include "streamy.service.fullname" .) | trunc 63 | trimSuffix "-" }}
+{{- end }}
+
+{{/*
+A module's settings: microservices.defaults with modules.<name> merged over
+them, as YAML (use fromYaml). Called with (dict "root" $ "module" <name>).
+*/}}
+{{- define "streamy.service.settings" -}}
+{{- $defaults := deepCopy .root.Values.microservices.defaults -}}
+{{- $own := deepCopy (get .root.Values.microservices.modules .module | default dict) -}}
+{{- $s := mustMergeOverwrite $defaults $own -}}
+{{- if not $s.image.repository -}}
+{{- $_ := set $s.image "repository" (printf "%s%s" $s.image.repositoryPrefix .module) -}}
+{{- end -}}
+{{- toYaml $s -}}
+{{- end }}
+
+{{- define "streamy.services.serviceAccountName" -}}
+{{- $sa := .Values.microservices.serviceAccount -}}
+{{- if $sa.create -}}
+{{- default (include "streamy.componentName" (dict "root" . "component" "services")) $sa.name -}}
+{{- else -}}
+{{- default "default" $sa.name -}}
+{{- end -}}
+{{- end }}
+
+{{- define "streamy.nats.fullname" -}}
+{{- include "streamy.componentName" (dict "root" . "component" "nats") }}
+{{- end }}
+
+{{- define "streamy.nats.url" -}}
+{{- if .Values.nats.url -}}
+{{- .Values.nats.url -}}
+{{- else if .Values.nats.enabled -}}
+{{- printf "nats://%s:4222" (include "streamy.nats.fullname" .) -}}
+{{- else -}}
+{{- fail "mode: microservices needs a broker: enable nats or set nats.url" -}}
+{{- end -}}
+{{- end }}
+
+{{- define "streamy.gateway.fullname" -}}
+{{- include "streamy.componentName" (dict "root" . "component" "gateway") }}
+{{- end }}
+
+{{/*
+A module's configuration, as STREAMY_SERVICE_* overrides of
+config/service.yaml: what streamy.monolith.env is for the monolith. Shared by
+the Deployment and the migration Job. Called with
+(dict "root" $ "module" <name> "settings" <merged settings>).
+*/}}
+{{- define "streamy.service.env" -}}
+{{- $root := .root -}}
+{{- $s := .settings -}}
+- name: POD_NAME
+  valueFrom:
+    fieldRef:
+      fieldPath: metadata.name
+{{- with $s.goMemLimit }}
+- name: GOMEMLIMIT
+  value: {{ . | quote }}
+{{- end }}
+- name: STREAMY_SERVICE_SERVER_PORT
+  value: "8080"
+- name: STREAMY_SERVICE_GRPC_PORT
+  value: "9090"
+- name: STREAMY_SERVICE_GRPC_MAXCONNECTIONAGE
+  value: {{ $root.Values.microservices.grpc.maxConnectionAge | quote }}
+- name: STREAMY_SERVICE_GRPC_MAXCONNECTIONAGEGRACE
+  value: {{ $root.Values.microservices.grpc.maxConnectionAgeGrace | quote }}
+- name: STREAMY_SERVICE_DATABASE_HOST
+  value: {{ include "streamy.database.host" $root | quote }}
+- name: STREAMY_SERVICE_DATABASE_PORT
+  value: {{ include "streamy.database.port" $root | quote }}
+- name: STREAMY_SERVICE_DATABASE_USER
+  value: {{ $root.Values.database.user | quote }}
+- name: STREAMY_SERVICE_DATABASE_PASSWORD
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "streamy.database.secretName" $root }}
+      key: {{ $root.Values.database.auth.passwordKey }}
+- name: STREAMY_SERVICE_DATABASE_NAME
+  value: {{ include "streamy.database.moduleName" . | quote }}
+- name: STREAMY_SERVICE_DATABASE_SSLMODE
+  value: {{ $root.Values.database.sslmode | quote }}
+- name: STREAMY_SERVICE_DATABASE_MAXOPENCONNS
+  value: {{ $s.database.maxOpenConns | quote }}
+- name: STREAMY_SERVICE_DATABASE_MAXIDLECONNS
+  value: {{ $s.database.maxIdleConns | quote }}
+- name: STREAMY_SERVICE_NATS_URL
+  value: {{ include "streamy.nats.url" $root | quote }}
+- name: STREAMY_SERVICE_NATS_WORKERS
+  value: {{ $root.Values.microservices.bus.workers | quote }}
+- name: STREAMY_SERVICE_NATS_MAXATTEMPTS
+  value: {{ $root.Values.microservices.bus.maxAttempts | quote }}
+- name: STREAMY_SERVICE_NATS_MAXAGE
+  value: {{ $root.Values.microservices.bus.maxAge | quote }}
+- name: STREAMY_SERVICE_NATS_ACKWAIT
+  value: {{ $root.Values.microservices.bus.ackWait | quote }}
+- name: STREAMY_SERVICE_STORAGE_BACKEND
+  value: "s3"
+- name: STREAMY_SERVICE_STORAGE_S3_ENDPOINT
+  value: {{ include "streamy.storage.endpoint" $root | quote }}
+- name: STREAMY_SERVICE_STORAGE_S3_PUBLICENDPOINT
+  value: {{ include "streamy.storage.publicEndpoint" $root | quote }}
+- name: STREAMY_SERVICE_STORAGE_S3_ACCESSKEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "streamy.storage.secretName" $root }}
+      key: {{ $root.Values.storage.credentials.accessKeyKey }}
+- name: STREAMY_SERVICE_STORAGE_S3_SECRETKEY
+  valueFrom:
+    secretKeyRef:
+      name: {{ include "streamy.storage.secretName" $root }}
+      key: {{ $root.Values.storage.credentials.secretKeyKey }}
+- name: STREAMY_SERVICE_STORAGE_S3_BUCKET
+  value: {{ $root.Values.storage.bucket | quote }}
+- name: STREAMY_SERVICE_STORAGE_S3_REGION
+  value: {{ $root.Values.storage.region | quote }}
+- name: STREAMY_SERVICE_STORAGE_S3_USESSL
+  value: {{ $root.Values.storage.useSSL | quote }}
+- name: STREAMY_SERVICE_STORAGE_S3_PUBLICUSESSL
+  value: {{ $root.Values.storage.publicUseSSL | quote }}
+- name: STREAMY_SERVICE_STORAGE_S3_PUBLICBUCKET
+  value: {{ $root.Values.storage.publicBucket | quote }}
+- name: STREAMY_SERVICE_STORAGE_S3_PUBLICBASEURL
+  value: {{ include "streamy.storage.publicBaseURL" $root | quote }}
+# The buckets are provisioned by the chart (garage.bootstrap), not at start-up.
+- name: STREAMY_SERVICE_STORAGE_S3_ENSUREBUCKET
+  value: "false"
+{{- with include "streamy.valkey.address" $root }}
+- name: STREAMY_SERVICE_VALKEY_ADDRESS
+  value: {{ . | quote }}
+- name: STREAMY_SERVICE_VALKEY_DB
+  value: {{ $root.Values.valkey.db | quote }}
+{{- with $root.Values.valkey.auth.existingSecret }}
+- name: STREAMY_SERVICE_VALKEY_PASSWORD
+  valueFrom:
+    secretKeyRef:
+      name: {{ . }}
+      key: {{ $root.Values.valkey.auth.passwordKey }}
+{{- end }}
+{{- end }}
+{{- if eq .module "playback" }}
+{{- if include "streamy.valkey.address" $root }}
+# Live playback sessions are shared by every replica.
+- name: STREAMY_PLAYBACK_SESSIONS_STORE
+  value: valkey
+{{- else }}
+- name: STREAMY_PLAYBACK_SESSIONS_STORE
+  value: memory
+{{- end }}
+{{- end }}
+{{- if eq .module "auth" }}
+- name: STREAMY_AUTH_JWT_SECRETS_DIRECTORY
+  value: {{ $root.Values.auth.keys.mountPath | quote }}
+{{- end }}
+- name: STREAMY_SERVICE_AUTH_JWKSURL
+  value: {{ printf "http://%s:8080/auth/.well-known/jwks.json" (include "streamy.service.fullname" (dict "root" $root "module" "auth")) | quote }}
+{{- $portless := splitList " " (include "streamy.service.portless" $root) }}
+{{- range $peer := keys $root.Values.microservices.modules | sortAlpha }}
+{{- if not (has $peer $portless) }}
+- name: STREAMY_SERVICE_PEERS_{{ upper $peer }}
+  value: {{ printf "dns:///%s:9090" (include "streamy.service.grpcName" (dict "root" $root "module" $peer)) | quote }}
+{{- end }}
+{{- end }}
+{{ include "streamy.telemetry.env" (dict "root" $root "component" .module) }}
+{{- range $name, $value := $s.env }}
+- name: {{ $name }}
+  value: {{ tpl (toString $value) $root | quote }}
+{{- end }}
+{{- with $s.extraEnv }}
+{{ tpl (toYaml .) $root }}
+{{- end }}
 {{- end }}

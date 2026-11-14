@@ -1,8 +1,17 @@
 Streamy ({{ .Values.mode }}) is installed as release {{ .Release.Name }} in {{ .Release.Namespace }}.
 
 API:
+{{- if eq .Values.mode "monolith" }}
   kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "streamy.monolith.fullname" . }} 8080:{{ .Values.monolith.service.port }}
+{{- else }}
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "streamy.gateway.fullname" . }} 8080:{{ .Values.microservices.gateway.service.port }}
+{{- end }}
   curl http://localhost:8080/healthz
+{{- if eq .Values.mode "microservices" }}
+
+Every module runs as a service of its own behind the gateway, with events on
+NATS at {{ include "streamy.nats.url" . }}.
+{{- end }}
 {{- if .Values.garage.enabled }}
 
 Object store, Garage (presigned URLs are issued for {{ include "streamy.storage.publicEndpoint" . }}):

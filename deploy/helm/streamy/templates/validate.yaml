@@ -3,12 +3,36 @@
 {{- fail (printf "mode must be monolith or microservices, not %q" .Values.mode) }}
 {{- end }}
 {{- if eq .Values.mode "microservices" }}
-{{- fail "mode: microservices is not implemented yet; only mode: monolith can be deployed" }}
+{{- if ne .Values.storage.backend "s3" }}
+{{- fail "mode: microservices needs storage.backend s3: the local backend keeps media on one pod's disk, which no other service can read" }}
+{{- end }}
+{{- $_ := include "streamy.nats.url" . }}
+{{- $catalogue := list "auth" "users" "video" "transcode" "playback" "engagement" "comments" "playlists" "search" "feed" "notifications" "analytics" "recommendations" }}
+{{- range $catalogue }}
+{{- if not (hasKey $.Values.microservices.modules .) }}
+{{- fail (printf "microservices.modules.%s is missing: every module runs as a service (an empty map takes the defaults)" .) }}
+{{- end }}
+{{- end }}
+{{- range $module, $_ := .Values.microservices.modules }}
+{{- if not (has $module $catalogue) }}
+{{- fail (printf "microservices.modules.%s is not a module" $module) }}
+{{- end }}
+{{- end }}
+{{- $playback := include "streamy.service.settings" (dict "root" . "module" "playback") | fromYaml }}
+{{- if and (not (include "streamy.valkey.address" .)) (or $playback.autoscaling.enabled (gt (int $playback.replicaCount) 1)) }}
+{{- fail "more than one playback replica needs a shared Valkey for its live sessions: enable valkey or set valkey.address" }}
+{{- end }}
+{{- if not (has .Values.microservices.migrations.installHook (list "auto" "pre-install" "post-install")) }}
+{{- fail "microservices.migrations.installHook must be auto, pre-install or post-install" }}
+{{- end }}
+{{- if and .Values.postgresql.enabled (eq .Values.microservices.migrations.installHook "pre-install") }}
+{{- fail "microservices.migrations.installHook pre-install cannot work with the bundled PostgreSQL, which is created after pre-install hooks run; use auto" }}
+{{- end }}
 {{- end }}
 {{- if not (has .Values.storage.backend (list "s3" "local")) }}
 {{- fail (printf "storage.backend must be s3 or local, not %q" .Values.storage.backend) }}
 {{- end }}
-{{- if and (eq .Values.storage.backend "local") (gt (int .Values.monolith.replicaCount) 1) (not .Values.monolith.autoscaling.enabled) }}
+{{- if and (eq .Values.mode "monolith") (eq .Values.storage.backend "local") (gt (int .Values.monolith.replicaCount) 1) (not .Values.monolith.autoscaling.enabled) }}
 {{- fail "storage.backend local keeps media on one pod's disk; use s3 with more than one replica" }}
 {{- end }}
 {{- if not (has .Values.monolith.migrations.installHook (list "auto" "pre-install" "post-install")) }}
@@ -17,6 +41,6 @@
 {{- if and .Values.postgresql.enabled (eq .Values.monolith.migrations.installHook "pre-install") }}
 {{- fail "monolith.migrations.installHook pre-install cannot work with the bundled PostgreSQL, which is created after pre-install hooks run; use auto" }}
 {{- end }}
-{{- if and (not .Values.valkey.enabled) (not .Values.valkey.address) (or .Values.monolith.autoscaling.enabled (gt (int .Values.monolith.replicaCount) 1)) }}
+{{- if and (eq .Values.mode "monolith") (not .Values.valkey.enabled) (not .Values.valkey.address) (or .Values.monolith.autoscaling.enabled (gt (int .Values.monolith.replicaCount) 1)) }}
 {{- fail "more than one monolith replica needs a shared Valkey for playback's live sessions: enable valkey or set valkey.address" }}
 {{- end }}

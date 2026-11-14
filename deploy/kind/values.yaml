@@ -4,10 +4,13 @@
 # The NodePorts below are mapped to the same ports on 127.0.0.1 by the kind
 # config, so from the host:
 #
-#   API            http://localhost:8080
+#   API            http://localhost:8080 (the monolith, or the gateway)
 #   S3 (Garage)    http://localhost:9000
 #   Public images  http://localhost:9002
 #   Prometheus     http://localhost:9090
+#
+# The API is whichever build is installed: the monolith, or the micro-services
+# build's gateway. up.sh sets mode from MODE.
 mode: monolith
 
 monolith:
@@ -15,6 +18,12 @@ monolith:
   service:
     type: NodePort
     nodePort: 30080
+
+microservices:
+  gateway:
+    service:
+      type: NodePort
+      nodePort: 30080
 
 storage:
   # Presigned URLs are issued for localhost:9000, which reaches Garage from

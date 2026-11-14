@@ -1,0 +1,132 @@
+{{- /*
+Before any service rolls out: the per-module databases, then each module's
+migrations, as Job hooks in the phases the monolith's migration uses.
+*/ -}}
+{{- if and (eq .Values.mode "microservices") .Values.microservices.migrations.enabled }}
+{{- $mig := .Values.microservices.migrations }}
+{{- $installHook := $mig.installHook }}
+{{- if eq $installHook "auto" }}
+{{- $installHook = ternary "post-install" "pre-install" .Values.postgresql.enabled }}
+{{- end }}
+{{- $defaults := .Values.microservices.defaults }}
+{{- if .Values.postgresql.enabled }}
+# The bundled PostgreSQL creates its databases only when its data directory
+# is first initialised, so a release switched from the monolith, or given a
+# module later, would find a database missing. This creates whatever is
+# missing, every time; the init script's list stays the first-install path.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "streamy.componentName" (dict "root" . "component" "databases") }}
+  labels:
+    {{- include "streamy.labels" (dict "root" . "component" "databases") | nindent 4 }}
+  annotations:
+    helm.sh/hook: {{ $installHook }},pre-upgrade
+    helm.sh/hook-weight: "-1"
+    helm.sh/hook-delete-policy: before-hook-creation
+    {{- with $mig.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  backoffLimit: {{ $mig.backoffLimit }}
+  activeDeadlineSeconds: {{ $mig.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "streamy.selectorLabels" (dict "root" . "component" "databases") | nindent 8 }}
+    spec:
+      {{- include "streamy.imagePullSecrets" . | nindent 6 }}
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml $defaults.podSecurityContext | nindent 8 }}
+      initContainers:
+        {{- include "streamy.waitForDatabase" . | nindent 8 }}
+      containers:
+        - name: databases
+          image: {{ include "streamy.image" (dict "root" . "image" .Values.postgresql.image) }}
+          imagePullPolicy: {{ .Values.postgresql.image.pullPolicy }}
+          command:
+            - sh
+            - -c
+            - |
+              set -eu
+              for database in $DATABASES; do
+                if [ "$(psql -tAc "select 1 from pg_database where datname = '$database'")" != 1 ]; then
+                  psql -v ON_ERROR_STOP=1 -c "create database \"$database\""
+                  echo "created database $database"
+                fi
+              done
+          env:
+            - name: DATABASES
+              value: {{ include "streamy.database.names" . | quote }}
+            - name: PGHOST
+              value: {{ include "streamy.database.host" . | quote }}
+            - name: PGPORT
+              value: {{ include "streamy.database.port" . | quote }}
+            - name: PGUSER
+              value: {{ .Values.database.user | quote }}
+            - name: PGPASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "streamy.database.secretName" . }}
+                  key: {{ .Values.database.auth.passwordKey }}
+            # The maintenance database the bundled server always has.
+            - name: PGDATABASE
+              value: streamy
+          resources:
+            {{- toYaml $mig.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml $defaults.securityContext | nindent 12 }}
+{{- end }}
+{{- range $module := keys .Values.microservices.modules | sortAlpha }}
+{{- $ctx := dict "root" $ "module" $module }}
+{{- $s := include "streamy.service.settings" $ctx | fromYaml }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "streamy.service.fullname" $ctx | trunc 55 | trimSuffix "-" }}-migrate
+  labels:
+    {{- include "streamy.labels" (dict "root" $ "component" (printf "%s-migrate" $module)) | nindent 4 }}
+  annotations:
+    helm.sh/hook: {{ $installHook }},pre-upgrade
+    helm.sh/hook-weight: "0"
+    helm.sh/hook-delete-policy: before-hook-creation
+    {{- with $mig.annotations }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  backoffLimit: {{ $mig.backoffLimit }}
+  activeDeadlineSeconds: {{ $mig.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "streamy.selectorLabels" (dict "root" $ "component" (printf "%s-migrate" $module)) | nindent 8 }}
+    spec:
+      {{- include "streamy.imagePullSecrets" $ | nindent 6 }}
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml $s.podSecurityContext | nindent 8 }}
+      initContainers:
+        {{- include "streamy.waitForDatabase" $ | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "streamy.image" (dict "root" $ "image" $s.image) }}
+          imagePullPolicy: {{ $s.image.pullPolicy }}
+          args: ["migrate"]
+          env:
+            {{- include "streamy.service.env" (dict "root" $ "module" $module "settings" $s) | nindent 12 }}
+          resources:
+            {{- toYaml $mig.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml $s.securityContext | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+{{- end }}
+{{- end }}

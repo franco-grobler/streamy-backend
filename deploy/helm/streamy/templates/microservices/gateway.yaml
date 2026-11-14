@@ -1,0 +1,224 @@
+{{- /*
+The gateway: the micro-services build's one base URL, proxying each route to
+the service that owns it (internal/gateway).
+*/ -}}
+{{- if eq .Values.mode "microservices" }}
+{{- $g := .Values.microservices.gateway }}
+{{- $name := include "streamy.gateway.fullname" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "streamy.labels" (dict "root" . "component" "gateway") | nindent 4 }}
+spec:
+  {{- if not $g.autoscaling.enabled }}
+  replicas: {{ $g.replicaCount }}
+  {{- end }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      {{- include "streamy.selectorLabels" (dict "root" . "component" "gateway") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "streamy.selectorLabels" (dict "root" . "component" "gateway") | nindent 8 }}
+        streamy.io/architecture: {{ .Values.mode }}
+      {{- with $g.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- include "streamy.imagePullSecrets" . | nindent 6 }}
+      serviceAccountName: {{ include "streamy.services.serviceAccountName" . }}
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: {{ $g.terminationGracePeriodSeconds }}
+      securityContext:
+        {{- toYaml .Values.microservices.defaults.podSecurityContext | nindent 8 }}
+      containers:
+        - name: gateway
+          image: {{ include "streamy.image" (dict "root" . "image" $g.image) }}
+          imagePullPolicy: {{ $g.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: {{ $g.port }}
+              protocol: TCP
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            {{- with $g.goMemLimit }}
+            - name: GOMEMLIMIT
+              value: {{ . | quote }}
+            {{- end }}
+            - name: STREAMY_GATEWAY_SERVER_PORT
+              value: {{ $g.port | quote }}
+            - name: STREAMY_GATEWAY_TRANSPORT_MAXIDLECONNSPERHOST
+              value: {{ $g.maxIdleConnsPerHost | quote }}
+            {{- range $module := keys .Values.microservices.modules | sortAlpha }}
+            - name: STREAMY_GATEWAY_UPSTREAMS_{{ upper $module }}
+              value: {{ printf "http://%s:8080" (include "streamy.service.fullname" (dict "root" $ "module" $module)) | quote }}
+            {{- end }}
+            {{- include "streamy.telemetry.env" (dict "root" . "component" "gateway") | nindent 12 }}
+            {{- range $key, $value := $g.env }}
+            - name: {{ $key }}
+              value: {{ tpl (toString $value) $ | quote }}
+            {{- end }}
+            {{- with $g.extraEnv }}
+            {{- tpl (toYaml .) $ | nindent 12 }}
+            {{- end }}
+          {{- with $g.probes.liveness }}
+          livenessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $g.probes.readiness }}
+          readinessProbe:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $g.preStopSleepSeconds }}
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "{{ . }}"]
+          {{- end }}
+          resources:
+            {{- toYaml $g.resources | nindent 12 }}
+          securityContext:
+            {{- toYaml .Values.microservices.defaults.securityContext | nindent 12 }}
+      {{- with $g.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $g.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if $g.affinity }}
+      affinity:
+        {{- toYaml $g.affinity | nindent 8 }}
+      {{- else }}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    {{- include "streamy.selectorLabels" (dict "root" . "component" "gateway") | nindent 20 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "streamy.labels" (dict "root" . "component" "gateway") | nindent 4 }}
+  {{- with $g.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $g.service.type }}
+  selector:
+    {{- include "streamy.selectorLabels" (dict "root" . "component" "gateway") | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ $g.service.port }}
+      targetPort: http
+      protocol: TCP
+      {{- if and (eq $g.service.type "NodePort") $g.service.nodePort }}
+      nodePort: {{ $g.service.nodePort }}
+      {{- end }}
+{{- if $g.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "streamy.labels" (dict "root" . "component" "gateway") | nindent 4 }}
+  {{- with $g.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with $g.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with $g.ingress.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    {{- range $g.ingress.hosts }}
+    - host: {{ .host | quote }}
+      http:
+        paths:
+          {{- range .paths }}
+          - path: {{ .path }}
+            pathType: {{ .pathType }}
+            backend:
+              service:
+                name: {{ $name }}
+                port:
+                  name: http
+          {{- end }}
+    {{- end }}
+{{- end }}
+{{- if $g.autoscaling.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "streamy.labels" (dict "root" . "component" "gateway") | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ $name }}
+  minReplicas: {{ $g.autoscaling.minReplicas }}
+  maxReplicas: {{ $g.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ $g.autoscaling.targetCPUUtilizationPercentage }}
+    {{- with $g.autoscaling.targetMemoryUtilizationPercentage }}
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: {{ . }}
+    {{- end }}
+{{- end }}
+{{- if and $g.podDisruptionBudget.enabled (or $g.autoscaling.enabled (gt (int $g.replicaCount) 1)) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "streamy.labels" (dict "root" . "component" "gateway") | nindent 4 }}
+spec:
+  {{- if not (kindIs "invalid" $g.podDisruptionBudget.maxUnavailable) }}
+  maxUnavailable: {{ $g.podDisruptionBudget.maxUnavailable }}
+  {{- else }}
+  minAvailable: {{ $g.podDisruptionBudget.minAvailable }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "streamy.selectorLabels" (dict "root" . "component" "gateway") | nindent 6 }}
+{{- end }}
+{{- end }}

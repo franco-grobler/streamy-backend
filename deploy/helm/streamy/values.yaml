@@ -1,16 +1,16 @@
 # Streamy Helm chart values.
 #
-# The values are split three ways, so that the micro-services build can be
-# added later without moving anything that already exists:
+# The values are split three ways, so that the two builds share everything
+# they can:
 #
-#   - `mode` picks the build. Only `monolith` is implemented.
-#   - `monolith` (and, later, `microservices`) hold what is specific to a build:
-#     its workloads, images, replicas, probes and scaling.
+#   - `mode` picks the build: `monolith` or `microservices`.
+#   - `monolith` and `microservices` hold what is specific to a build: its
+#     workloads, images, replicas, probes and scaling.
 #   - Everything else (`auth`, `database`, `storage`, `telemetry` and the
 #     bundled infrastructure) is shared by both builds, so that the two are
 #     measured against identical dependencies.
 
-# -- The build to deploy: `monolith`, or (not yet implemented) `microservices`.
+# -- The build to deploy: `monolith`, or `microservices`.
 mode: monolith
 
 # -- Overrides for the generated resource names.
@@ -188,25 +188,255 @@ monolith:
     annotations: {}
 
 # =============================================================================
-# The micro-services build. Reserved: setting mode to microservices fails until
-# it is implemented. The intended shape, so that nothing above has to move:
-#
-#   microservices:
-#     defaults: {image: {}, resources: {}, probes: {}}   # merged into each
-#     modules:
-#       auth:  {enabled: true, replicaCount: 2, image: {repository: streamy-auth}}
-#       users: {...}                                       # one per module
-#     gateway: {...}                                       # path-prefix router
-#   nats:
-#     enabled: true                                        # JetStream bus
-#
-# Each module gets its own Deployment, migration hook and database (named by
-# database.perModule below), and reuses auth, storage and telemetry as is.
+# The micro-services build: a service per module, the gateway in front of them,
+# and NATS between them. See docs/design/microservices.md.
 # =============================================================================
-microservices: {}
+microservices:
+  # -- Settings every module's service starts from. `modules.<name>` is
+  # merged over them, so a module sets only what differs.
+  defaults:
+    image:
+      # -- The image is `<repositoryPrefix><module>` unless a module sets
+      # `image.repository`.
+      repositoryPrefix: streamy-
+      repository: ""
+      tag: dev
+      digest: ""
+      pullPolicy: IfNotPresent
+    replicaCount: 1
+    autoscaling:
+      enabled: false
+      minReplicas: 1
+      maxReplicas: 4
+      targetCPUUtilizationPercentage: 70
+      targetMemoryUtilizationPercentage: null
+    # -- Applies with more than one replica (or autoscaling); one replica
+    # with minAvailable 1 could never be drained.
+    podDisruptionBudget:
+      enabled: true
+      minAvailable: 1
+      maxUnavailable: null
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: "1"
+        memory: 512Mi
+    # -- GOMEMLIMIT, under the memory limit so the GC works harder before
+    # the kernel kills the process.
+    goMemLimit: 420MiB
+    # -- Each service's own pool. Thirteen of them share the server's
+    # max_connections, unlike the monolith's single pool.
+    database:
+      maxOpenConns: 10
+      maxIdleConns: 5
+    probes:
+      liveness:
+        httpGet:
+          path: /healthz
+          port: http
+        periodSeconds: 10
+        timeoutSeconds: 2
+        failureThreshold: 3
+      readiness:
+        httpGet:
+          path: /readyz
+          port: http
+        periodSeconds: 5
+        timeoutSeconds: 3
+        failureThreshold: 3
+      startup:
+        httpGet:
+          path: /healthz
+          port: http
+        periodSeconds: 2
+        failureThreshold: 30
+    env: {}
+    extraEnv: []
+    extraEnvFrom: []
+    podAnnotations: {}
+    podLabels: {}
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+    topologySpreadConstraints: []
+    terminationGracePeriodSeconds: 30
+    preStopSleepSeconds: 5
+    podSecurityContext:
+      runAsNonRoot: true
+      runAsUser: 65532
+      runAsGroup: 65532
+      fsGroup: 65532
+      seccompProfile:
+        type: RuntimeDefault
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop: ["ALL"]
+    tmpSizeLimit: 1Gi
 
+  # -- One entry per module: the catalogue, and what each changes from
+  # `defaults`. Every module must be listed.
+  modules:
+    auth:
+      # Argon2id holds `hasher.memory` (64 MiB) per hash in flight.
+      resources:
+        limits:
+          memory: 768Mi
+      goMemLimit: 640MiB
+    users: {}
+    video: {}
+    transcode:
+      # ffmpeg runs beside the Go process, in the same limits, as it does in
+      # the monolith.
+      resources:
+        requests:
+          cpu: 200m
+          memory: 128Mi
+        limits:
+          cpu: "2"
+          memory: 1Gi
+      goMemLimit: 256MiB
+      tmpSizeLimit: 2Gi
+    playback: {}
+    engagement: {}
+    comments: {}
+    playlists: {}
+    search: {}
+    feed: {}
+    notifications: {}
+    analytics: {}
+    recommendations: {}
+
+  # -- Each module's migration Job hook, as the monolith's (see its comments).
+  migrations:
+    enabled: true
+    installHook: auto
+    annotations: {}
+    backoffLimit: 6
+    activeDeadlineSeconds: 600
+    resources:
+      requests:
+        cpu: 20m
+        memory: 32Mi
+      limits:
+        memory: 256Mi
+
+  # -- The bus, as the monolith's `bus`: handlers at once per process,
+  # attempts before a dead letter, how long a stream keeps an event, and how
+  # long NATS waits on a handler before redelivering.
+  bus:
+    workers: 16
+    maxAttempts: 5
+    maxAge: 24h
+    ackWait: 30s
+
+  # -- How long a gRPC connection lives before the server asks the client to
+  # reconnect, so new replicas start receiving calls.
+  grpc:
+    maxConnectionAge: 1m
+    maxConnectionAgeGrace: 10s
+
+  # -- The services' ServiceAccount (one, shared).
+  serviceAccount:
+    create: true
+    name: ""
+    annotations: {}
+
+  # -- The edge: one base URL, proxying each route to its module.
+  gateway:
+    image:
+      repository: streamy-gateway
+      tag: dev
+      digest: ""
+      pullPolicy: IfNotPresent
+    replicaCount: 2
+    port: 8080
+    service:
+      type: ClusterIP
+      port: 8080
+      nodePort: null
+      annotations: {}
+    ingress:
+      enabled: false
+      className: ""
+      annotations: {}
+      hosts:
+        - host: streamy.local
+          paths:
+            - path: /
+              pathType: Prefix
+      tls: []
+    autoscaling:
+      enabled: false
+      minReplicas: 2
+      maxReplicas: 6
+      targetCPUUtilizationPercentage: 70
+      targetMemoryUtilizationPercentage: null
+    podDisruptionBudget:
+      enabled: true
+      minAvailable: 1
+      maxUnavailable: null
+    # -- Idle keep-alive connections the gateway holds to each service.
+    maxIdleConnsPerHost: 256
+    resources:
+      requests:
+        cpu: 50m
+        memory: 64Mi
+      limits:
+        cpu: "2"
+        memory: 512Mi
+    goMemLimit: 420MiB
+    probes:
+      liveness:
+        httpGet:
+          path: /healthz
+          port: http
+        periodSeconds: 10
+        timeoutSeconds: 2
+        failureThreshold: 3
+      readiness:
+        httpGet:
+          path: /readyz
+          port: http
+        periodSeconds: 5
+        timeoutSeconds: 2
+        failureThreshold: 3
+    env: {}
+    extraEnv: []
+    podAnnotations: {}
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+    terminationGracePeriodSeconds: 30
+    preStopSleepSeconds: 5
+
+# -- The micro-services build's broker: NATS with JetStream, which keeps each
+# module's events in a stream of its own. Rendered only in that mode.
 nats:
-  enabled: false
+  # -- Deploy the bundled NATS. Set false, and `url`, to use your own (it
+  # must have JetStream enabled).
+  enabled: true
+  url: ""
+  image:
+    repository: nats
+    tag: 2.15.2-alpine
+    digest: sha256:afae2fdbe2e326c65e1246cb83b9d05d319188734f3bd577ac8072daae78a10f
+    pullPolicy: IfNotPresent
+  persistence:
+    size: 2Gi
+    storageClass: ""
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 512Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
 
 # =============================================================================
 # Shared by both builds.
@@ -249,7 +479,8 @@ auth:
 database:
   # -- The monolith's database. Every module's schema lives in it.
   name: streamy_monolith
-  # -- Reserved for micro-services mode: the database each module gets.
+  # -- Micro-services mode: the database a module uses, by module. A module
+  # not listed gets `streamy_<module>`; the bundled PostgreSQL creates them.
   perModule: {}
   user: streamy
   # -- Used when postgresql.enabled is false.

@@ -12,7 +12,10 @@
 #   IMAGE_TAG     tag for the built images (dev-<commit>[-<timestamp>]); with
 #                 SKIP_BUILD, the already loaded tag to deploy
 #   SKIP_BUILD    1 to skip building and loading the images
-#   BUILD_ONLY    space separated subset of images to build: monolith key-replacer
+#   MODE          the build to install: monolith (default) or microservices
+#   BUILD_ONLY    space separated subset of images to build: monolith,
+#                 key-replacer, gateway and the modules (auth, users, ...);
+#                 by default, every image MODE needs
 #   HELM_TIMEOUT  how long Helm waits for the release (10m)
 set -euo pipefail
 
@@ -20,7 +23,17 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 require docker kind kubectl helm
 
-BUILD_ONLY="${BUILD_ONLY:-monolith key-replacer}"
+MODE="${MODE:-monolith}"
+MODULES="auth users video transcode playback engagement comments playlists search feed notifications analytics recommendations"
+case "$MODE" in
+monolith) default_images="monolith key-replacer" ;;
+microservices) default_images="key-replacer gateway $MODULES" ;;
+*)
+	echo "MODE must be monolith or microservices, not '$MODE'" >&2
+	exit 1
+	;;
+esac
+BUILD_ONLY="${BUILD_ONLY:-$default_images}"
 if [ "${SKIP_BUILD:-0}" = 1 ] && [ -z "${IMAGE_TAG:-}" ]; then
 	echo "SKIP_BUILD=1 needs IMAGE_TAG, the tag already loaded into kind" >&2
 	exit 1
@@ -47,6 +60,19 @@ for image in $BUILD_ONLY; do
 		build_args=(--build-arg "MODULE=key-replacer")
 		helm_images+=(--set "auth.keyReplacer.image.tag=$IMAGE_TAG")
 		;;
+	gateway)
+		containerfile="$REPO_ROOT/deploy/service/Containerfile"
+		build_args=(--build-arg "MODULE=gateway")
+		helm_images+=(--set "microservices.gateway.image.tag=$IMAGE_TAG")
+		;;
+	auth | users | video | transcode | playback | engagement | comments | playlists | search | feed | notifications | analytics | recommendations)
+		containerfile="$REPO_ROOT/deploy/service/Containerfile"
+		build_args=(--build-arg "MODULE=$image")
+		if [ "$image" = transcode ]; then
+			build_args+=(--build-arg "FFMPEG=yes")
+		fi
+		helm_images+=(--set "microservices.modules.$image.image.tag=$IMAGE_TAG")
+		;;
 	*)
 		echo "unknown image '$image' in BUILD_ONLY" >&2
 		exit 1
@@ -66,6 +92,7 @@ helm upgrade --install "$RELEASE" "$REPO_ROOT/deploy/helm/streamy" \
 	--kube-context "$KUBE_CONTEXT" \
 	--namespace "$NAMESPACE" --create-namespace \
 	--values "$REPO_ROOT/deploy/kind/values.yaml" \
+	--set "mode=$MODE" \
 	"${helm_images[@]}" \
 	--wait --wait-for-jobs --timeout "${HELM_TIMEOUT:-10m}" \
 	"$@"

@@ -1,10 +1,12 @@
 # streamy Helm chart
 
 Deploys Streamy and everything it runs against: PostgreSQL, Garage, Valkey, an
-OpenTelemetry collector and Prometheus. Only the **monolith** build is
-implemented (`mode: monolith`). The values are laid out so the micro-services
-build can be added next to it without moving anything (see
-[Values layout](#values-layout)).
+OpenTelemetry collector and Prometheus. `mode` picks the build: the **monolith**
+(`mode: monolith`, the default), or the **micro-services** build
+(`mode: microservices`, see
+[The micro-services build](#the-micro-services-build)). Both run against the
+same bundled infrastructure, configured by the same keys, so that the two are
+measured against identical dependencies.
 
 For the local kind setup and the load tests, start with
 [deploy/README.md](../../README.md). This page covers what the chart deploys,
@@ -12,20 +14,24 @@ and why.
 
 ## What it deploys
 
-| Component      | Kind                         | Notes                                                                |
-| -------------- | ---------------------------- | -------------------------------------------------------------------- |
-| monolith       | Deployment, Service          | `monolith serve`, every module on one port. Optional Ingress and HPA |
-| migrations     | Job (Helm hook)              | `monolith migrate`, before every rollout                             |
-| key replacer   | Deployment (1 replica)       | Writes and rotates the JWT signing keys                              |
-| signing keys   | PersistentVolumeClaim        | Shared by the key replacer (read-write) and the monolith (read-only) |
-| PostgreSQL     | StatefulSet, Services        | Official `postgres` image, 17.x. One database, a schema per module   |
-| Garage         | StatefulSet, Services        | S3 store, one node, two buckets; see [Object storage](#object-storage) |
-| Valkey         | Deployment (1), Service      | Shared live state, no persistence; see [Valkey](#valkey)             |
-| bootstrap      | Job (Helm hook)              | Gives Garage its layout, key and buckets; opens the public bucket    |
-| OTel collector | Deployment, ConfigMap        | `config/otel/collector-config.yaml`, the file Compose uses           |
-| Prometheus     | Deployment, PVC, ConfigMap   | Scrapes the collector; accepts k6 results over remote write          |
-| credentials    | Secrets (Helm hooks)         | Generated once and kept, or supplied                                 |
-| disruption     | PodDisruptionBudget          | Keeps one monolith replica up through node drains                    |
+| Component      | Kind                       | Notes                                                                  |
+| -------------- | -------------------------- | ---------------------------------------------------------------------- |
+| monolith       | Deployment, Service        | `monolith serve`, every module on one port. Optional Ingress and HPA   |
+| migrations     | Job (Helm hook)            | `monolith migrate`, before every rollout                               |
+| key replacer   | Deployment (1 replica)     | Writes and rotates the JWT signing keys                                |
+| signing keys   | PersistentVolumeClaim      | Shared by the key replacer (read-write) and the monolith (read-only)   |
+| PostgreSQL     | StatefulSet, Services      | Official `postgres` image, 17.x. One database, a schema per module     |
+| Garage         | StatefulSet, Services      | S3 store, one node, two buckets; see [Object storage](#object-storage) |
+| Valkey         | Deployment (1), Service    | Shared live state, no persistence; see [Valkey](#valkey)               |
+| bootstrap      | Job (Helm hook)            | Gives Garage its layout, key and buckets; opens the public bucket      |
+| OTel collector | Deployment, ConfigMap      | `config/otel/collector-config.yaml`, the file Compose uses             |
+| Prometheus     | Deployment, PVC, ConfigMap | Scrapes the collector; accepts k6 results over remote write            |
+| credentials    | Secrets (Helm hooks)       | Generated once and kept, or supplied                                   |
+| disruption     | PodDisruptionBudget        | Keeps one monolith replica up through node drains                      |
+
+That is `mode: monolith`. `mode: microservices` deploys, in place of the
+monolith and its migration, a service per module, the gateway and NATS; see
+[The micro-services build](#the-micro-services-build).
 
 Every bundled component can be switched off (`postgresql.enabled`,
 `garage.enabled`, `valkey.enabled`, `otelCollector.enabled`,
@@ -44,25 +50,25 @@ helm upgrade --install streamy deploy/helm/streamy \
 
 ## Configuration the monolith receives
 
-The monolith reads `config/monolith.yaml` from its image and the chart
-overrides it with `STREAMY_MONOLITH_*` environment variables, built in one
-helper (`streamy.monolith.env`) that the Deployment and the migration Job
-share, so the two can never disagree about which database they use.
+The monolith reads `config/monolith.yaml` from its image and the chart overrides
+it with `STREAMY_MONOLITH_*` environment variables, built in one helper
+(`streamy.monolith.env`) that the Deployment and the migration Job share, so the
+two can never disagree about which database they use.
 
-| Values                                      | Becomes                                              |
-| ------------------------------------------- | ---------------------------------------------------- |
-| `monolith.port`                             | `server.port`                                        |
-| `database.*`, the generated password        | `database.host/port/user/password/name/sslmode`      |
-| `database.maxOpenConns`, `maxIdleConns`     | `database.maxOpenConns/maxIdleConns`                 |
-| `storage.backend`                           | `storage.backend` (`s3` by default here)             |
-| `storage.*`, Garage's address and keys      | `storage.s3.*`; `ensureBucket` is always false       |
-| `storage.local.*`                           | `storage.local.*`, when `backend: local`             |
-| `monolith.bus.*`                            | `bus.workers/buffer/maxAttempts`                     |
-| `valkey.address`, or the bundled Service    | `valkey.address/db/password`                         |
-| a Valkey being configured                   | `STREAMY_PLAYBACK_SESSIONS_STORE=valkey`, else memory |
-| `auth.keys.mountPath`                       | `STREAMY_AUTH_JWT_SECRETS_DIRECTORY`                 |
-| `telemetry.*`                               | `OTEL_EXPORTER_OTLP_*`, `OTEL_RESOURCE_ATTRIBUTES`   |
-| `monolith.env`, `extraEnv`, `extraEnvFrom`  | anything else                                        |
+| Values                                     | Becomes                                               |
+| ------------------------------------------ | ----------------------------------------------------- |
+| `monolith.port`                            | `server.port`                                         |
+| `database.*`, the generated password       | `database.host/port/user/password/name/sslmode`       |
+| `database.maxOpenConns`, `maxIdleConns`    | `database.maxOpenConns/maxIdleConns`                  |
+| `storage.backend`                          | `storage.backend` (`s3` by default here)              |
+| `storage.*`, Garage's address and keys     | `storage.s3.*`; `ensureBucket` is always false        |
+| `storage.local.*`                          | `storage.local.*`, when `backend: local`              |
+| `monolith.bus.*`                           | `bus.workers/buffer/maxAttempts`                      |
+| `valkey.address`, or the bundled Service   | `valkey.address/db/password`                          |
+| a Valkey being configured                  | `STREAMY_PLAYBACK_SESSIONS_STORE=valkey`, else memory |
+| `auth.keys.mountPath`                      | `STREAMY_AUTH_JWT_SECRETS_DIRECTORY`                  |
+| `telemetry.*`                              | `OTEL_EXPORTER_OTLP_*`, `OTEL_RESOURCE_ATTRIBUTES`    |
+| `monolith.env`, `extraEnv`, `extraEnvFrom` | anything else                                         |
 
 Note that the monolith's own default storage backend is `local`; the chart
 defaults to `s3`, which is what the experiments use.
@@ -85,22 +91,22 @@ keep changing.
 
 The chart answers that with **one shared volume and one writer**:
 
-- A PersistentVolumeClaim (`auth.keys.persistence`) holds the directory. The
-  key replacer is its only writer: a single-replica Deployment with the
-  `Recreate` strategy, so even an upgrade never runs two of them.
-- Every monolith replica mounts it read-only, and re-reads it periodically,
-  so a rotated key reaches every replica without a restart.
+- A PersistentVolumeClaim (`auth.keys.persistence`) holds the directory. The key
+  replacer is its only writer: a single-replica Deployment with the `Recreate`
+  strategy, so even an upgrade never runs two of them.
+- Every monolith replica mounts it read-only, and re-reads it periodically, so a
+  rotated key reaches every replica without a restart.
 - Each monolith pod has a `wait-for-signing-key` init container that blocks
-  until a key exists (up to `auth.keys.waitTimeoutSeconds`). On a fresh
-  install the replacer writes the first key within seconds of starting, so
-  this only ever waits for that; it never writes a key itself, which keeps the
+  until a key exists (up to `auth.keys.waitTimeoutSeconds`). On a fresh install
+  the replacer writes the first key within seconds of starting, so this only
+  ever waits for that; it never writes a key itself, which keeps the
   single-writer rule and the replacer's retention count meaningful.
 
 Alternatives considered and rejected: an init container running
-`key-replacer -once` in every pod adds a key per pod start, so a rolling
-restart of a few replicas would push still-valid keys out of the retention
-window; a Secret per key would need the replacer to talk to the Kubernetes API
-and a restart (or a projected-volume refresh delay) to propagate.
+`key-replacer -once` in every pod adds a key per pod start, so a rolling restart
+of a few replicas would push still-valid keys out of the retention window; a
+Secret per key would need the replacer to talk to the Kubernetes API and a
+restart (or a projected-volume refresh delay) to propagate.
 
 **Access modes.** `ReadWriteOnce` (the default) is enough when every pod that
 mounts the claim is on one node, which is the case on kind and on any
@@ -121,18 +127,18 @@ volume and stay Pending.
 
 ## Migrations and hook ordering
 
-`monolith migrate` runs as a Job hook before new pods roll out: on every
-upgrade it is a `pre-upgrade` hook. On the **first install** it depends on
-where the database is:
+`monolith migrate` runs as a Job hook before new pods roll out: on every upgrade
+it is a `pre-upgrade` hook. On the **first install** it depends on where the
+database is:
 
 - **External database** (`postgresql.enabled: false`): `pre-install`. Nothing
   starts before the schema exists.
 - **Bundled PostgreSQL**: `post-install`, because pre-install hooks run before
   any release resource is created, PostgreSQL included, so a pre-install
-  migration would wait for a database that cannot appear. The monolith pods
-  are created alongside PostgreSQL, wait for it in their `wait-for-database`
-  init container, and the migration runs as soon as the release is up. The
-  only window this leaves is on that first install, before any data exists.
+  migration would wait for a database that cannot appear. The monolith pods are
+  created alongside PostgreSQL, wait for it in their `wait-for-database` init
+  container, and the migration runs as soon as the release is up. The only
+  window this leaves is on that first install, before any data exists.
 
 `monolith.migrations.installHook` overrides `auto`. The database and storage
 credential Secrets are themselves `pre-install,pre-upgrade` hooks (weight -20),
@@ -145,9 +151,9 @@ Delete the namespace to start from nothing.
 **Under Argo CD** this ordering does not hold. Argo CD maps Helm's hooks onto
 its own sync phases and has no install or upgrade of its own, so it turns any
 `pre-` hook, `pre-upgrade` included, into a PreSync hook: the migration would
-run before anything else exists and wait in `wait-for-database` for a
-PostgreSQL that is only created once it finishes. Give the Job Argo CD's own
-hook, which takes precedence over Helm's:
+run before anything else exists and wait in `wait-for-database` for a PostgreSQL
+that is only created once it finishes. Give the Job Argo CD's own hook, which
+takes precedence over Helm's:
 
 ```yaml
 monolith:
@@ -157,13 +163,13 @@ monolith:
       argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
 ```
 
-It then runs once everything else is healthy, on install and on every sync.
-On an upgrade that means the new pods start before the migration finishes;
-their readiness asks only that the database answers, so a release whose code
-needs the new schema can fail requests for the seconds the migration takes.
+It then runs once everything else is healthy, on install and on every sync. On
+an upgrade that means the new pods start before the migration finishes; their
+readiness asks only that the database answers, so a release whose code needs the
+new schema can fail requests for the seconds the migration takes.
 
-The migration Job is kept after it succeeds, until the next release replaces
-it, so its log can be read:
+The migration Job is kept after it succeeds, until the next release replaces it,
+so its log can be read:
 
 ```sh
 kubectl -n streamy logs job/streamy-monolith-migrate
@@ -173,20 +179,20 @@ kubectl -n streamy logs job/streamy-monolith-migrate
 
 The store is **Garage**, a single node (`garage.*`), with two buckets:
 
-| Bucket                                  | Holds                                         | Read through                    |
-| --------------------------------------- | --------------------------------------------- | ------------------------------- |
-| `storage.bucket` (`streamy`)            | `source/`, `renditions/`, `captions/`         | Presigned URLs only             |
+| Bucket                                    | Holds                                           | Read through                        |
+| ----------------------------------------- | ----------------------------------------------- | ----------------------------------- |
+| `storage.bucket` (`streamy`)              | `source/`, `renditions/`, `captions/`           | Presigned URLs only                 |
 | `storage.publicBucket` (`streamy-public`) | `images/`: thumbnails, storyboards, channel art | Garage's website endpoint, unsigned |
 
-Images are public and cacheable (storage.md, "Images: public"); nothing else
-may be read without a signature. Garage can make a whole bucket public, through
-its website endpoint, but not a prefix of one, so the public prefix is its own
+Images are public and cacheable (storage.md, "Images: public"); nothing else may
+be read without a signature. Garage can make a whole bucket public, through its
+website endpoint, but not a prefix of one, so the public prefix is its own
 bucket. The monolith's S3 store (`pkg/blob`) puts every key under `images/` in
 the public bucket and everything else in the private one, so the modules still
 see one store.
 
-The bootstrap Job (`deploy/garage/bootstrap.sh`, a post-install and
-post-upgrade hook) talks to Garage's admin API, and every step is idempotent:
+The bootstrap Job (`deploy/garage/bootstrap.sh`, a post-install and post-upgrade
+hook) talks to Garage's admin API, and every step is idempotent:
 
 1. waits for the node, and gives it a layout the first time (`garage.capacity`);
 2. imports the access key from the storage Secret;
@@ -194,28 +200,28 @@ post-upgrade hook) talks to Garage's admin API, and every step is idempotent:
 4. turns on website access for the public bucket, and gives it an alias for
    every host clients read it by.
 
-The website endpoint picks a bucket by the request's `Host`, port aside, so
-the public bucket answers to the host in `storage.publicBaseURL`, the
-in-cluster Service (`streamy-garage`), and `storage.publicHosts`. A request
-under any other host, or for the private bucket, is a 404; an unsigned request
-to the S3 API is a 403.
+The website endpoint picks a bucket by the request's `Host`, port aside, so the
+public bucket answers to the host in `storage.publicBaseURL`, the in-cluster
+Service (`streamy-garage`), and `storage.publicHosts`. A request under any other
+host, or for the private bucket, is a 404; an unsigned request to the S3 API is
+a 403.
 
-Garage needs keys in its own shapes: an access key of `GK` and 24 hex digits,
-a secret of 64 hex digits. Generated ones are; supplied ones
+Garage needs keys in its own shapes: an access key of `GK` and 24 hex digits, a
+secret of 64 hex digits. Generated ones are; supplied ones
 (`storage.credentials`) must be, or the bootstrap Job fails saying so. Its RPC
-secret and admin token are generated into their own Secret
-(`streamy-garage`), or read from `garage.auth.existingSecret` (keys `rpcSecret`,
-64 hex digits, and `adminToken`).
+secret and admin token are generated into their own Secret (`streamy-garage`),
+or read from `garage.auth.existingSecret` (keys `rpcSecret`, 64 hex digits, and
+`adminToken`).
 
 **Under Argo CD**, set all three existing secrets (`database.auth`,
-`storage.credentials`, `garage.auth`). Generated values are kept across
-upgrades by looking up the Secret already in the cluster, and Argo CD renders
-the chart without cluster access, so there they would change on every sync,
-away from what PostgreSQL and Garage were first set up with.
+`storage.credentials`, `garage.auth`). Generated values are kept across upgrades
+by looking up the Secret already in the cluster, and Argo CD renders the chart
+without cluster access, so there they would change on every sync, away from what
+PostgreSQL and Garage were first set up with.
 
-The image is the upstream `dxflrs/garage`, pinned by digest. It has no shell,
-so the bootstrap Job runs in `curlimages/curl`, also pinned. CI and
-`just test-s3` run the same release binary on the host (`deploy/garage/dev.sh`).
+The image is the upstream `dxflrs/garage`, pinned by digest. It has no shell, so
+the bootstrap Job runs in `curlimages/curl`, also pinned. CI and `just test-s3`
+run the same release binary on the host (`deploy/garage/dev.sh`).
 
 ### Public endpoint
 
@@ -226,17 +232,16 @@ URLs for `storage.publicEndpoint`, with `storage.publicUseSSL` for its scheme.
 Public images are linked at `storage.publicBaseURL` instead.
 
 - On kind, `deploy/kind/values.yaml` sets `publicEndpoint: localhost:9000` and
-  `publicBaseURL: http://localhost:9002`, which the kind config maps to
-  Garage's S3 and website NodePorts, so a browser, curl or k6 on the host can
-  use the URLs directly. Without the port mappings,
-  `kubectl -n streamy port-forward svc/streamy-garage 9000:3900 9002:3902`
-  gives the same addresses.
+  `publicBaseURL: http://localhost:9002`, which the kind config maps to Garage's
+  S3 and website NodePorts, so a browser, curl or k6 on the host can use the
+  URLs directly. Without the port mappings,
+  `kubectl -n streamy port-forward svc/streamy-garage 9000:3900 9002:3902` gives
+  the same addresses.
 - Inside the cluster `localhost:9000` is the pod itself, so the in-cluster k6
   Job sends presigned requests to `http://streamy-garage:3900` instead and sets
   the `Host` header to the signed one (`STORAGE_ENDPOINT_OVERRIDE`, see
-  `loadtest/README.md`). Garage validates the signature against the Host
-  header, so this is accepted, and a plain request to the rewritten URL is
-  refused.
+  `loadtest/README.md`). Garage validates the signature against the Host header,
+  so this is accepted, and a plain request to the rewritten URL is refused.
 - On a real cluster, set `publicEndpoint` to the externally reachable name of
   the S3 API and `publicBaseURL` to that of the website endpoint (an Ingress or
   LoadBalancer in front of each, or a real S3 and CDN), with
@@ -244,49 +249,85 @@ Public images are linked at `storage.publicBaseURL` instead.
 
 ## Valkey
 
-Playback keeps every open session's live state (last heartbeat, position,
-watch time, what the next flush owes the database) in Valkey, so that the
-replicas behind the Service, which each receive some of a session's
-heartbeats, apply them to one state atomically (see the live session state
-section of `docs/design/playback.md`). The chart bundles one Valkey
-(`valkey/valkey:8.1.4-alpine`, pinned by digest) and points the monolith at
-it; `valkey.address` points it at your own instead, with
+Playback keeps every open session's live state (last heartbeat, position, watch
+time, what the next flush owes the database) in Valkey, so that the replicas
+behind the Service, which each receive some of a session's heartbeats, apply
+them to one state atomically (see the live session state section of
+`docs/design/playback.md`). The chart bundles one Valkey
+(`valkey/valkey:8.1.4-alpine`, pinned by digest) and points the monolith at it;
+`valkey.address` points it at your own instead, with
 `valkey.auth.existingSecret` for a password.
 
 It is a Deployment with one replica, recreated rather than rolled, and no
-volume: Valkey holds nothing PostgreSQL cannot rebuild. A session it loses,
-on a restart or after its TTL, is reseeded from the database on its next
-heartbeat; only what changed since the last flush (a second or so of watch
-time) is lost. It runs with `maxmemory-policy noeviction`, so a full Valkey
-refuses writes rather than silently dropping what the database is owed;
-size `valkey.maxmemory` for the concurrent sessions you expect (well under
-1 KiB each).
+volume: Valkey holds nothing PostgreSQL cannot rebuild. A session it loses, on a
+restart or after its TTL, is reseeded from the database on its next heartbeat;
+only what changed since the last flush (a second or so of watch time) is lost.
+It runs with `maxmemory-policy noeviction`, so a full Valkey refuses writes
+rather than silently dropping what the database is owed; size `valkey.maxmemory`
+for the concurrent sessions you expect (well under 1 KiB each).
 
-The release refuses to render more than one monolith replica (or the
-autoscaler) with neither the bundled Valkey nor `valkey.address`: replicas
-each holding their own sessions miscount watch time. The monolith's
-readiness includes Valkey when one is configured.
+The release refuses to render more than one monolith replica (or the autoscaler)
+with neither the bundled Valkey nor `valkey.address`: replicas each holding
+their own sessions miscount watch time. The monolith's readiness includes Valkey
+when one is configured.
+
+## The micro-services build
+
+`mode: microservices` deploys each module as a service of its own
+(`cmd/<module>`, built from `deploy/service/Containerfile`), the gateway in
+front of them, and NATS between them. Everything else is the monolith's: the
+same PostgreSQL server, Garage, Valkey, collector, Prometheus and signing keys.
+
+| Component  | Kind                                  | Notes                                                                 |
+| ---------- | ------------------------------------- | --------------------------------------------------------------------- |
+| a service  | Deployment, Service, headless Service | One per module, `streamy-<module>`. HTTP on 8080; its port on 9090    |
+| gateway    | Deployment, Service                   | The API: every route proxied to its module. Optional Ingress and HPA  |
+| NATS       | StatefulSet, Service, PVC             | JetStream: each module's events in a stream of its own                |
+| databases  | Job (Helm hook, weight -1)            | Creates any missing `streamy_<module>` database on the bundled server |
+| migrations | Job per module (Helm hook, weight 0)  | `<module> migrate`, against its own database, before every rollout    |
+
+A service's settings are `microservices.defaults` with
+`microservices.modules.<name>` merged over them, so a module sets only what
+differs (transcode, for one, gets more CPU, memory and scratch space for
+ffmpeg). Every module must be listed; an empty map takes the defaults. Each
+reaches the others' ports on their headless Service
+(`dns:///<release>-<module>-grpc:9090`), so its gRPC client balances over every
+replica rather than holding one connection to one pod, and verifies tokens
+against auth's published key set. Only auth mounts the signing keys.
+
+The bundled PostgreSQL creates databases only when its data directory is first
+initialised, so the databases Job creates whatever is missing on every install
+and upgrade: a release switched from the monolith works without a new volume.
+`database.perModule` renames a module's database.
+
+The mode refuses `storage.backend: local` (no other service could read one pod's
+disk), more than one playback replica without Valkey, and a missing broker
+(`nats.enabled: false` with no `nats.url`).
+
+On kind, `MODE=microservices deploy/kind/up.sh` builds every service and the
+gateway, and the gateway takes the NodePort the monolith uses, so
+`localhost:8080` is the API whichever build is installed.
 
 ## Values layout
 
 ```yaml
-mode: monolith              # or, later, microservices
-monolith: {...}             # what only the monolith build has
-microservices: {}           # reserved; setting mode: microservices fails
-nats: {enabled: false}      # reserved, for the micro-services event bus
-auth: {...}                 # shared by both builds
-database: {...}             #   database.perModule reserved for per-module DBs
-storage: {...}
-telemetry: {...}
-postgresql/garage/valkey/otelCollector/prometheus: {...}  # bundled infrastructure
+mode: monolith # or microservices
+monolith: { ... } # what only the monolith build has
+microservices: # what only the micro-services build has
+  defaults: { ... } #   merged under every module
+  modules: { auth: {}, ... } #   one per module
+  gateway: { ... }
+  bus: { ... } #   the monolith's bus settings, for NATS
+nats: { ... } # the micro-services build's broker
+auth: { ... } # shared by both builds
+database: { ... } #   database.perModule names the per-module DBs
+storage: { ... }
+telemetry: { ... }
+postgresql/garage/valkey/otelCollector/prometheus: { ... } # bundled infrastructure
 ```
 
-Everything a build shares with the other sits outside its own block, so the
-micro-services mode can add `microservices.modules.<name>` (one Deployment,
-Service and migration hook per module, with defaults merged in) and `nats`
-without changing any existing key. The PostgreSQL StatefulSet already creates
-its databases from `STREAMY_DATABASES` with the same init script Compose uses,
-so per-module databases only need `database.perModule` filled in.
+Everything a build shares with the other sits outside its own block, so the two
+are configured, and measured, against the same dependencies.
 
 ## Checking the chart
 
@@ -295,4 +336,4 @@ devbox run -- just helm-check
 ```
 
 lints both charts and validates the rendered manifests with
-`kubeconform -strict`, with the default and the kind values.
+`kubeconform -strict`, with the default and the kind values, in both modes.

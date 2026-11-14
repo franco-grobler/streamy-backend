@@ -338,7 +338,7 @@ jobs:
           kubeconform -v
 
       # `just helm-check`: the chart with its defaults and with the kind
-      # values, and the load test chart.
+      # values, in both modes, and the load test chart.
       - name: helm lint
         run: helm lint deploy/helm/streamy deploy/helm/streamy-loadtest
       - name: kubeconform
@@ -346,6 +346,8 @@ jobs:
           set -o pipefail
           helm template streamy deploy/helm/streamy | kubeconform -strict -summary
           helm template streamy deploy/helm/streamy -f deploy/kind/values.yaml | kubeconform -strict -summary
+          helm template streamy deploy/helm/streamy --set mode=microservices | kubeconform -strict -summary
+          helm template streamy deploy/helm/streamy -f deploy/kind/values.yaml --set mode=microservices | kubeconform -strict -summary
           helm template streamy-loadtest deploy/helm/streamy-loadtest | kubeconform -strict -summary
 
   k6:
