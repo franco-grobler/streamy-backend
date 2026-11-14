@@ -332,7 +332,7 @@ values the application tier gets:
 |                        | Monolith (`monolith.*`)                        | Micro-services (`microservices.*`)                                                                       |
 | ---------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
 | Replicas               | 2                                              | 1 per module, 2 gateways                                                                                 |
-| CPU / memory limits    | 2 CPU / 1Gi each: 4 CPU, 2Gi                   | 1 CPU / 512Mi per service (transcode 2 CPU / 1Gi, auth 768Mi), gateways 2 CPU / 512Mi: about 18 CPU, 8Gi |
+| CPU / memory limits    | 2 CPU / 1Gi each: 4 CPU, 2Gi                   | 1 CPU / 512Mi per service (transcode 2 CPU / 1Gi, auth 2 CPU / 768Mi), gateways 2 CPU / 512Mi: about 19 CPU, 8Gi |
 | Event handlers at once | 16 per replica: 32                             | 8 per service: 104                                                                                       |
 | Database connections   | 50 per replica: 100                            | 12 per service: 156, plus each relay's listener                                                          |
 | Concurrent encodes     | `transcode.workers.concurrency` per replica: 2 | the same, per transcode replica: 1                                                                       |
