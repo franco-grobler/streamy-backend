@@ -9,7 +9,12 @@ target:
   release: streamy
   # -- Namespace of that release. Empty is this release's namespace.
   namespace: ""
-  # -- The API. Empty is http://<release>-monolith.<namespace>:8080.
+  # -- The build that release runs: monolith or microservices. It picks the
+  # default API below, and is the ARCHITECTURE every metric is tagged with
+  # unless env sets one.
+  mode: monolith
+  # -- The API. Empty is the release's own: http://<release>-monolith.<namespace>:8080,
+  # or http://<release>-gateway.<namespace>:8080 for microservices.
   baseURL: ""
   # -- Where presigned URLs are sent, keeping their signed Host header. Empty
   # is http://<release>-garage.<namespace>:3900. Set to "-" to disable, when

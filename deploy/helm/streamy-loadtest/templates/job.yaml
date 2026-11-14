@@ -1,6 +1,10 @@
 {{- $ns := include "loadtest.targetNamespace" . }}
 {{- $release := .Values.target.release }}
-{{- $baseURL := default (printf "http://%s-monolith.%s:8080" $release $ns) .Values.target.baseURL }}
+{{- if not (has .Values.target.mode (list "monolith" "microservices")) }}
+{{- fail (printf "target.mode must be monolith or microservices, not %q" .Values.target.mode) }}
+{{- end }}
+{{- $api := ternary "monolith" "gateway" (eq .Values.target.mode "monolith") }}
+{{- $baseURL := default (printf "http://%s-%s.%s:8080" $release $api $ns) .Values.target.baseURL }}
 {{- $storage := default (printf "http://%s-garage.%s:3900" $release $ns) .Values.target.storageEndpoint }}
 {{- $promURL := default (printf "http://%s-prometheus.%s:9090/api/v1/write" $release $ns) .Values.prometheus.url }}
 {{- $image := ternary (printf "%s:%s@%s" .Values.image.repository .Values.image.tag .Values.image.digest) (printf "%s:%s" .Values.image.repository .Values.image.tag) (not (empty .Values.image.digest)) }}
@@ -63,6 +67,10 @@ spec:
             {{- end }}
             - name: PROFILE
               value: {{ .Values.profile | quote }}
+            {{- if not (hasKey .Values.env "ARCHITECTURE") }}
+            - name: ARCHITECTURE
+              value: {{ .Values.target.mode | quote }}
+            {{- end }}
             {{- with .Values.scenarios }}
             - name: SCENARIOS
               value: {{ . | quote }}

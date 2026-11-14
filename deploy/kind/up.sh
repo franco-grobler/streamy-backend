@@ -87,6 +87,26 @@ for image in $BUILD_ONLY; do
 	fi
 done
 
+# Switching an installed release between builds moves the API's NodePort from
+# one Service to another (the monolith's to the gateway's, or back). Helm
+# creates the new Service before it deletes the old one, and Kubernetes
+# refuses a port that is still allocated, so the old Service gives it up
+# first. It is deleted by the upgrade either way.
+case "$RELEASE" in
+*streamy*) fullname="$RELEASE" ;;
+*) fullname="$RELEASE-streamy" ;;
+esac
+case "$MODE" in
+monolith) old_api="$fullname-gateway" ;;
+*) old_api="$fullname-monolith" ;;
+esac
+if kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" get service "$old_api" \
+	-o jsonpath='{.spec.type}' 2>/dev/null | grep -qx NodePort; then
+	log "switching to $MODE: releasing $old_api's NodePort"
+	kubectl --context "$KUBE_CONTEXT" --namespace "$NAMESPACE" patch service "$old_api" \
+		--type merge --patch '{"spec":{"type":"ClusterIP"}}' >/dev/null
+fi
+
 log "installing release '$RELEASE' into namespace '$NAMESPACE'"
 helm upgrade --install "$RELEASE" "$REPO_ROOT/deploy/helm/streamy" \
 	--kube-context "$KUBE_CONTEXT" \
