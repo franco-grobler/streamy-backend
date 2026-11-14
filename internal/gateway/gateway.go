@@ -7,11 +7,13 @@ import (
 	"io"
 	"log"
 	"log/slog"
+	"math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
@@ -39,20 +41,36 @@ type Gateway struct {
 	http.Handler
 
 	transport *http.Transport
-	stop      chan struct{}
-	stopOnce  sync.Once
 }
 
 // New returns the gateway: every route in Routes, proxied to its module's
-// upstream in cfg. Close stops its background work.
+// upstream in cfg. Close closes its idle connections.
 func New(cfg Config, opts Options) (*Gateway, error) {
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()
 	}
 	providers := opts.Telemetry.OrGlobal()
 
+	targets := map[string]*url.URL{}
+	for _, r := range Routes {
+		if _, ok := targets[r.Module]; ok {
+			continue
+		}
+		target, err := upstream(cfg, r.Module)
+		if err != nil {
+			return nil, err
+		}
+		targets[r.Module] = target
+	}
+
 	base := newTransport(cfg)
-	transport := otelhttp.NewTransport(base,
+	var rt http.RoundTripper = base
+	if every := cfg.Transport.RotateEvery; every > 0 {
+		dues := newRetirements(targets)
+		base.DialContext = dues.aging(base.DialContext, every)
+		rt = retiring{base: base, dues: dues}
+	}
+	transport := otelhttp.NewTransport(rt,
 		otelhttp.WithTracerProvider(providers.Tracer),
 		otelhttp.WithMeterProvider(providers.Meter),
 	)
@@ -64,11 +82,7 @@ func New(cfg Config, opts Options) (*Gateway, error) {
 	for _, r := range Routes {
 		proxy, ok := proxies[r.Module]
 		if !ok {
-			target, err := upstream(cfg, r.Module)
-			if err != nil {
-				return nil, err
-			}
-			proxy = newProxy(r.Module, target, transport, buffers, errorLog, opts.Logger)
+			proxy = newProxy(r.Module, targets[r.Module], transport, buffers, errorLog, opts.Logger)
 			proxies[r.Module] = proxy
 		}
 		mux.Handle(r.Pattern, proxy)
@@ -96,38 +110,136 @@ func New(cfg Config, opts Options) (*Gateway, error) {
 			instrumented.ServeHTTP(w, r)
 		}),
 		transport: base,
-		stop:      make(chan struct{}),
-	}
-	if every := cfg.Transport.RotateEvery; every > 0 {
-		go g.rotate(every)
 	}
 
 	return g, nil
 }
 
-// Close stops rotating connections and closes the idle ones.
+// Close closes the idle connections.
 func (g *Gateway) Close() {
-	g.stopOnce.Do(func() { close(g.stop) })
 	g.transport.CloseIdleConnections()
 }
 
-// rotate retires the pooled connections every interval. kube-proxy picks a
-// pod per connection, and under steady traffic a pooled connection is never
-// idle long enough to time out, so without this a replica added later would
-// receive almost none of the gateway's requests. A connection busy with a
-// request is retired once it returns to the pool.
-func (g *Gateway) rotate(every time.Duration) {
-	ticker := time.NewTicker(every)
-	defer ticker.Stop()
+// Connections to the services are retired one at a time, as each ages.
+// kube-proxy picks a pod per connection, and under steady traffic a pooled
+// connection is never idle long enough to time out, so without retiring
+// them a replica added later would receive almost none of the gateway's
+// requests. The services' gRPC servers age their connections out for the
+// same reason.
+//
+// Each connection is given a lifetime when it is dialled. When it has
+// passed, one retirement falls due for its service, and the next request to
+// that service asks it to close the connection the request is answered on.
+// The transport then opens a new connection for a later request. No
+// connection is closed under a request, and none on a timer, so they are
+// not all reopened at once.
 
+// retirements counts the retirements due for each service. It is built
+// once from the upstreams and only read after, so a request finds its
+// service's count without a lock or an allocation.
+type retirements struct {
+	byHost map[string]*atomic.Int64 // by the upstream URL's host, as requests carry it
+	byAddr map[string]*atomic.Int64 // by the address the transport dials
+}
+
+func newRetirements(targets map[string]*url.URL) *retirements {
+	r := &retirements{byHost: map[string]*atomic.Int64{}, byAddr: map[string]*atomic.Int64{}}
+	for _, target := range targets {
+		addr := dialAddr(target)
+		due, ok := r.byAddr[addr]
+		if !ok {
+			due = &atomic.Int64{}
+			r.byAddr[addr] = due
+		}
+		r.byHost[target.Host] = due
+	}
+
+	return r
+}
+
+// take reports whether a retirement was due for the service at host, and
+// consumes it.
+func (r *retirements) take(host string) bool {
+	n := r.byHost[host]
+	if n == nil {
+		return false
+	}
 	for {
-		select {
-		case <-g.stop:
-			return
-		case <-ticker.C:
-			g.transport.CloseIdleConnections()
+		due := n.Load()
+		if due <= 0 {
+			return false
+		}
+		if n.CompareAndSwap(due, due-1) {
+			return true
 		}
 	}
+}
+
+// aging wraps dial so that each connection to a service has a lifetime of
+// about every, after which a retirement falls due for that service.
+func (r *retirements) aging(
+	dial func(ctx context.Context, network, addr string) (net.Conn, error),
+	every time.Duration,
+) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := dial(ctx, network, addr)
+		due := r.byAddr[addr]
+		if err != nil || due == nil {
+			return conn, err
+		}
+		timer := time.AfterFunc(lifetime(every), func() { due.Add(1) })
+
+		return &agedConn{Conn: conn, timer: timer}, nil
+	}
+}
+
+// agedConn is a connection whose retirement falls due when its timer fires.
+type agedConn struct {
+	net.Conn
+
+	timer *time.Timer
+}
+
+func (c *agedConn) Close() error {
+	c.timer.Stop()
+	return c.Conn.Close()
+}
+
+// lifetime is how long a connection is kept: every, give or take a quarter,
+// so connections opened together, as a burst of traffic opens them, fall
+// due at different times.
+func lifetime(every time.Duration) time.Duration {
+	return every*3/4 + rand.N(every/2+1)
+}
+
+// retiring sends a request with Connection: close when a retirement is due
+// for its service.
+type retiring struct {
+	base http.RoundTripper
+	dues *retirements
+}
+
+func (t retiring) RoundTrip(req *http.Request) (*http.Response, error) {
+	if t.dues.take(req.URL.Host) {
+		out := *req
+		out.Close = true
+		req = &out
+	}
+
+	return t.base.RoundTrip(req)
+}
+
+// dialAddr is the address the transport dials for u, as it derives it.
+func dialAddr(u *url.URL) string {
+	port := u.Port()
+	if port == "" {
+		port = "80"
+		if u.Scheme == "https" {
+			port = "443"
+		}
+	}
+
+	return net.JoinHostPort(u.Hostname(), port)
 }
 
 func noContent(w http.ResponseWriter, _ *http.Request) {

@@ -1,8 +1,16 @@
 package gateway_test
 
 import (
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -65,4 +73,61 @@ func TestEveryRouteIsOneItsModuleServes(t *testing.T) {
 		assert.Equal(t, r.Pattern, pattern, "%s on %s", r.Pattern, r.Module)
 	}
 	assert.Len(t, registrations, len(muxes))
+}
+
+// Every route a module registers must be in the gateway's table too, or the
+// gateway would answer 404 for a route the monolith serves. The table is
+// generated from the modules' generated servers, so this looks for a route
+// registered anywhere else in a module's code, playback's hand-written list
+// included: any string in it that is a method and a path.
+func TestEveryRouteAModuleRegistersIsInTheTable(t *testing.T) {
+	owner := map[string]string{}
+	for _, r := range gateway.Routes {
+		owner[r.Pattern] = r.Module
+	}
+	route := regexp.MustCompile(`^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS) /\S*$`)
+
+	found := 0
+	for module := range registrations {
+		err := filepath.WalkDir(
+			filepath.Join("..", module),
+			func(path string, d fs.DirEntry, err error) error {
+				if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") ||
+					strings.HasSuffix(path, "_test.go") {
+					return err
+				}
+				file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+				if err != nil {
+					return err
+				}
+				ast.Inspect(file, func(n ast.Node) bool {
+					lit, ok := n.(*ast.BasicLit)
+					if !ok || lit.Kind != token.STRING {
+						return true
+					}
+					if v, err := strconv.Unquote(lit.Value); err == nil && route.MatchString(v) {
+						found++
+						assert.Equal(
+							t,
+							module,
+							owner[v],
+							"%s has %q, which the gateway does not route to %s",
+							path,
+							v,
+							module,
+						)
+					}
+					return true
+				})
+				return nil
+			},
+		)
+		require.NoError(t, err)
+	}
+	assert.GreaterOrEqual(
+		t,
+		found,
+		len(gateway.Routes),
+		"the scan found the generated servers' routes",
+	)
 }

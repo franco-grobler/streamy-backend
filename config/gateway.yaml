@@ -28,8 +28,12 @@ transport:
   maxIdleConnsPerHost: 256
   idleConnTimeout: 90s
   dialTimeout: 5s
-  # Retire pooled connections this often. kube-proxy picks a pod per
+  # Keep a connection about this long, give or take a quarter: each one
+  # that reaches it has the next request to its service ask the service to
+  # close the connection it answers on. kube-proxy picks a pod per
   # connection, so without it a replica added under steady load would get
   # almost none of the gateway's requests; the services' gRPC servers age
-  # their connections out for the same reason. 0 never does.
+  # their connections out for the same reason. Connections are retired one
+  # at a time, as each ages, never all at once. 0 keeps them until they
+  # idle out.
   rotateEvery: 30s

@@ -165,7 +165,7 @@ func TestExpectContinueIsAnsweredByTheGateway(t *testing.T) {
 
 // Under steady traffic, a pooled connection is never idle long enough to
 // time out, and would stay on the replica it first reached. The gateway
-// retires its connections every RotateEvery, so a replica added since
+// retires each connection after about RotateEvery, so a replica added since
 // starts receiving requests.
 func TestConnectionsToAServiceAreRotated(t *testing.T) {
 	var conns atomic.Int32
@@ -199,6 +199,106 @@ func TestConnectionsToAServiceAreRotated(t *testing.T) {
 	}
 
 	assert.GreaterOrEqual(t, conns.Load(), int32(3), "connections were retired and reopened")
+}
+
+// A connection that has reached its lifetime is retired by the next
+// request, which asks the service to close the connection once it has
+// answered. Nothing closes connections on a timer, so they are not all
+// reopened at once, and an idle one is left alone until a request comes.
+func TestAnOldConnectionIsRetiredByTheNextRequest(t *testing.T) {
+	type hit struct {
+		remote string
+		close  bool
+	}
+	seen := make(chan hit, 8)
+	urls, _ := everyModule(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		seen <- hit{remote: r.RemoteAddr, close: r.Close}
+		w.WriteHeader(http.StatusOK)
+	}))
+	cfg := gateway.Config{Upstreams: urls}
+	cfg.Transport.RotateEvery = 40 * time.Millisecond
+	gw := served(t, cfg, gateway.Options{})
+	get := func() hit {
+		t.Helper()
+		res, err := http.Get(gw.URL + "/categories")
+		require.NoError(t, err)
+		_, _ = io.Copy(io.Discard, res.Body)
+		_ = res.Body.Close()
+		require.Equal(t, http.StatusOK, res.StatusCode)
+		return <-seen
+	}
+
+	first := get()
+	assert.False(t, first.close, "a young connection is kept")
+	time.Sleep(100 * time.Millisecond) // past the oldest a lifetime can be
+
+	old := get()
+	assert.Equal(t, first.remote, old.remote, "the idle connection was not closed")
+	assert.True(t, old.close, "the request on the old connection retires it")
+
+	next := get()
+	assert.NotEqual(t, first.remote, next.remote, "the next request opens a new one")
+	assert.False(t, next.close)
+}
+
+// Retiring connections never fails a request, however many are in flight.
+func TestRotatingConnectionsUnderLoadFailsNoRequest(t *testing.T) {
+	var conns atomic.Int32
+	srv := httptest.NewUnstartedServer(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			_, _ = io.Copy(io.Discard, r.Body)
+			time.Sleep(time.Millisecond)
+			w.WriteHeader(http.StatusCreated)
+		}),
+	)
+	srv.Config.ConnState = func(_ net.Conn, s http.ConnState) {
+		if s == http.StateNew {
+			conns.Add(1)
+		}
+	}
+	srv.Start()
+	t.Cleanup(srv.Close)
+	urls := map[string]string{}
+	for _, r := range gateway.Routes {
+		urls[r.Module] = srv.URL
+	}
+	cfg := gateway.Config{Upstreams: urls}
+	cfg.Transport.RotateEvery = 20 * time.Millisecond
+	gw := served(t, cfg, gateway.Options{})
+	client := &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: 16}}
+
+	var failed atomic.Int32
+	done := make(chan struct{})
+	for range 16 {
+		go func() {
+			defer func() { done <- struct{}{} }()
+			deadline := time.Now().Add(400 * time.Millisecond)
+			for time.Now().Before(deadline) {
+				// A POST, which the transport would not retry on another
+				// connection had the one it drew been closed under it.
+				res, err := client.Post(
+					gw.URL+"/users",
+					"application/json",
+					strings.NewReader("{}"),
+				)
+				if err != nil {
+					failed.Add(1)
+					continue
+				}
+				_, _ = io.Copy(io.Discard, res.Body)
+				_ = res.Body.Close()
+				if res.StatusCode != http.StatusCreated {
+					failed.Add(1)
+				}
+			}
+		}()
+	}
+	for range 16 {
+		<-done
+	}
+
+	assert.Zero(t, failed.Load())
+	assert.Greater(t, conns.Load(), int32(16), "connections were retired and reopened")
 }
 
 // The cost the gateway adds to one request, which the thesis subtracts.

@@ -24,8 +24,10 @@ type Config struct {
 		MaxIdleConnsPerHost int
 		IdleConnTimeout     time.Duration
 		DialTimeout         time.Duration
-		// RotateEvery retires the pooled connections to every service this
-		// often. Zero never does.
+		// RotateEvery is about how long a connection to a service is kept,
+		// give or take a quarter. Each connection that reaches it has the
+		// next request to its service retire the connection that request is
+		// answered on. Zero keeps connections until they idle out.
 		RotateEvery time.Duration
 	}
 }
