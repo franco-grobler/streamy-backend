@@ -80,6 +80,10 @@ func TestEveryRouteIsOneItsModuleServes(t *testing.T) {
 // generated from the modules' generated servers, so this looks for a route
 // registered anywhere else in a module's code, playback's hand-written list
 // included: any string in it that is a method and a path.
+//
+// It cannot see a pattern without a method, one built at run time, or one
+// registered outside internal/<module>, such as the monolith's /blob/ for
+// the local store, which the micro-services build refuses.
 func TestEveryRouteAModuleRegistersIsInTheTable(t *testing.T) {
 	owner := map[string]string{}
 	for _, r := range gateway.Routes {

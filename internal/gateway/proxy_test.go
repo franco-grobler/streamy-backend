@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -301,6 +302,137 @@ func TestRotatingConnectionsUnderLoadFailsNoRequest(t *testing.T) {
 	assert.Greater(t, conns.Load(), int32(16), "connections were retired and reopened")
 }
 
+// steadyLoad sends GETs from n workers until stop is closed, and counts
+// failures.
+func steadyLoad(gw string, n int, stop <-chan struct{}) (wait func() int32) {
+	client := &http.Client{Transport: &http.Transport{MaxIdleConnsPerHost: n}}
+	var failed atomic.Int32
+	done := make(chan struct{}, n)
+	for range n {
+		go func() {
+			defer func() { done <- struct{}{} }()
+			for {
+				select {
+				case <-stop:
+					return
+				default:
+				}
+				res, err := client.Get(gw + "/categories")
+				if err != nil {
+					failed.Add(1)
+					continue
+				}
+				_, _ = io.Copy(io.Discard, res.Body)
+				_ = res.Body.Close()
+			}
+		}()
+	}
+
+	return func() int32 {
+		for range n {
+			<-done
+		}
+		return failed.Load()
+	}
+}
+
+// countingUpstream serves every module, counting the connections opened to
+// it and the requests that asked it to close theirs, with the time of each.
+type countingUpstream struct {
+	conns   atomic.Int32
+	mu      sync.Mutex
+	retired []time.Time
+}
+
+func (u *countingUpstream) start(t *testing.T, cfg *gateway.Config) {
+	t.Helper()
+
+	srv := httptest.NewUnstartedServer(
+		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Close {
+				u.mu.Lock()
+				u.retired = append(u.retired, time.Now())
+				u.mu.Unlock()
+			}
+			time.Sleep(time.Millisecond)
+			w.WriteHeader(http.StatusOK)
+		}),
+	)
+	srv.Config.ConnState = func(_ net.Conn, s http.ConnState) {
+		if s == http.StateNew {
+			u.conns.Add(1)
+		}
+	}
+	srv.Start()
+	t.Cleanup(srv.Close)
+	cfg.Upstreams = map[string]string{}
+	for _, r := range gateway.Routes {
+		cfg.Upstreams[r.Module] = srv.URL
+	}
+}
+
+func (u *countingUpstream) retiredSince(at time.Time) int {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	n := 0
+	for _, r := range u.retired {
+		if !r.Before(at) {
+			n++
+		}
+	}
+	return n
+}
+
+// Under steady load every connection is retired about once a lifetime, the
+// ones that aged rather than whichever the next request draws, so the pool
+// keeps turning over and a replica added later starts receiving requests.
+func TestUnderSteadyLoadEveryConnectionTurnsOverAboutOnceALifetime(t *testing.T) {
+	up := &countingUpstream{}
+	var cfg gateway.Config
+	up.start(t, &cfg)
+	cfg.Transport.RotateEvery = 100 * time.Millisecond
+	gw := served(t, cfg, gateway.Options{})
+
+	stop := make(chan struct{})
+	wait := steadyLoad(gw.URL, 8, stop)
+	time.Sleep(time.Second)
+	close(stop)
+
+	assert.Zero(t, wait())
+	// 8 connections over ten lifetimes is about 80 retirements; spacing and
+	// jitter make it fewer, but nowhere near the handful a turnover that
+	// dies away gives.
+	assert.Greater(t, up.retiredSince(time.Time{}), 40)
+}
+
+// After a lull long enough for every connection to have aged, the pool is
+// retired gradually as load resumes, not all at once.
+func TestAfterALullThePoolIsNotRetiredAllAtOnce(t *testing.T) {
+	up := &countingUpstream{}
+	var cfg gateway.Config
+	up.start(t, &cfg)
+	cfg.Transport.RotateEvery = 400 * time.Millisecond
+	gw := served(t, cfg, gateway.Options{})
+
+	stop := make(chan struct{})
+	wait := steadyLoad(gw.URL, 16, stop)
+	time.Sleep(100 * time.Millisecond)
+	close(stop)
+	require.Zero(t, wait())
+	time.Sleep(600 * time.Millisecond) // past the longest a lifetime can be
+
+	resumed := time.Now()
+	stop = make(chan struct{})
+	wait = steadyLoad(gw.URL, 16, stop)
+	time.Sleep(25 * time.Millisecond)
+	close(stop)
+	require.Zero(t, wait())
+
+	// Spaced half a lifetime over the connections open (400ms / 32), at
+	// most a few are retired in 25ms rather than all sixteen.
+	assert.LessOrEqual(t, up.retiredSince(resumed), 4)
+}
+
 // The cost the gateway adds to one request, which the thesis subtracts.
 func BenchmarkGatewayProxiesARequest(b *testing.B) {
 	body := strings.Repeat("x", 16<<10)
@@ -312,7 +444,9 @@ func BenchmarkGatewayProxiesARequest(b *testing.B) {
 	for _, r := range gateway.Routes {
 		urls[r.Module] = up.URL
 	}
-	h, err := gateway.New(gateway.Config{Upstreams: urls}, gateway.Options{})
+	cfg := gateway.Config{Upstreams: urls}
+	cfg.Transport.RotateEvery = 30 * time.Second // as config/gateway.yaml
+	h, err := gateway.New(cfg, gateway.Options{})
 	require.NoError(b, err)
 	b.Cleanup(h.Close)
 	gw := httptest.NewServer(h)

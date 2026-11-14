@@ -2,6 +2,7 @@ package gateway
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"net/http"
+	"net/http/httptrace"
 	"net/http/httputil"
 	"net/url"
 	"sync"
@@ -66,9 +68,8 @@ func New(cfg Config, opts Options) (*Gateway, error) {
 	base := newTransport(cfg)
 	var rt http.RoundTripper = base
 	if every := cfg.Transport.RotateEvery; every > 0 {
-		dues := newRetirements(targets)
-		base.DialContext = dues.aging(base.DialContext, every)
-		rt = retiring{base: base, dues: dues}
+		base.DialContext = aging(base.DialContext, every)
+		rt = retiring{base: base}
 	}
 	transport := otelhttp.NewTransport(rt,
 		otelhttp.WithTracerProvider(providers.Tracer),
@@ -127,82 +128,58 @@ func (g *Gateway) Close() {
 // requests. The services' gRPC servers age their connections out for the
 // same reason.
 //
-// Each connection is given a lifetime when it is dialled. When it has
-// passed, one retirement falls due for its service, and the next request to
-// that service asks it to close the connection the request is answered on.
-// The transport then opens a new connection for a later request. No
-// connection is closed under a request, and none on a timer, so they are
-// not all reopened at once.
+// Each connection is given a lifetime when it is dialled. The first request
+// to draw it from the pool once that has passed asks the service to close
+// it after answering, so the transport opens a new connection for a later
+// request. No connection is closed under a request, and none on a timer.
+// Retirements to one service are spaced at least half a lifetime over the
+// connections open to it apart: twice the rate they fall due on average, so
+// steady load keeps up, while when many are due at once, as after a lull,
+// the pool turns over across half a lifetime rather than all together.
 
-// retirements counts the retirements due for each service. It is built
-// once from the upstreams and only read after, so a request finds its
-// service's count without a lock or an allocation.
-type retirements struct {
-	byHost map[string]*atomic.Int64 // by the upstream URL's host, as requests carry it
-	byAddr map[string]*atomic.Int64 // by the address the transport dials
+// service is what the connections to one service share.
+type service struct {
+	every time.Duration
+	open  atomic.Int64 // connections open to it
+	next  atomic.Int64 // unix nanoseconds before which none is retired
 }
 
-func newRetirements(targets map[string]*url.URL) *retirements {
-	r := &retirements{byHost: map[string]*atomic.Int64{}, byAddr: map[string]*atomic.Int64{}}
-	for _, target := range targets {
-		addr := dialAddr(target)
-		due, ok := r.byAddr[addr]
-		if !ok {
-			due = &atomic.Int64{}
-			r.byAddr[addr] = due
-		}
-		r.byHost[target.Host] = due
-	}
-
-	return r
-}
-
-// take reports whether a retirement was due for the service at host, and
-// consumes it.
-func (r *retirements) take(host string) bool {
-	n := r.byHost[host]
-	if n == nil {
-		return false
-	}
-	for {
-		due := n.Load()
-		if due <= 0 {
-			return false
-		}
-		if n.CompareAndSwap(due, due-1) {
-			return true
-		}
-	}
-}
-
-// aging wraps dial so that each connection to a service has a lifetime of
-// about every, after which a retirement falls due for that service.
-func (r *retirements) aging(
-	dial func(ctx context.Context, network, addr string) (net.Conn, error),
-	every time.Duration,
-) func(ctx context.Context, network, addr string) (net.Conn, error) {
-	return func(ctx context.Context, network, addr string) (net.Conn, error) {
-		conn, err := dial(ctx, network, addr)
-		due := r.byAddr[addr]
-		if err != nil || due == nil {
-			return conn, err
-		}
-		timer := time.AfterFunc(lifetime(every), func() { due.Add(1) })
-
-		return &agedConn{Conn: conn, timer: timer}, nil
-	}
-}
-
-// agedConn is a connection whose retirement falls due when its timer fires.
+// agedConn is a connection due for retirement at retireAt.
 type agedConn struct {
 	net.Conn
 
-	timer *time.Timer
+	service  *service
+	retireAt time.Time
+	closed   atomic.Bool
 }
 
 func (c *agedConn) Close() error {
-	c.timer.Stop()
+	if c.closed.CompareAndSwap(false, true) {
+		c.service.open.Add(-1)
+	}
+
 	return c.Conn.Close()
+}
+
+// due reports whether the connection is to be retired now: it is past its
+// lifetime, and no other connection to its service was retired too
+// recently.
+func (c *agedConn) due(now time.Time) bool {
+	if now.Before(c.retireAt) {
+		return false
+	}
+
+	s := c.service
+	for {
+		next := s.next.Load()
+		if now.UnixNano() < next {
+			return false
+		}
+		gap := s.every / time.Duration(2*max(s.open.Load(), 1))
+		if s.next.CompareAndSwap(next, now.Add(gap).UnixNano()) {
+			return true
+		}
+	}
 }
 
 // lifetime is how long a connection is kept: every, give or take a quarter,
@@ -212,34 +189,63 @@ func lifetime(every time.Duration) time.Duration {
 	return every*3/4 + rand.N(every/2+1)
 }
 
-// retiring sends a request with Connection: close when a retirement is due
-// for its service.
+// aging wraps dial so that each connection carries its lifetime, and the
+// service it reaches, by the address dialled.
+func aging(
+	dial func(ctx context.Context, network, addr string) (net.Conn, error),
+	every time.Duration,
+) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	var services sync.Map // address -> *service
+
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		conn, err := dial(ctx, network, addr)
+		if err != nil {
+			return nil, err
+		}
+
+		v, _ := services.LoadOrStore(addr, &service{every: every})
+		s := v.(*service)
+		s.open.Add(1)
+
+		return &agedConn{Conn: conn, service: s, retireAt: time.Now().Add(lifetime(every))}, nil
+	}
+}
+
+// retiring asks the service to close a connection that is due, on the
+// request that draws it.
 type retiring struct {
 	base http.RoundTripper
-	dues *retirements
 }
 
 func (t retiring) RoundTrip(req *http.Request) (*http.Response, error) {
-	if t.dues.take(req.URL.Host) {
-		out := *req
-		out.Close = true
-		req = &out
+	hasBody := req.Body != nil && req.Body != http.NoBody
+	var out *http.Request
+	trace := &httptrace.ClientTrace{
+		// Called once a connection is drawn and before the transport starts
+		// writing the request on it.
+		GotConn: func(info httptrace.GotConnInfo) {
+			conn := info.Conn
+			if tc, ok := conn.(*tls.Conn); ok {
+				conn = tc.NetConn()
+			}
+			if aged, ok := conn.(*agedConn); ok && info.Reused && aged.due(time.Now()) {
+				out.Close = true
+				if hasBody {
+					out.Header.Set("Connection", "close")
+				}
+			}
+		},
+	}
+	out = req.WithContext(httptrace.WithClientTrace(req.Context(), trace))
+	if hasBody {
+		// The transport copies a request with a body before it draws a
+		// connection, so Close set above would not reach what it writes;
+		// the copy shares the header, though, which is given one of its own
+		// to change.
+		out.Header = req.Header.Clone()
 	}
 
-	return t.base.RoundTrip(req)
-}
-
-// dialAddr is the address the transport dials for u, as it derives it.
-func dialAddr(u *url.URL) string {
-	port := u.Port()
-	if port == "" {
-		port = "80"
-		if u.Scheme == "https" {
-			port = "443"
-		}
-	}
-
-	return net.JoinHostPort(u.Hostname(), port)
+	return t.base.RoundTrip(out)
 }
 
 func noContent(w http.ResponseWriter, _ *http.Request) {
