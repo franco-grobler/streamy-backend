@@ -154,3 +154,47 @@ func NewJSONWebKeySet(privateKeys *[]ecdsa.PrivateKey) ([]JSONWebKey, error) {
 
 	return keys, nil
 }
+
+// ParseJSONWebKey returns the public key a JSON Web Key publishes: the
+// inverse of NewJSONWebKey, for a service that verifies tokens against the
+// key set auth publishes rather than the keys auth holds. Only the elliptic
+// curve keys auth issues are accepted, and the point must lie on its curve.
+func ParseJSONWebKey(key JSONWebKey) (*ecdsa.PublicKey, error) {
+	if key.KeyType != "EC" {
+		return nil, fmt.Errorf("%w: key type %q", ErrUnsupportedCurve, key.KeyType)
+	}
+
+	var curve elliptic.Curve
+	switch key.Curve {
+	case "P-256":
+		curve = elliptic.P256()
+	case "P-384":
+		curve = elliptic.P384()
+	case "P-521":
+		curve = elliptic.P521()
+	default:
+		return nil, fmt.Errorf("%w: %q", ErrUnsupportedCurve, key.Curve)
+	}
+
+	size := (curve.Params().BitSize + 7) / 8
+	x, err := base64.RawURLEncoding.DecodeString(key.X)
+	if err != nil || len(x) != size {
+		return nil, fmt.Errorf("key %s: x is not a %d byte coordinate", key.KeyID, size)
+	}
+	y, err := base64.RawURLEncoding.DecodeString(key.Y)
+	if err != nil || len(y) != size {
+		return nil, fmt.Errorf("key %s: y is not a %d byte coordinate", key.KeyID, size)
+	}
+
+	point := make([]byte, 0, 1+2*size)
+	point = append(point, 4) // uncompressed
+	point = append(point, x...)
+	point = append(point, y...)
+
+	public, err := ecdsa.ParseUncompressedPublicKey(curve, point)
+	if err != nil {
+		return nil, fmt.Errorf("key %s: %w", key.KeyID, err)
+	}
+
+	return public, nil
+}

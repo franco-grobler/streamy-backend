@@ -110,3 +110,56 @@ func TestNewJSONWebKeySetRejectsNil(t *testing.T) {
 	_, err := NewJSONWebKeySet(nil)
 	assert.ErrorIs(t, err, ErrNoKeys)
 }
+
+// A key published in the set must come back as the same public key, so a
+// service holding only the JWKS verifies what auth signed.
+func TestParseJSONWebKeyRoundTrips(t *testing.T) {
+	for name, curve := range map[string]elliptic.Curve{
+		"P-256": elliptic.P256(),
+		"P-384": elliptic.P384(),
+		"P-521": elliptic.P521(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			private, err := ecdsa.GenerateKey(curve, rand.Reader)
+			require.NoError(t, err)
+			jwk, err := NewJSONWebKey(&private.PublicKey)
+			require.NoError(t, err)
+
+			public, err := ParseJSONWebKey(*jwk)
+
+			require.NoError(t, err)
+			assert.True(t, private.PublicKey.Equal(public))
+		})
+	}
+}
+
+func TestParseJSONWebKeyRefusesWhatItCannotUse(t *testing.T) {
+	private, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	good, err := NewJSONWebKey(&private.PublicKey)
+	require.NoError(t, err)
+
+	other, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	otherKey, err := NewJSONWebKey(&other.PublicKey)
+	require.NoError(t, err)
+
+	cases := map[string]func(k *JSONWebKey){
+		"an RSA key":             func(k *JSONWebKey) { k.KeyType = "RSA" },
+		"an unknown curve":       func(k *JSONWebKey) { k.Curve = "P-192" },
+		"x is not base64url":     func(k *JSONWebKey) { k.X = "not base64!" },
+		"y is short":             func(k *JSONWebKey) { k.Y = k.Y[:10] },
+		"x is empty":             func(k *JSONWebKey) { k.X = "" },
+		"the point is off-curve": func(k *JSONWebKey) { k.Y = otherKey.Y },
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			k := *good
+			mutate(&k)
+
+			_, err := ParseJSONWebKey(k)
+
+			assert.Error(t, err)
+		})
+	}
+}

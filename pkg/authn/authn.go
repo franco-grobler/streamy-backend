@@ -12,6 +12,7 @@ package authn
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"uuid"
 
@@ -21,8 +22,8 @@ import (
 )
 
 // Verifier checks a token's signature and registered claims. auth's
-// JwtService satisfies it in the monolith, where the keys are on disk; a
-// JWKS-backed verifier satisfies it in micro-services.
+// JwtService satisfies it in the monolith, where the keys are on disk; JWKS,
+// over the key set auth publishes, satisfies it in micro-services.
 type Verifier interface {
 	VerifyToken(token string) (*jwt.Claims, error)
 }
@@ -90,6 +91,12 @@ func (a *Authenticator) BearerAuth(
 	token string,
 ) (context.Context, error) {
 	claims, err := a.verifier.VerifyToken(token)
+	if errors.Is(err, ErrKeysUnavailable) {
+		return nil, apierr.New(http.StatusServiceUnavailable, "service_unavailable",
+			"Service unavailable").
+			WithDetail("tokens cannot be verified right now; retry shortly").
+			WithHeader("Retry-After", "5")
+	}
 	if err != nil {
 		return nil, unauthorised("the token is invalid or has expired")
 	}
