@@ -394,3 +394,32 @@ func TestACanceledAnswerDoesNotCloseAHalfOpenBreaker(t *testing.T) {
 	assert.Equal(t, halfOpen, p.state, "still half-open, for the next caller to probe")
 	assert.False(t, p.probing)
 }
+
+// Only the probe decides a breaker that is not closed. A call admitted
+// before the breaker opened that then succeeds says nothing about the
+// provider since, and must not close it ahead of its cooldown.
+func TestALateSuccessDoesNotCloseAnOpenBreaker(t *testing.T) {
+	p := New("users", Options{FailureThreshold: 1, Retries: NoRetries, Cooldown: time.Hour})
+
+	started, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = Read(t.Context(), p, "GetChannels", func(context.Context) (int, error) {
+			close(started)
+			<-release
+			return 1, nil
+		})
+	}()
+	<-started
+
+	_, _ = Read(t.Context(), p, "GetChannels", func(context.Context) (int, error) {
+		return 0, unavailable
+	})
+	close(release)
+	<-done
+
+	_, err := Read(t.Context(), p, "GetChannels", func(context.Context) (int, error) {
+		return 1, nil
+	})
+	assert.ErrorIs(t, err, ErrOpen, "still open, until its cooldown")
+}

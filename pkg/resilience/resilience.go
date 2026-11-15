@@ -214,7 +214,7 @@ func call[T any](
 		// A call the caller's deadline ended is a failure, whatever the
 		// provider's side made of it.
 		transient := isTransient(err) || errOf(ctx) != nil
-		p.report(ctx, transient)
+		p.report(ctx, transient, probe)
 
 		switch {
 		case err == nil:
@@ -350,10 +350,17 @@ func (p *Policy) abandon(probe uint64) {
 	}
 }
 
-// report feeds an outcome into the breaker.
-func (p *Policy) report(ctx context.Context, failed bool) {
+// report feeds an outcome into the breaker. Only the probe decides a
+// breaker that is not closed: the outcome of a call admitted before it
+// opened says nothing about the provider since, so it neither closes it
+// ahead of its cooldown nor pushes the cooldown back.
+func (p *Policy) report(ctx context.Context, failed bool, probe uint64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+
+	if p.state != closed && (probe == 0 || probe != p.probe) {
+		return
+	}
 
 	if !failed {
 		p.state, p.failures, p.probing = closed, 0, false
