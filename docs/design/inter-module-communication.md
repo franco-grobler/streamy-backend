@@ -47,8 +47,8 @@ interface, its request and response types, and its event payloads. Consumers
 import `pkg/contracts/...` and nothing else.
 
 This is a deliberate departure from the convention `auth` uses internally, where
-`models.UserService`, the interface the module's own handlers depend on, sits
-in `internal/auth/models`. That interface stays where it is. The distinction is:
+`models.UserService`, the interface the module's own handlers depend on, sits in
+`internal/auth/models`. That interface stays where it is. The distinction is:
 
 | Location                    | Interface for                                    |
 | --------------------------- | ------------------------------------------------ |
@@ -72,24 +72,20 @@ the services are split.
 
 Every contract has three implementations. The module never selects one.
 
-| Adapter                            | Build mode     | Behaviour                                     |
-| ---------------------------------- | -------------- | --------------------------------------------- |
-| `internal/<module>/adapters/local` | Monolith       | Direct call onto the module's real service    |
-| `pkg/transport/grpc`               | Micro-services | Generated client and server for the interface |
-| `pkg/transport/nats`               | Micro-services | JetStream publish and subscribe for events    |
+| Adapter                               | Build mode     | Behaviour                                     |
+| ------------------------------------- | -------------- | --------------------------------------------- |
+| `internal/<module>/module` (`Port()`) | Monolith       | Direct call onto the module's real service    |
+| `pkg/contracts/<module>/grpc.gen.go`  | Micro-services | Generated client and server for the interface |
+| `pkg/bus` (`bus.NATS`)                | Micro-services | JetStream publish and subscribe for events    |
 
-Selection happens at wiring time. `cmd/monolith/main.go` constructs every
-module's service, wraps each in its local adapter, and passes the adapters to
-the modules that consume them. `cmd/<module>/main.go` constructs gRPC clients
-for the ports it consumes, a gRPC server for the port it provides, and a NATS
-connection for the bus.
-
-A `transport` key in the module's configuration picks between them, following
-the `pkg/config` convention already in use, so
-`STREAMY_VIDEO_TRANSPORT=local|remote` selects for the video module. `local` is
-only valid inside the monolith binary, and the entrypoint rejects the
-combination rather than silently constructing an adapter that has nothing to
-call.
+Selection happens at wiring time, and the binary is the selection.
+`cmd/monolith/wire.go` constructs every module, wraps each port in its local
+adapter, and passes the adapters to the modules that consume them.
+`cmd/<module>/main.go` constructs gRPC clients for the ports it consumes, a gRPC
+server for the port it provides, and a NATS connection for the bus. No
+configuration key chooses a transport: a module cannot be given a local adapter
+in a process that does not hold the module it would call, so there is nothing to
+choose. See [the micro-services build](./microservices.md).
 
 ### The bus
 
@@ -159,21 +155,21 @@ without its downstream consumers.
 Synchronous interfaces, over gRPC in micro-services mode. Each is the narrowest
 surface that satisfies its consumers.
 
-| Provider          | Port operations                                                                          | Consumed by                                                                      |
-| ----------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `auth`            | `CreateCredential`, `DeleteCredential`                                                   | `users`                                                                          |
+| Provider          | Port operations                                                                          | Consumed by                                                                                    |
+| ----------------- | ---------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `auth`            | `CreateCredential`, `DeleteCredential`                                                   | `users`                                                                                        |
 | `users`           | `GetChannels`, `GetChannelByHandle`, `GetChannelForUser`, `GetViewerPreferences`         | `video`, `comments`, `feed`, `search`, `notifications`, `analytics`, `playlists`, `engagement` |
-| `video`           | `GetVideos`, `IsVisibleTo`                                                               | `playback`, `playlists`, `feed`, `search`, `engagement`, `comments`, `analytics` |
-| `transcode`       | `GetJobStatus`, `GetRenditions`                                                          | `video`, `playback`                                                              |
-| `engagement`      | `GetVideoStats`, `GetViewerState`, `GetSubscriberIDs`                                    | `feed`, `playback`, `comments`, `notifications`                         |
-| `comments`        | `GetCommentCounts`                                                                       | `feed`                                                                  |
-| `playlists`       | `GetPlaylists`                                                                           | `feed`, `search`                                                                 |
-| `search`          | `Query`                                                                                  | none                                                                             |
-| `playback`        | none                                                                                     | none                                                                             |
-| `feed`            | none                                                                                     | none                                                                             |
-| `notifications`   | `GetUnreadCount`                                                                         | none                                                                             |
-| `analytics`       | `GetRealtimeViews`                                                                       | none                                                                             |
-| `recommendations` | `Recommend`, `RankSuggestions`, `GetViewerSignals`, `SetSuppression`, `ClearSuppression` | `feed`, `search`, `notifications`                                                |
+| `video`           | `GetVideos`, `IsVisibleTo`                                                               | `playback`, `playlists`, `feed`, `search`, `engagement`, `comments`, `analytics`               |
+| `transcode`       | `GetJobStatus`, `GetRenditions`                                                          | `video`, `playback`                                                                            |
+| `engagement`      | `GetVideoStats`, `GetViewerState`, `GetSubscriberIDs`                                    | `feed`, `playback`, `comments`, `notifications`                                                |
+| `comments`        | `GetCommentCounts`                                                                       | `feed`                                                                                         |
+| `playlists`       | `GetPlaylists`                                                                           | `feed`, `search`                                                                               |
+| `search`          | `Query`                                                                                  | none                                                                                           |
+| `playback`        | none                                                                                     | none                                                                                           |
+| `feed`            | none                                                                                     | none                                                                                           |
+| `notifications`   | `GetUnreadCount`                                                                         | none                                                                                           |
+| `analytics`       | `GetRealtimeViews`                                                                       | none                                                                                           |
+| `recommendations` | `Recommend`, `RankSuggestions`, `GetViewerSignals`, `SetSuppression`, `ClearSuppression` | `feed`, `search`, `notifications`                                                              |
 
 `auth` provides a port but consumes none, and is called only by `users`: during
 registration, and to remove the credential of an account it has erased. It is
@@ -196,12 +192,12 @@ one port whose result set is unbounded, and the only one where the monolith's
 ability to stream a cursor and the broker's inability to do so cheaply is
 expected to show a real difference.
 
-`recommendations` provides five ports and consumes none, which is the same
-shape `auth` has and the same shape `transcode` has: everything it needs arrives
-in an event. It is the only provider on a hot read path, and the only one whose
-ports carry a write: `SetSuppression` and `ClearSuppression` are calls rather
-than events because a viewer who presses "not interested" expects the next page
-to reflect it, and an event would make that a race they can see.
+`recommendations` provides five ports and consumes none, which is the same shape
+`auth` has and the same shape `transcode` has: everything it needs arrives in an
+event. It is the only provider on a hot read path, and the only one whose ports
+carry a write: `SetSuppression` and `ClearSuppression` are calls rather than
+events because a viewer who presses "not interested" expects the next page to
+reflect it, and an event would make that a race they can see.
 
 `video` consumes none of `engagement`, `comments` or `analytics`, although all
 three consume `video`. Its API carries no counters (a video page composes them
@@ -323,11 +319,13 @@ rather than left to each module.
 
 The degradation rule is worth stating plainly: if `users` is unavailable, a feed
 page renders with video titles and no channel names. The monolith has no
-equivalent failure (the call cannot fail independently), and that asymmetry is
-a finding, not a bug to be papered over.
+equivalent failure (the call cannot fail independently), and that asymmetry is a
+finding, not a bug to be papered over.
 
 The local adapters implement the same timeout, retry and breaker wrappers, so
-the code paths exist in both builds. They simply never trip.
+the code paths exist in both builds. In process they rarely trip: only when a
+call outlasts its caller's deadline, as a slow database can make it, or fails
+transiently. A call is judged by its deadline the same way in both builds.
 
 ## Versioning
 

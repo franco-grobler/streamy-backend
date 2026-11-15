@@ -56,23 +56,25 @@ Thirteen modules. Each owns exactly one database schema, one `cmd/` entrypoint,
 one `internal/<module>` tree and one `migrations/<module>` directory, following
 the layout `auth` already establishes.
 
-| #  | Module                                  | Schema           | Owns                                                               |
-| -- | --------------------------------------- | ---------------- | ------------------------------------------------------------------ |
-| 1  | [auth](./auth.md)                       | `auth`           | Credentials, token pairs, the published key set                    |
-| 2  | [users](./users.md)                     | `users`          | Profiles, channels, handles, branding, viewer preferences          |
-| 3  | [video](./video.md)                     | `video`          | Video metadata, upload sessions, visibility, captions, categories  |
-| 4  | [transcode](./transcode.md)             | `transcode`      | Encode jobs, the rendition ladder, packaging artefacts, thumbnails |
-| 5  | [playback](./playback.md)               | `playback`       | Playback manifests, signed delivery, sessions, resume positions    |
-| 6  | [engagement](./engagement.md)           | `engagement`     | Ratings, subscriptions, watch history, aggregate counters          |
-| 7  | [comments](./comments.md)               | `comments`       | Comment threads, replies, comment ratings, the moderation queue    |
-| 8  | [playlists](./playlists.md)             | `playlist`       | User playlists, playlist items, the system playlists               |
-| 9  | [search](./search.md)                   | `search`         | Search documents, index state, suggestions                         |
-| 10 | [feed](./feed.md)                       | `feed`           | Home, subscription and trending feeds, related videos              |
-| 11 | [notifications](./notifications.md)     | `notification`   | Bell subscriptions, the inbox, delivery preferences, devices       |
-| 12 | [analytics](./analytics.md)             | `analytics`      | Raw analytics events, rollups, creator reporting                   |
-| 13 | [recommendations](./recommendations.md) | `recommendation` | Viewer signals, item features, ranking, trending, suppressions     |
+| #   | Module                                  | Schema           | Owns                                                               |
+| --- | --------------------------------------- | ---------------- | ------------------------------------------------------------------ |
+| 1   | [auth](./auth.md)                       | `auth`           | Credentials, token pairs, the published key set                    |
+| 2   | [users](./users.md)                     | `users`          | Profiles, channels, handles, branding, viewer preferences          |
+| 3   | [video](./video.md)                     | `video`          | Video metadata, upload sessions, visibility, captions, categories  |
+| 4   | [transcode](./transcode.md)             | `transcode`      | Encode jobs, the rendition ladder, packaging artefacts, thumbnails |
+| 5   | [playback](./playback.md)               | `playback`       | Playback manifests, signed delivery, sessions, resume positions    |
+| 6   | [engagement](./engagement.md)           | `engagement`     | Ratings, subscriptions, watch history, aggregate counters          |
+| 7   | [comments](./comments.md)               | `comments`       | Comment threads, replies, comment ratings, the moderation queue    |
+| 8   | [playlists](./playlists.md)             | `playlist`       | User playlists, playlist items, the system playlists               |
+| 9   | [search](./search.md)                   | `search`         | Search documents, index state, suggestions                         |
+| 10  | [feed](./feed.md)                       | `feed`           | Home, subscription and trending feeds, related videos              |
+| 11  | [notifications](./notifications.md)     | `notification`   | Bell subscriptions, the inbox, delivery preferences, devices       |
+| 12  | [analytics](./analytics.md)             | `analytics`      | Raw analytics events, rollups, creator reporting                   |
+| 13  | [recommendations](./recommendations.md) | `recommendation` | Viewer signals, item features, ranking, trending, suppressions     |
 
-Only `auth` is implemented.
+All thirteen are implemented, and run in both builds: every module in one
+process (`cmd/monolith`), or each in its own (`cmd/<module>`, see
+[the micro-services build](./microservices.md)).
 
 ### Ownership rules
 
@@ -103,6 +105,7 @@ visible and measurable, rather than leaking into the module schemas.
 | [Inter-module communication](./inter-module-communication.md) | Ports, adapters, the event catalogue, trace propagation       |
 | [Storage](./storage.md)                                       | Object storage for source media, renditions, images, captions |
 | [Telemetry](./telemetry.md)                                   | OpenTelemetry conventions and the measurement plan            |
+| [The micro-services build](./microservices.md)                | Entrypoints, adapters, the gateway and deployment of services |
 
 ## Inter-module communication
 
@@ -126,10 +129,14 @@ interaction is a call and when it is an event, and the subject catalogue) is in
 ## The edge
 
 In the monolith a single `http.ServeMux` mounts every module's generated
-handler, and one process terminates every request. In micro-services a reverse
-proxy routes by path prefix to the owning service. Path prefixes are therefore
-globally unique across modules, which is why the endpoint tables in the module
-documents can be read as one API surface.
+handler, and one process terminates every request. In micro-services a gateway
+routes each request to the owning service. Routes are globally unique across
+modules (the monolith's mux would refuse two modules registering one pattern),
+which is why the endpoint tables in the module documents can be read as one API
+surface. Path _prefixes_ are not: `/users/*`, `/channels/*` and `/videos/*` are
+each split across several modules, so the gateway routes on the same patterns
+the monolith's mux holds rather than on prefixes. See
+[the gateway](./microservices.md#the-gateway).
 
 Authentication is identical in both: a caller presents a token, and the module
 verifies it offline against the key set published by `auth`. No module calls
