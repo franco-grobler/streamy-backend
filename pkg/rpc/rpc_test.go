@@ -219,6 +219,24 @@ func listenOn(t *testing.T, ip string, port int, p userscontract.Port) func() {
 	return srv.Stop
 }
 
+// secondLoopback is a loopback address besides 127.0.0.1 that port can be
+// served on, for a provider to move to: 127.0.0.2 where all of 127/8 is
+// loopback, as on Linux, or ::1 where only 127.0.0.1 of it is, as on macOS.
+func secondLoopback(t *testing.T, port int) string {
+	t.Helper()
+
+	for _, ip := range []string{"127.0.0.2", "::1"} {
+		lis, err := net.Listen("tcp", net.JoinHostPort(ip, fmt.Sprint(port)))
+		if err == nil {
+			require.NoError(t, lis.Close())
+			return ip
+		}
+	}
+	t.Skip("no loopback address besides 127.0.0.1 to move the provider to")
+
+	return ""
+}
+
 func freePort(t *testing.T) int {
 	t.Helper()
 
@@ -289,8 +307,9 @@ func TestCallsFollowAProviderToANewAddress(t *testing.T) {
 	)
 	callsSucceedWithin(t, client, 5*time.Second)
 
-	listenOn(t, "127.0.0.2", port, users{fn: ok})
-	dns.set(false, "127.0.0.2")
+	next := secondLoopback(t, port)
+	listenOn(t, next, port, users{fn: ok})
+	dns.set(false, next)
 	stopOld()
 
 	assert.Less(t, callsSucceedWithin(t, client, 20*time.Second), 3*time.Second)
