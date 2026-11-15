@@ -54,5 +54,6 @@ already runs locally, at the tool versions `devbox.json` pins:
 | Commits are conventional  | the `commit-msg` hook from `.pre-commit-config.yaml` on each commit and on the pull request title (`scripts/check-commit-msgs.sh`) |
 | Helm charts               | `just helm-check`: `helm lint` and `helm template \| kubeconform -strict`                                         |
 | Load test scripts         | `k6 inspect` on `loadtest/main.js` (every profile) and `loadtest/seed.js`                                         |
-| Image builds              | every image (monolith, key replacer, gateway and a service per module) through buildkitd on builder; on `main`, pushed to the `streamy` registry by commit and as `main` |
+| Image builds              | the monolith's images (monolith, key replacer) through buildkitd on builder; on `main`, pushed to the `streamy` registry by commit and as `main` |
+| Service image builds      | the micro-services build's images (gateway and a service per module), as the image builds, published on their own so that one failing cannot hold back the monolith's |
 | Publish charts            | on `main` only: both charts, as OCI artefacts at `<version>-g<commit>`, beside the images                         |

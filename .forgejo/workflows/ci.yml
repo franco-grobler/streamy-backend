@@ -382,15 +382,21 @@ jobs:
           k6 inspect loadtest/seed.js >/dev/null
 
   # Builds every image through buildkitd on builder (homelab-infra's ADR
-  # 0039), on every pull request and push, and pushes nothing: the publish job
-  # does, once every check has passed. The job holds only buildctl and a client
+  # 0039), on every pull request and push, and pushes nothing: the publish jobs
+  # do, once every check has passed. The jobs hold only buildctl and a client
   # certificate; the build runs in the daemon, rootless, with its layer cache
-  # kept between runs, which the publish job then pushes from. The runner gives
+  # kept between runs, which the publish jobs then push from. The runner gives
   # jobs no Docker socket, so nothing builds in the job itself.
   #
-  # A pull request from a fork (agents-bot's) gets no secrets, so it skips this
-  # job, and Forgejo shows it as skipped rather than passed. Its images are
-  # first built on main, where a failure here stops the publish job.
+  # The monolith's images (monolith, key-replacer) and the micro-services
+  # build's (the gateway and a service per module) are separate jobs, each
+  # publish job needing only its own, so that a service image failing to build
+  # cannot hold back the monolith's images, or the other way round. A job can
+  # only need a whole job, never one matrix entry, hence two of each.
+  #
+  # A pull request from a fork (agents-bot's) gets no secrets, so it skips these
+  # jobs, and Forgejo shows them as skipped rather than passed. Its images are
+  # first built on main, where a failure here stops that build's publish job.
   image:
     name: Image builds (${{ matrix.image }})
     if: >-
@@ -409,8 +415,58 @@ jobs:
           - image: key-replacer
             dockerfile: deploy
             args: --opt build-arg:MODULE=key-replacer
-          # The micro-services build: the gateway and a service per module,
-          # each from deploy/service/Containerfile.
+    env:
+      # The daemon's own version. The checksum is the release asset's own.
+      BUILDKIT_VERSION: 0.34.1
+      BUILDKIT_SHA256: a59539daf547fe0958efe2d07e41c0a6944e1112a66d7e519ec1cf5b673ef15b
+      BUILDKIT_HOST: ${{ vars.BUILDKIT_HOST }}
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      # The job's own temporary directory, gone with its container.
+      - name: Client certificate
+        env:
+          BUILDKIT_CA: ${{ secrets.BUILDKIT_CA }}
+          BUILDKIT_CERT: ${{ secrets.BUILDKIT_CERT }}
+          BUILDKIT_KEY: ${{ secrets.BUILDKIT_KEY }}
+        run: |
+          certs=$(mktemp -d)
+          printf '%s\n' "$BUILDKIT_CA" >"$certs/ca.pem"
+          printf '%s\n' "$BUILDKIT_CERT" >"$certs/cert.pem"
+          printf '%s\n' "$BUILDKIT_KEY" >"$certs/key.pem"
+          echo "CERTS=$certs" >>"$GITHUB_ENV"
+
+      - name: Install buildctl
+        run: |
+          cd "$(mktemp -d)"
+          curl -fsSLo buildkit.tar.gz "https://github.com/moby/buildkit/releases/download/v${BUILDKIT_VERSION}/buildkit-v${BUILDKIT_VERSION}.linux-amd64.tar.gz"
+          echo "$BUILDKIT_SHA256  buildkit.tar.gz" | sha256sum -c -
+          tar -xzf buildkit.tar.gz --strip-components=1 -C /usr/local/bin bin/buildctl
+          buildctl --version
+
+      - name: Build
+        run: |
+          # shellcheck disable=SC2086 # the matrix's args are words
+          buildctl --addr "$BUILDKIT_HOST" --tlscacert "$CERTS/ca.pem" \
+            --tlscert "$CERTS/cert.pem" --tlskey "$CERTS/key.pem" \
+            build --progress plain --frontend dockerfile.v0 \
+            --local context=. --local dockerfile=${{ matrix.dockerfile }} \
+            --opt filename=Containerfile ${{ matrix.args }}
+
+  # The micro-services build's images: the gateway and a service per module,
+  # each from deploy/service/Containerfile. As the image job otherwise.
+  service-image:
+    name: Service image builds (${{ matrix.image }})
+    if: >-
+      github.event_name == 'push' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: docker
+    container:
+      image: node:24.12.0-bookworm
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
           - image: gateway
             dockerfile: deploy/service
             args: --opt build-arg:MODULE=gateway
@@ -491,11 +547,11 @@ jobs:
             --local context=. --local dockerfile=${{ matrix.dockerfile }} \
             --opt filename=Containerfile ${{ matrix.args }}
 
-  # On main, once every check has passed: every image, pushed from buildkitd's
-  # cache (the image job built them moments before), tagged with the commit's
-  # first 12 characters, and as main while this commit is still main's head.
-  # The registry token is in the one step that writes it, and in no pull
-  # request's run.
+  # On main, once every check has passed: the monolith's images, pushed from
+  # buildkitd's cache (the image job built them moments before), tagged with
+  # the commit's first 12 characters, and as main while this commit is still
+  # main's head. The registry token is in the one step that writes it, and in
+  # no pull request's run.
   publish:
     name: Publish images (${{ matrix.image }})
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
@@ -513,8 +569,76 @@ jobs:
           - image: key-replacer
             dockerfile: deploy
             args: --opt build-arg:MODULE=key-replacer
-          # The micro-services build: the gateway and a service per module,
-          # each from deploy/service/Containerfile.
+    env:
+      # As in the image job.
+      BUILDKIT_VERSION: 0.34.1
+      BUILDKIT_SHA256: a59539daf547fe0958efe2d07e41c0a6944e1112a66d7e519ec1cf5b673ef15b
+      BUILDKIT_HOST: ${{ vars.BUILDKIT_HOST }}
+      REGISTRY: ${{ vars.REGISTRY }}
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      # buildctl hands the daemon the registry credentials from
+      # ~/.docker/config.json for the push.
+      - name: Credentials
+        env:
+          BUILDKIT_CA: ${{ secrets.BUILDKIT_CA }}
+          BUILDKIT_CERT: ${{ secrets.BUILDKIT_CERT }}
+          BUILDKIT_KEY: ${{ secrets.BUILDKIT_KEY }}
+          REGISTRY_USER: ${{ vars.REGISTRY_USER }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          certs=$(mktemp -d)
+          printf '%s\n' "$BUILDKIT_CA" >"$certs/ca.pem"
+          printf '%s\n' "$BUILDKIT_CERT" >"$certs/cert.pem"
+          printf '%s\n' "$BUILDKIT_KEY" >"$certs/key.pem"
+          echo "CERTS=$certs" >>"$GITHUB_ENV"
+          mkdir -p ~/.docker
+          auth=$(printf '%s:%s' "$REGISTRY_USER" "$REGISTRY_TOKEN" | base64 -w0)
+          printf '{"auths":{"%s":{"auth":"%s"}}}\n' "$REGISTRY" "$auth" >~/.docker/config.json
+
+      - name: Install buildctl
+        run: |
+          cd "$(mktemp -d)"
+          curl -fsSLo buildkit.tar.gz "https://github.com/moby/buildkit/releases/download/v${BUILDKIT_VERSION}/buildkit-v${BUILDKIT_VERSION}.linux-amd64.tar.gz"
+          echo "$BUILDKIT_SHA256  buildkit.tar.gz" | sha256sum -c -
+          tar -xzf buildkit.tar.gz --strip-components=1 -C /usr/local/bin bin/buildctl
+          buildctl --version
+
+      # Main runs can overlap now that they are never cancelled, so :main moves
+      # only if no later merge has landed: otherwise that merge's run moves it.
+      - name: Push
+        run: |
+          ref="$REGISTRY/streamy/streamy-${{ matrix.image }}"
+          names="$ref:${GITHUB_SHA::12}"
+          head=$(git ls-remote origin refs/heads/main | cut -f1)
+          if [ "$head" = "$GITHUB_SHA" ]; then
+            names="$names,$ref:main"
+          else
+            echo "::notice::main has moved on to ${head::12}; leaving :main to its run."
+          fi
+          echo "Pushing $names"
+          # shellcheck disable=SC2086 # the matrix's args are words
+          buildctl --addr "$BUILDKIT_HOST" --tlscacert "$CERTS/ca.pem" \
+            --tlscert "$CERTS/cert.pem" --tlskey "$CERTS/key.pem" \
+            build --progress plain --frontend dockerfile.v0 \
+            --local context=. --local dockerfile=${{ matrix.dockerfile }} \
+            --opt filename=Containerfile ${{ matrix.args }} \
+            --output "type=image,\"name=$names\",push=true"
+
+  # On main, once every check has passed: the micro-services build's images,
+  # as the publish job pushes the monolith's.
+  publish-services:
+    name: Publish service images (${{ matrix.image }})
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, lint, generated, tidy, commits, helm, k6, service-image]
+    runs-on: docker
+    container:
+      image: node:24.12.0-bookworm
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
           - image: gateway
             dockerfile: deploy/service
             args: --opt build-arg:MODULE=gateway
@@ -617,11 +741,13 @@ jobs:
   # On main, once every image is published: both charts, as OCI artefacts in
   # the same registry, at their Chart.yaml version with the commit appended
   # (0.3.0-g<commit>), so a deployment pins chart and images to one commit.
-  # The g keeps the version valid semver when a commit is all digits.
+  # The g keeps the version valid semver when a commit is all digits. A chart
+  # deploys either build, so it waits for both builds' images: a chart version
+  # never names an image that was not published.
   charts:
     name: Publish charts
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [publish]
+    needs: [publish, publish-services]
     runs-on: docker
     container:
       image: node:24.12.0-bookworm
