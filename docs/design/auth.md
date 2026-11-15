@@ -56,12 +56,12 @@ specification in `internal/auth/api/openapi.yaml`, and the types, validation and
 server in `internal/auth/api/*.gen.go`. The service's endpoints also appear in
 the unified document, `docs/api/openapi.yaml`.
 
-The handlers in `internal/auth/api` implement the generated `Handler`
-interface. The generated server decodes and validates each request before a
-handler sees it, so a body that is not JSON or breaks a constraint in the
-specification is refused with a `422` naming each offending field. Every error
-is an RFC 9457 problem document (`application/problem+json`), and an unexpected
-failure is a `500` whose cause is logged rather than returned.
+The handlers in `internal/auth/api` implement the generated `Handler` interface.
+The generated server decodes and validates each request before a handler sees
+it, so a body that is not JSON or breaks a constraint in the specification is
+refused with a `422` naming each offending field. Every error is an RFC 9457
+problem document (`application/problem+json`), and an unexpected failure is a
+`500` whose cause is logged rather than returned.
 
 | Endpoint                      | Method | Description                                                |
 | ----------------------------- | ------ | ---------------------------------------------------------- |
@@ -109,11 +109,8 @@ It is published through the module's outbox (`auth.outbox`), in the transaction
 that disables the credential, and only from the deletion endpoint:
 `DeleteCredential` publishes nothing, because its caller already knows.
 
-Only the monolith relays it today. The standalone `cmd/auth` has no bus until
-the micro-services transport lands, so there a deletion disables the credential
-and the event waits in `auth.outbox`: the account cannot sign in, but its
-profile is not erased. The service logs a warning saying so at startup. The
-chart deploys the monolith only, so no deployment runs in that state.
+Both builds relay it: the monolith over its in-memory bus, and `cmd/auth` over
+NATS JetStream, to `users` in either.
 
 #### Models
 

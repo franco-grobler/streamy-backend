@@ -161,18 +161,17 @@ billing path that has to be built twice for no extra measurement.
 Every module follows the shape `auth` established, so that adding one is
 mechanical:
 
-| Path                            | Holds                                                        |
-| ------------------------------- | ------------------------------------------------------------ |
-| `cmd/<module>/main.go`          | The standalone service entrypoint                            |
-| `cmd/<module>/api.yaml`         | The OpenAPI root, referencing the module's path documents    |
-| `cmd/<module>/migrator/main.go` | Applies the module's embedded migrations                     |
-| `internal/<module>/config.go`   | Config struct loaded through `pkg/config`                    |
-| `internal/<module>/api/`        | Generated server, handlers, and the OpenAPI fragments        |
-| `internal/<module>/models/`     | Domain types, the module's internal interfaces, `schema.sql` |
-| `internal/<module>/services/`   | Implementations of those interfaces                          |
-| `migrations/<module>/`          | Embedded SQL migrations                                      |
-| `pkg/contracts/<module>/`       | The interface other modules call, and its event payloads     |
-| `config/<module>.yaml`          | Defaults, overridden by `STREAMY_<MODULE>_*`                 |
+| Path                          | Holds                                                           |
+| ----------------------------- | --------------------------------------------------------------- |
+| `cmd/<module>/main.go`        | The service entrypoint: `serve`, and `migrate` for its database |
+| `cmd/<module>/api.yaml`       | The OpenAPI root, referencing the module's path documents       |
+| `internal/<module>/config.go` | Config struct loaded through `pkg/config`                       |
+| `internal/<module>/api/`      | Generated server, handlers, and the OpenAPI fragments           |
+| `internal/<module>/models/`   | Domain types, the module's internal interfaces, `schema.sql`    |
+| `internal/<module>/services/` | Implementations of those interfaces                             |
+| `migrations/<module>/`        | Embedded SQL migrations                                         |
+| `pkg/contracts/<module>/`     | The interface other modules call, and its event payloads        |
+| `config/<module>.yaml`        | Defaults, overridden by `STREAMY_<MODULE>_*`                    |
 
 Requests are validated against the OpenAPI specification before reaching a
 handler, so handlers may assume required fields are present and within their

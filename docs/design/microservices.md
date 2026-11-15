@@ -100,24 +100,24 @@ monolith reads them. What a service process needs besides is in
 `config/service.yaml`, overridden by `STREAMY_SERVICE_*`, and plays the part
 `config/monolith.yaml` plays for the monolith:
 
-| Key                     | Default                   | Notes                                                                                                                          |
-| ----------------------- | ------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| `server.port`           | `8080`                    | HTTP                                                                                                                           |
-| `grpc.port`             | `9090`                    | gRPC, when the module provides a port                                                                                          |
-| `grpc.maxConnectionAge` | `1m`                      | Makes clients re-resolve, so new replicas receive calls                                                                        |
-| `database.*`            | host, user, password, ssl | The server the monolith uses                                                                                                   |
-| `database.name`         | empty                     | Empty means `streamy_<module>`                                                                                                 |
-| `database.maxOpenConns` | `10`                      | Per service: thirteen pools instead of one                                                                                     |
-| `storage.s3.*`          | as the monolith's         | `local` is refused                                                                                                             |
-| `nats.url`              | `nats://localhost:4222`   |                                                                                                                                |
-| `nats.workers`          | `8`                       | Handlers running at once across the service's subscriptions, as the in-memory bus's `workers`; an idle subscription holds none |
-| `nats.maxAttempts`      | `5`                       | As the in-memory bus's                                                                                                         |
-| `nats.maxAge`           | `24h`                     | How long a stream keeps an event                                                                                               |
-| `nats.maxBytes`         | `0` (no cap)              | The most a stream stores; the chart sets 100 MiB                                                                               |
-| `valkey.*`              | none                      | As the monolith's                                                                                                              |
-| `auth.issuer`           | `streamy-auth`            | Must match `auth`'s `jwt.issuer`                                                                                               |
-| `auth.jwksURL`          | `http://auth:8080/...`    | auth's published key set                                                                                                       |
-| `peers.<module>`        | `dns:///<module>:9090`    | One per module, the gRPC target its consumers dial                                                                             |
+| Key                     | Default                   | Notes                                                                                                                              |
+| ----------------------- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `server.port`           | `8080`                    | HTTP                                                                                                                               |
+| `grpc.port`             | `9090`                    | gRPC, when the module provides a port                                                                                              |
+| `grpc.maxConnectionAge` | `1m`                      | Makes clients re-resolve, so new replicas receive calls                                                                            |
+| `database.*`            | host, user, password, ssl | The server the monolith uses                                                                                                       |
+| `database.name`         | empty                     | Empty means `streamy_<module>`                                                                                                     |
+| `database.maxOpenConns` | `12`                      | Per service: thirteen pools instead of one                                                                                         |
+| `storage.s3.*`          | as the monolith's         | `local` is refused                                                                                                                 |
+| `nats.url`              | `nats://localhost:4222`   |                                                                                                                                    |
+| `nats.workers`          | `8`                       | Handlers at once across the service's subscriptions, below the pool, which each running one holds; an idle subscription holds none |
+| `nats.maxAttempts`      | `5`                       | As the in-memory bus's                                                                                                             |
+| `nats.maxAge`           | `24h`                     | How long a stream keeps an event                                                                                                   |
+| `nats.maxBytes`         | `0` (no cap)              | The most a stream stores; the chart sets 100 MiB                                                                                   |
+| `valkey.*`              | none                      | As the monolith's                                                                                                                  |
+| `auth.issuer`           | `streamy-auth`            | Must match `auth`'s `jwt.issuer`                                                                                                   |
+| `auth.jwksURL`          | `http://auth:8080/...`    | auth's published key set                                                                                                           |
+| `peers.<module>`        | `dns:///<module>:9090`    | One per module, the gRPC target its consumers dial                                                                                 |
 
 The database settings in some modules' own configuration (`auth`, `users` and
 others carry a `database` block from before `platform.Module`) are read by
@@ -264,8 +264,15 @@ gRPC client connects lazily, so no service waits for the services it calls, and
 there is no start order to get right.
 
 `/healthz` answers as soon as the process serves. `/readyz` answers when the
-database (and Valkey, if configured) responds, the bus is connected, and the key
-set has loaded.
+database (and Valkey, if configured) responds and the key set has loaded. The
+bus is deliberately not checked: requests write events to the outbox, so a
+broker outage delays events without taking the service out of rotation. Neither
+probe is recorded as the module's traffic.
+
+On `SIGTERM` the order matters more than in the monolith: the service stops
+taking events (handing back those not yet started, so another replica has them
+at once) before it stops the module's background work, which handlers may depend
+on.
 
 On `SIGTERM` a service stops taking requests (HTTP shutdown, gRPC graceful
 stop), cancels the module's background work, then closes the bus, which waits

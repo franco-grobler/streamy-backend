@@ -70,15 +70,10 @@ gen-contracts:
 migrate-diff module name:
     ./scripts/migrations.sh diff {{module}} {{name}}
 
-# Apply pending migrations for a module
+# Apply pending migrations to a module's own database, as its service does
 [group("Migrations")]
 migrate module="auth":
-    go run ./cmd/{{module}}/migrator
-
-# Report the migrations that would be applied, without applying them
-[group("Migrations")]
-migrate-dry-run module="auth":
-    go run ./cmd/{{module}}/migrator -dry-run
+    go run ./cmd/{{module}} migrate
 
 # Build the auth service image
 [group("Docker")]

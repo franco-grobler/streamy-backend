@@ -1,0 +1,106 @@
+# What a module needs to run as a service of its own, in the micro-services
+# build (cmd/<module>). It plays the part config/monolith.yaml plays for the
+# monolith: module-specific settings stay in config/<module>.yaml, read the
+# same way by both builds. Override any key with STREAMY_SERVICE_<KEY>, e.g.
+# STREAMY_SERVICE_DATABASE_HOST or STREAMY_SERVICE_PEERS_USERS.
+server:
+  host: ""
+  # HTTP: the module's API, /healthz and /readyz.
+  port: 8080
+
+grpc:
+  # The module's port, for the modules that provide one.
+  port: 9090
+  # How long a client connection lives before the server asks the client to
+  # reconnect, which makes it re-resolve its target and find replicas added
+  # since. Calls in flight get the grace to finish.
+  maxConnectionAge: 1m
+  maxConnectionAgeGrace: 10s
+
+database:
+  host: localhost
+  port: 5432
+  user: streamy
+  password: ""
+  # Empty means streamy_<module>: one database per module, on the server the
+  # monolith uses.
+  name: ""
+  sslmode: disable
+  # Per service. Event handlers hold a connection for their transaction, so
+  # the pool is larger than nats.workers, leaving connections for requests.
+  # Thirteen pools of 12, plus each relay's listener, is 169 connections:
+  # within a server's 200, and against the monolith's single pool of 50. The
+  # difference is the architecture's, and is recorded rather than evened out.
+  maxOpenConns: 12
+  maxIdleConns: 6
+
+storage:
+  # s3 only: the local backend serves files from one process's disk.
+  backend: s3
+  s3:
+    endpoint: localhost:9000
+    publicEndpoint: ""
+    publicUseSSL: false
+    accessKey: ""
+    secretKey: ""
+    bucket: streamy
+    region: us-east-1
+    useSSL: false
+    ensureBucket: false
+    publicBucket: streamy-public
+    publicBaseURL: ""
+
+nats:
+  url: nats://localhost:4222
+  # Handlers running at once across every subscription of this service. The
+  # monolith runs 16 for all thirteen modules; each service runs 8 for its
+  # one, below its pool size. A subscription holds a worker only while its
+  # handler runs, so a service may have more subscriptions than workers
+  # (analytics has 14).
+  workers: 8
+  # Deliveries before a message is dead-lettered, as the monolith's
+  # bus.maxAttempts.
+  maxAttempts: 5
+  # How long a stream keeps an event, and so how far back a consumer created
+  # later can read.
+  maxAge: 24h
+  # The most a stream may store, in bytes; the oldest events go first once it
+  # is reached, read or not, so a group further behind than the cap loses
+  # events (streamy.bus.consumer.pending shows how far behind each is). 0 is
+  # no cap. Size it so the streams fit the broker's disk.
+  maxBytes: 0
+  # How long the broker waits on a handler before redelivering, which a
+  # running handler extends as it works.
+  ackWait: 30s
+
+valkey:
+  # As the monolith's: playback keeps its live sessions here when
+  # sessions.store is valkey. Empty connects to none.
+  address: ""
+  password: ""
+  db: 0
+
+auth:
+  # Must match auth's jwt.issuer.
+  issuer: streamy-auth
+  # auth's published key set, which every other service verifies tokens
+  # against.
+  jwksURL: http://auth:8080/auth/.well-known/jwks.json
+
+# The gRPC target each module's port is called on. dns:/// resolves every
+# address behind the name, and calls are balanced over them; in Kubernetes
+# the name is a headless Service, so each address is a pod.
+peers:
+  auth: dns:///auth:9090
+  users: dns:///users:9090
+  video: dns:///video:9090
+  transcode: dns:///transcode:9090
+  playback: dns:///playback:9090
+  engagement: dns:///engagement:9090
+  comments: dns:///comments:9090
+  playlists: dns:///playlists:9090
+  search: dns:///search:9090
+  feed: dns:///feed:9090
+  notifications: dns:///notifications:9090
+  analytics: dns:///analytics:9090
+  recommendations: dns:///recommendations:9090
