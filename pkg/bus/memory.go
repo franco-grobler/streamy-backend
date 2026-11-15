@@ -88,7 +88,8 @@ type Memory struct {
 // what it publishes and consumes.
 type scope struct {
 	tracer  trace.Tracer
-	metrics memoryMetrics
+	meter   metric.Meter
+	metrics busMetrics
 }
 
 func newScope(tp trace.TracerProvider, mp metric.MeterProvider) *scope {
@@ -99,9 +100,12 @@ func newScope(tp trace.TracerProvider, mp metric.MeterProvider) *scope {
 		mp = otel.GetMeterProvider()
 	}
 
+	meter := mp.Meter(instrumentationName)
+
 	return &scope{
 		tracer:  tp.Tracer(instrumentationName),
-		metrics: newMemoryMetrics(mp.Meter(instrumentationName)),
+		meter:   meter,
+		metrics: newBusMetrics(meter),
 	}
 }
 
@@ -132,7 +136,7 @@ type delivery struct {
 	group *group
 }
 
-type memoryMetrics struct {
+type busMetrics struct {
 	published  metric.Int64Counter
 	delivered  metric.Int64Counter
 	failed     metric.Int64Counter
@@ -173,7 +177,7 @@ func NewMemory(opts MemoryOptions) *Memory {
 	return b
 }
 
-func newMemoryMetrics(meter metric.Meter) memoryMetrics {
+func newBusMetrics(meter metric.Meter) busMetrics {
 	// Instrument creation only fails on an invalid name, which these are
 	// not, so the errors are dropped and a no-op instrument is used instead.
 	published, _ := meter.Int64Counter("streamy.bus.published",
@@ -188,7 +192,7 @@ func newMemoryMetrics(meter metric.Meter) memoryMetrics {
 		metric.WithUnit("s"),
 		metric.WithDescription("Time from an event occurring to a consumer handling it."))
 
-	return memoryMetrics{
+	return busMetrics{
 		published:  published,
 		delivered:  delivered,
 		failed:     failed,
@@ -332,7 +336,7 @@ func (b *Memory) handle(d delivery) {
 
 	msg := d.msg
 	sub := d.group.pick()
-	ctx, span := sub.scope.consumerSpan(msg, d.group.name)
+	ctx, span := sub.scope.consumerSpan("memory", msg, d.group.name)
 
 	err := b.invoke(ctx, sub.handler, msg)
 	attrs := metric.WithAttributes(
@@ -428,7 +432,11 @@ func (b *Memory) deadLetter(
 // the producer rather than nesting under it, because the consumer outlives
 // the request that caused it; the in-memory and JetStream buses must give the
 // span graph the same shape.
-func (sc *scope) consumerSpan(msg Message, groupName string) (context.Context, trace.Span) {
+func (sc *scope) consumerSpan(
+	system string,
+	msg Message,
+	groupName string,
+) (context.Context, trace.Span) {
 	producer := otel.GetTextMapPropagator().Extract(
 		context.Background(), propagation.MapCarrier(msg.Header),
 	)
@@ -436,7 +444,7 @@ func (sc *scope) consumerSpan(msg Message, groupName string) (context.Context, t
 	opts := []trace.SpanStartOption{
 		trace.WithSpanKind(trace.SpanKindConsumer),
 		trace.WithAttributes(
-			attribute.String("messaging.system", "memory"),
+			attribute.String("messaging.system", system),
 			attribute.String("messaging.operation.type", "process"),
 			attribute.String("messaging.destination.name", msg.Subject),
 			attribute.String("messaging.consumer.group.name", groupName),

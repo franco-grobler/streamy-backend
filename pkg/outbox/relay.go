@@ -149,18 +149,7 @@ func (r *Relay) drainBatch(ctx context.Context) (int, error) {
 			return err
 		}
 
-		ids := make([]uuid.UUID, 0, len(msgs))
-		for _, msg := range msgs {
-			if err := r.bus.PublishMessage(ctx, msg); err != nil {
-				// Rows forwarded so far are deleted below; the rest stay for
-				// the next drain.
-				break
-			}
-			ids = append(ids, msg.ID)
-			r.lag.Record(ctx, time.Since(msg.OccurredAt).Seconds(),
-				metric.WithAttributes(attribute.String("messaging.destination.name", msg.Subject)))
-		}
-
+		ids := r.publish(ctx, msgs)
 		if len(ids) == 0 {
 			return nil
 		}
@@ -177,6 +166,44 @@ func (r *Relay) drainBatch(ctx context.Context) (int, error) {
 	})
 
 	return forwarded, err
+}
+
+// publish forwards msgs and returns the IDs of those the bus accepted,
+// recording each one's lag. A bus
+// that can publish a batch gets the whole claim at once; otherwise messages go
+// one at a time, stopping at the first the bus refuses. Either way the rows
+// not forwarded stay for the next drain.
+func (r *Relay) publish(ctx context.Context, msgs []bus.Message) []uuid.UUID {
+	ids := make([]uuid.UUID, 0, len(msgs))
+
+	if batch, ok := r.bus.(bus.BatchPublisher); ok {
+		for i, err := range batch.PublishMessages(ctx, msgs) {
+			if err != nil {
+				r.opts.Logger.WarnContext(ctx, "outbox: bus refused a message",
+					"schema", r.outbox.schema, "subject", msgs[i].Subject, "error", err)
+				continue
+			}
+			ids = append(ids, msgs[i].ID)
+			r.recordLag(ctx, msgs[i])
+		}
+
+		return ids
+	}
+
+	for _, msg := range msgs {
+		if err := r.bus.PublishMessage(ctx, msg); err != nil {
+			break
+		}
+		ids = append(ids, msg.ID)
+		r.recordLag(ctx, msg)
+	}
+
+	return ids
+}
+
+func (r *Relay) recordLag(ctx context.Context, msg bus.Message) {
+	r.lag.Record(ctx, time.Since(msg.OccurredAt).Seconds(),
+		metric.WithAttributes(attribute.String("messaging.destination.name", msg.Subject)))
 }
 
 func (r *Relay) claimRows(ctx context.Context, tx *sql.Tx) ([]bus.Message, error) {

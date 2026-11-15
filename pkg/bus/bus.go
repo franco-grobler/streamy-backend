@@ -60,6 +60,18 @@ type Bus interface {
 	PublishMessage(ctx context.Context, msg Message) error
 }
 
+// BatchPublisher is what a bus offers when it can publish many messages for
+// less than the cost of publishing them one at a time, as a broker client
+// that pipelines its acknowledgements can. The outbox relay uses it when the
+// bus has it, so a claim of rows costs one round trip rather than one per
+// row; the in-memory bus has no such cost, and does not implement it.
+type BatchPublisher interface {
+	// PublishMessages publishes every message and returns, in the same
+	// order, nil for each one the bus accepted and the error for each it
+	// did not.
+	PublishMessages(ctx context.Context, msgs []Message) []error
+}
+
 // Scoped returns b as one module uses it: the consumer spans of its
 // subscriptions are started on tp, and the bus metrics of what it publishes
 // and consumes are recorded on mp, so they carry that module's service.name.
