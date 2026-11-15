@@ -214,7 +214,7 @@ jobs:
       - name: Regenerate the contracts
         run: |
           buf generate
-          go run ./internal/tools/genresilient pkg/contracts
+          go run ./internal/tools/genports pkg/contracts
 
       # git status, not git diff: diff only inspects tracked files, so a
       # generated file that was never committed would otherwise slip through.

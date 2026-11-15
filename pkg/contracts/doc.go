@@ -2,7 +2,7 @@
 // thing one module may import from another.
 //
 // Each of the thirteen modules has a package here, pkg/contracts/<module>,
-// holding three things:
+// holding:
 //
 //   - <module>.proto, the source of truth, in the proto package
 //     streamy.<module>. It declares a gRPC service for the module's port, a
@@ -12,6 +12,10 @@
 //     `just gen-contracts` and committed, so that a build needs only Go.
 //   - port.go, written by hand: the Port interface a consumer depends on, and
 //     the subject constants the module publishes on.
+//   - resilient.gen.go and grpc.gen.go, generated from port.go by
+//     internal/tools/genports (run by `just gen-contracts`): the resilience
+//     decorator every consumer wraps a Port in, and the Port served as, and
+//     called over, the module's gRPC service (Register, NewServer, NewClient).
 //
 // A Port method has exactly the shape of the generated gRPC server method,
 // Name(ctx, *NameRequest) (*NameResponse, error). The monolith satisfies a

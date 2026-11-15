@@ -185,3 +185,212 @@ func TestDefaults(t *testing.T) {
 	assert.Positive(t, o.Timeout)
 	assert.Positive(t, o.Cooldown)
 }
+
+// A caller that gives up says nothing about the provider. Its abandoned
+// calls must not open the breaker on every other caller, whichever error the
+// provider's side reports for them: Internal in process, Canceled over gRPC.
+func TestCallsTheCallerAbandonedDoNotTripTheBreaker(t *testing.T) {
+	p := New("users", Options{FailureThreshold: 2, Retries: NoRetries})
+
+	for range 5 {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		_, _ = Read(ctx, p, "GetChannels", func(context.Context) (int, error) {
+			return 0, status.Error(codes.Internal, "store: context canceled")
+		})
+	}
+
+	_, err := Read(t.Context(), p, "GetChannels", func(context.Context) (int, error) {
+		return 1, nil
+	})
+	assert.NoError(t, err, "the breaker is still closed")
+}
+
+// An abandoned probe leaves the breaker half-open for the next caller to
+// probe, rather than closed on no evidence or stuck refusing everyone.
+func TestAnAbandonedProbeLetsTheNextCallerProbe(t *testing.T) {
+	p := New("users", Options{FailureThreshold: 1, Retries: NoRetries, Cooldown: time.Millisecond})
+	_, _ = Read(t.Context(), p, "GetChannels", func(context.Context) (int, error) {
+		return 0, unavailable
+	})
+	time.Sleep(5 * time.Millisecond)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, _ = Read(ctx, p, "GetChannels", func(context.Context) (int, error) {
+		return 0, status.Error(codes.Canceled, "context canceled")
+	})
+
+	var probed atomic.Bool
+	_, err := Read(t.Context(), p, "GetChannels", func(context.Context) (int, error) {
+		probed.Store(true)
+		return 1, nil
+	})
+	require.NoError(t, err)
+	assert.True(t, probed.Load(), "the next caller was let through to probe")
+}
+
+// A hung provider usually shows up as the caller's own deadline expiring
+// first: feed gives hydration 500ms and search gives ranking 80ms, both under
+// the policy's 2s. Those calls must still count against the provider, or its
+// breaker never opens and every request keeps waiting out its deadline.
+func TestACallersExpiredDeadlineCountsAgainstTheProvider(t *testing.T) {
+	p := New("users", Options{FailureThreshold: 3, Retries: NoRetries})
+	var calls atomic.Int32
+
+	for range 20 {
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+		_, _ = Read(ctx, p, "GetChannels", func(ctx context.Context) (int, error) {
+			calls.Add(1)
+			<-ctx.Done()
+			return 0, ctx.Err()
+		})
+		cancel()
+	}
+
+	assert.Equal(t, int32(3), calls.Load(), "the breaker opened after the threshold")
+	_, err := Read(t.Context(), p, "GetChannels", func(context.Context) (int, error) {
+		return 1, nil
+	})
+	assert.ErrorIs(t, err, ErrOpen)
+}
+
+// A call admitted before the breaker opened, abandoned while another caller
+// holds the half-open probe, must leave that probe the only one in flight.
+func TestAnAbandonedCallReleasesOnlyItsOwnProbe(t *testing.T) {
+	p := New("users", Options{FailureThreshold: 1, Retries: NoRetries, Cooldown: time.Millisecond})
+
+	// A call in flight while the breaker is still closed.
+	early, cancelEarly := context.WithCancel(t.Context())
+	earlyStarted, earlyDone := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(earlyDone)
+		_, _ = Read(early, p, "GetChannels", func(ctx context.Context) (int, error) {
+			close(earlyStarted)
+			<-ctx.Done()
+			return 0, status.Error(codes.Canceled, "context canceled")
+		})
+	}()
+	<-earlyStarted
+
+	// The breaker opens, cools down, and a probe goes out and hangs.
+	_, _ = Read(t.Context(), p, "GetChannels", func(context.Context) (int, error) {
+		return 0, unavailable
+	})
+	time.Sleep(5 * time.Millisecond)
+	probeStarted := make(chan struct{})
+	releaseProbe := make(chan struct{})
+	probeDone := make(chan struct{})
+	go func() {
+		defer close(probeDone)
+		_, _ = Read(t.Context(), p, "GetChannels", func(context.Context) (int, error) {
+			close(probeStarted)
+			<-releaseProbe
+			return 1, nil
+		})
+	}()
+	<-probeStarted
+
+	// The early caller gives up. Its call was never the probe.
+	cancelEarly()
+	<-earlyDone
+
+	_, err := Read(t.Context(), p, "GetChannels", func(context.Context) (int, error) {
+		return 1, nil
+	})
+	assert.ErrorIs(t, err, ErrOpen, "the probe in flight is still the only one")
+
+	close(releaseProbe)
+	<-probeDone
+}
+
+// An answer that arrives after the caller's deadline counts as none, in
+// process as it does over gRPC, where the deadline ends the call: the
+// caller gets DeadlineExceeded and the provider is charged a failure. Search
+// gives ranking 80ms and the in-process ranker never fails, so otherwise a
+// slow ranker trips its breaker in one build and not the other.
+func TestALateAnswerCountsAsNone(t *testing.T) {
+	p := New("recommendations", Options{FailureThreshold: 3, Retries: NoRetries})
+	var calls atomic.Int32
+
+	for range 5 {
+		ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+		got, err := Read(ctx, p, "RankSuggestions", func(context.Context) (int, error) {
+			calls.Add(1)
+			time.Sleep(40 * time.Millisecond) // ignores ctx, as an in-process call may
+			return 1, nil
+		})
+		cancel()
+		if !errors.Is(err, ErrOpen) {
+			assert.Equal(t, codes.DeadlineExceeded, status.Code(err))
+			assert.Zero(t, got, "the late answer is not handed on")
+		}
+	}
+
+	assert.Equal(t, int32(3), calls.Load(), "the breaker opened after the threshold")
+}
+
+// A caller whose time is already spent does not call the provider, and
+// does not charge it a failure it had no part in: over gRPC such a call
+// never leaves the client.
+func TestACallerWithNoTimeLeftNeitherCallsNorBlamesTheProvider(t *testing.T) {
+	p := New("users", Options{FailureThreshold: 1, Retries: NoRetries})
+	var calls atomic.Int32
+
+	for range 5 {
+		ctx, cancel := context.WithTimeout(t.Context(), time.Nanosecond)
+		<-ctx.Done()
+		_, err := Read(ctx, p, "GetViewerPreferences", counting(&calls))
+		cancel()
+		assert.Equal(t, codes.DeadlineExceeded, status.Code(err))
+	}
+
+	assert.Zero(t, calls.Load())
+	_, err := Read(t.Context(), p, "GetViewerPreferences", counting(&calls))
+	assert.NoError(t, err, "the breaker is still closed")
+}
+
+// Over gRPC the provider's side sees its caller's deadline end either as its
+// own deadline or as the caller cancelling, whichever reaches it first. A
+// cancellation at the deadline is the deadline, so a nested call counts it
+// whichever way it arrived, as the monolith always does.
+func TestACancellationAtTheDeadlineCountsAsTheDeadline(t *testing.T) {
+	p := New("users", Options{FailureThreshold: 3, Retries: NoRetries})
+	var calls atomic.Int32
+
+	for range 5 {
+		deadline := time.Now().Add(30 * time.Millisecond)
+		ctx, cancel := context.WithDeadline(t.Context(), deadline)
+		stop := time.AfterFunc(time.Until(deadline)-2*time.Millisecond, cancel)
+		_, _ = Read(ctx, p, "GetViewerPreferences", func(ctx context.Context) (int, error) {
+			calls.Add(1)
+			<-ctx.Done()
+			return 0, status.Error(codes.Canceled, "context canceled")
+		})
+		stop.Stop()
+		cancel()
+	}
+
+	assert.Equal(t, int32(3), calls.Load(), "the breaker opened after the threshold")
+}
+
+// A Canceled status from the provider's side while the caller is still
+// waiting is no answer about the provider's health either way: it must not
+// close a half-open breaker as a success would.
+func TestACanceledAnswerDoesNotCloseAHalfOpenBreaker(t *testing.T) {
+	p := New("users", Options{FailureThreshold: 1, Retries: NoRetries, Cooldown: time.Millisecond})
+	_, _ = Read(t.Context(), p, "GetChannels", func(context.Context) (int, error) {
+		return 0, unavailable
+	})
+	time.Sleep(5 * time.Millisecond)
+
+	_, err := Read(t.Context(), p, "GetChannels", func(context.Context) (int, error) {
+		return 0, status.Error(codes.Canceled, "grpc: the client connection is closing")
+	})
+
+	assert.Equal(t, codes.Canceled, status.Code(err))
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	assert.Equal(t, halfOpen, p.state, "still half-open, for the next caller to probe")
+	assert.False(t, p.probing)
+}

@@ -63,7 +63,7 @@ check-api:
 gen-contracts:
     buf lint
     buf generate
-    go run ./internal/tools/genresilient pkg/contracts
+    go run ./internal/tools/genports pkg/contracts
 
 # Generate a new migration for a module from its schema
 [group("Migrations")]

@@ -96,6 +96,7 @@ type Policy struct {
 	failures int
 	openedAt time.Time
 	probing  bool
+	probe    uint64 // ticket of the latest half-open probe
 
 	calls metric.Int64Counter
 	trips metric.Int64Counter
@@ -166,16 +167,53 @@ func call[T any](
 	var zero T
 
 	for attempt := 0; ; attempt++ {
-		if !p.allow() {
+		// A caller with no time left does not call: over gRPC such a call
+		// never leaves the client, and it says nothing about the provider.
+		if err := errOf(ctx); err != nil {
+			p.record(ctx, op, "abandoned")
+			return zero, status.FromContextError(err).Err()
+		}
+
+		ok, probe := p.allow()
+		if !ok {
 			p.record(ctx, op, "rejected")
 			return zero, ErrOpen
 		}
 
 		attemptCtx, cancel := context.WithTimeout(ctx, p.opts.Timeout)
 		res, err := fn(attemptCtx)
+		// An answer after the deadline, the caller's or the policy's, counts
+		// as none, as it does over gRPC, where the deadline ends the call. An
+		// in-process call that ignores its context would otherwise succeed
+		// late in the monolith where it fails in the micro-services build.
+		if cerr := errOf(attemptCtx); err == nil && cerr != nil {
+			res, err = zero, status.FromContextError(cerr).Err()
+		}
 		cancel()
 
-		transient := isTransient(err)
+		switch {
+		case abandoned(ctx):
+			// A call its caller cancelled says nothing about the provider:
+			// it fails as Internal in process and as Canceled over gRPC,
+			// and neither may open the breaker on every other caller. A
+			// caller's deadline that expired does count: it is how a hung
+			// provider usually shows up, because callers such as feed and
+			// search set deadlines shorter than the policy's timeout.
+			p.abandon(probe)
+			p.record(ctx, op, "abandoned")
+			return res, err
+		case errOf(ctx) == nil && status.Code(err) == codes.Canceled:
+			// Cancelled on the provider's side, or by this side's connection
+			// closing, while the caller waits: no answer about the
+			// provider's health either way.
+			p.abandon(probe)
+			p.record(ctx, op, "error")
+			return res, err
+		}
+
+		// A call the caller's deadline ended is a failure, whatever the
+		// provider's side made of it.
+		transient := isTransient(err) || errOf(ctx) != nil
 		p.report(ctx, transient)
 
 		switch {
@@ -185,7 +223,7 @@ func call[T any](
 		case !transient:
 			p.record(ctx, op, "error")
 			return res, err
-		case attempt >= retries || ctx.Err() != nil:
+		case attempt >= retries || errOf(ctx) != nil:
 			p.record(ctx, op, "failed")
 			return res, err
 		}
@@ -195,6 +233,37 @@ func call[T any](
 			return res, err
 		}
 	}
+}
+
+// errOf is ctx.Err(), with a deadline that has passed counted as exceeded
+// even before the context's timer has fired, which on a busy machine can
+// come after the call it bounds has returned.
+func errOf(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
+		return context.DeadlineExceeded
+	}
+
+	return nil
+}
+
+// deadlineSlack is how close to its deadline a cancellation counts as the
+// deadline. Over gRPC the provider's side learns its caller's deadline has
+// passed either from its own deadline or from the caller cancelling the
+// call, whichever arrives first, and the two arrive about together.
+const deadlineSlack = 10 * time.Millisecond
+
+// abandoned reports whether ctx was cancelled by its caller rather than by
+// its deadline, counting a cancellation at the deadline as the deadline.
+func abandoned(ctx context.Context) bool {
+	if !errors.Is(ctx.Err(), context.Canceled) {
+		return false
+	}
+	deadline, ok := ctx.Deadline()
+
+	return !ok || time.Until(deadline) > deadlineSlack
 }
 
 func (p *Policy) backoff(attempt int) time.Duration {
@@ -239,27 +308,45 @@ func isTransient(err error) bool {
 }
 
 // allow reports whether a call may proceed, moving an open breaker to
-// half-open once its cooldown has passed and admitting a single probe.
-func (p *Policy) allow() bool {
+// half-open once its cooldown has passed and admitting a single probe. A
+// probe is identified by a non-zero ticket, so that only its own caller can
+// release it.
+func (p *Policy) allow() (ok bool, probe uint64) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
 	switch p.state {
 	case open:
 		if p.now().Sub(p.openedAt) < p.opts.Cooldown {
-			return false
+			return false, 0
 		}
 		p.state = halfOpen
-		p.probing = true
-		return true
+		return true, p.startProbe()
 	case halfOpen:
 		if p.probing {
-			return false
+			return false, 0
 		}
-		p.probing = true
-		return true
+		return true, p.startProbe()
 	default:
-		return true
+		return true, 0
+	}
+}
+
+func (p *Policy) startProbe() uint64 {
+	p.probing = true
+	p.probe++
+	return p.probe
+}
+
+// abandon releases the half-open probe a cancelled call held, so the next
+// call probes instead. It changes nothing for a call that was not the probe
+// in flight, so it never lets a second probe out alongside another caller's.
+func (p *Policy) abandon(probe uint64) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	if probe != 0 && probe == p.probe {
+		p.probing = false
 	}
 }
 
