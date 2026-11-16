@@ -18,7 +18,7 @@ function bool(name, fallback) {
 // The API, with no trailing slash.
 export const BASE_URL = (__ENV.BASE_URL || 'http://localhost:8080').replace(/\/+$/, '');
 
-// smoke, load or stress; see profiles.js.
+// smoke, load, stress or levels; see profiles.js.
 export const PROFILE = __ENV.PROFILE || 'smoke';
 
 export const ALL_SCENARIOS = ['auth', 'browse', 'watch', 'heartbeats', 'engage', 'upload'];
@@ -37,6 +37,19 @@ export const RAMP = __ENV.RAMP || '2m';
 
 // The heartbeat firehose: heartbeats per second, independent of VUS.
 export const HEARTBEAT_RATE = int('HEARTBEAT_RATE', 200);
+
+// The levels profile: a fixed total request rate per level (requests per
+// second over every scenario), each reached over LEVEL_RAMP and held for
+// LEVEL_HOLD. The first WARMUP of each hold is tagged warmup, so that
+// analysis can leave out the autoscaler and caches settling.
+export const LEVELS = (__ENV.LEVELS || '40,80,120,160,200,240').split(',').map((s) => {
+  const value = parseFloat(s);
+  if (!(value > 0)) throw new Error(`LEVELS must be positive request rates, got ${s}`);
+  return value;
+});
+export const LEVEL_RAMP = __ENV.LEVEL_RAMP || '3m';
+export const LEVEL_HOLD = __ENV.LEVEL_HOLD || '15m';
+export const WARMUP = __ENV.WARMUP || '5m';
 
 // Watching: how long a viewer watches, and how often it reports. The server
 // suggests an interval when it opens the session; that wins unless

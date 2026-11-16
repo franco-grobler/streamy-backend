@@ -39,3 +39,7 @@ data/
 
 # Personal Claude Code settings.
 .claude/settings.local.json
+
+# Load-test results (loadtest/run.sh) and the analysis's bytecode
+loadtest/results/
+__pycache__/

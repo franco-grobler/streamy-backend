@@ -1,6 +1,7 @@
 // Load profiles: how many VUs each scenario gets, for how long, and what
-// counts as passing. Select with PROFILE=smoke|load|stress.
+// counts as passing. Select with PROFILE=smoke|load|stress|levels.
 import { DURATION, HEARTBEAT_RATE, PROFILE, RAMP, SCENARIOS, VUS, ABORT_ON_FAIL } from './lib/config.js';
+import { levelsExecutor } from './lib/levels.js';
 
 // The share of VUS each VU-based scenario gets in load and stress: the
 // "Mixed" profile of docs/design/telemetry.md, weighted towards reading and
@@ -81,7 +82,17 @@ function stress(name) {
   };
 }
 
-const SHAPES = { smoke, load, stress };
+// Fixed total request rates (LEVELS), each held for LEVEL_HOLD, for cost
+// curves: every scenario at an arrival rate, so the offered load does not
+// depend on how fast the build answers (lib/levels.js). The thresholds below
+// judge the whole run, across every level; each level is judged on its own
+// steady state afterwards (loadtest/analysis), so a run whose top level
+// breaks a budget still exits non-zero.
+function levels(name) {
+  return levelsExecutor(name);
+}
+
+const SHAPES = { smoke, load, stress, levels };
 
 // Latency budgets per endpoint, by route template (the `name` tag). The
 // heartbeat budget is the tightest: it must return 202 without touching the

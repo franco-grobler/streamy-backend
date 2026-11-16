@@ -3,11 +3,19 @@
 //
 //   k6 run -e PROFILE=smoke loadtest/main.js
 //   k6 run -e PROFILE=load -e VUS=200 -e HEARTBEAT_RATE=1000 loadtest/main.js
+//   k6 run -e PROFILE=levels -e LEVELS=40,80,120 loadtest/main.js
 import exec from 'k6/execution';
 import { ALL_SCENARIOS, BASE_URL, SCENARIOS, SEED_PASSWORD, SEED_USERS, USERNAME } from './lib/config.js';
 import { login, seedUsername } from './lib/auth.js';
 import { discover } from './lib/catalog.js';
+import { tagLevel } from './lib/levels.js';
 import { options as buildOptions } from './profiles.js';
+import { auth as authScenario } from './scenarios/auth.js';
+import { browse as browseScenario } from './scenarios/browse.js';
+import { watch as watchScenario } from './scenarios/watch.js';
+import { heartbeats as heartbeatsScenario } from './scenarios/heartbeats.js';
+import { engage as engageScenario } from './scenarios/engage.js';
+import { upload as uploadScenario } from './scenarios/upload.js';
 
 for (const name of SCENARIOS) {
   if (!ALL_SCENARIOS.includes(name)) {
@@ -17,12 +25,32 @@ for (const name of SCENARIOS) {
 
 export const options = buildOptions();
 
-export { auth } from './scenarios/auth.js';
-export { browse } from './scenarios/browse.js';
-export { watch } from './scenarios/watch.js';
-export { heartbeats } from './scenarios/heartbeats.js';
-export { engage } from './scenarios/engage.js';
-export { upload } from './scenarios/upload.js';
+// Each scenario, its iterations tagged with the level and phase they run in
+// under PROFILE=levels (a no-op otherwise).
+export function auth(data) {
+  tagLevel();
+  return authScenario(data);
+}
+export function browse(data) {
+  tagLevel();
+  return browseScenario(data);
+}
+export function watch(data) {
+  tagLevel();
+  return watchScenario(data);
+}
+export function heartbeats(data) {
+  tagLevel();
+  return heartbeatsScenario(data);
+}
+export function engage(data) {
+  tagLevel();
+  return engageScenario(data);
+}
+export function upload(data) {
+  tagLevel();
+  return uploadScenario(data);
+}
 
 // Runs once, before any VU: checks the seeded accounts exist, then finds the
 // videos to browse and watch.

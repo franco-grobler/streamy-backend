@@ -15,10 +15,13 @@ against Compose or a port-forward, and from inside a cluster through
 loadtest/
   main.js            entry point: every scenario, selected and shaped by env
   seed.js            creates the accounts, channels and videos the rest use
-  profiles.js        smoke, load and stress: executors, VUs and thresholds
+  profiles.js        smoke, load, stress and levels: executors and thresholds
   scenarios/         one file per behaviour
-  lib/               config, HTTP and auth helpers, presigned URL handling
+  lib/               config, HTTP and auth helpers, presigned URL handling,
+                     the levels schedule
   fixtures/          sample.mp4, a real 4 s H.264/AAC clip for uploads
+  run.sh             one recorded run: every output the analysis reads
+  analysis/          CSV tables for the thesis, and the cost crossover
 ```
 
 ## Scenarios
@@ -55,6 +58,7 @@ Select with `PROFILE`.
 | `smoke` | 1 VU, 1 iteration per scenario (heartbeats: 2/s for 15 s). Proves every path works; fails on any failed check |
 | `load`  | Ramp over `RAMP` to `VUS` split 40/30/15/10/5 across browse/watch/engage/auth/upload, hold for `DURATION`; heartbeats ramp to `HEARTBEAT_RATE`/s |
 | `stress`| The load targets stepped up 1x, 2x, 3x, 4x, each held for `DURATION`, to find where thresholds break   |
+| `levels`| Fixed total request rates (`LEVELS`), each reached over `LEVEL_RAMP` and held for `LEVEL_HOLD`, every scenario at an arrival rate: for cost curves (below) |
 
 Thresholds (`profiles.js`): under 1% failed requests and 99% passing checks
 for load and stress, plus per-endpoint latency budgets by route template, the
@@ -93,6 +97,30 @@ by endpoint, not by URL. Requests to routes the build does not serve yet are
 counted in `streamy_unimplemented_endpoints`, so a run against a partly
 implemented build says what is missing.
 
+### Cost curves: the levels profile
+
+To find where one build becomes cheaper to run than the other, each is driven
+through the same fixed request rates and costed at each. `PROFILE=levels`:
+
+- **Offers the same load to both builds.** Every scenario runs at an arrival
+  rate (`ramping-arrival-rate`), so a slow build is not offered fewer
+  requests, as it would be with VUs that wait for answers. A level is a total
+  request rate, split over the scenarios by `REQUEST_MIX` and turned into
+  iterations with `REQUESTS_PER_ITERATION` (`lib/levels.js`, both measured
+  from the `load` profile's blend; they belong to the scripts, not the
+  server).
+- **Holds each level long enough to settle.** Six levels, each ramped over 3
+  minutes and held for 15, about two hours in all. Every request is tagged
+  with its `level` and `phase` (`ramp`, `warmup`, `steady`, `rampdown`); the
+  first `WARMUP` (5 minutes) of each hold, while the autoscaler and caches
+  settle, is left out, leaving 10 minutes of steady state per level.
+- **Leaves the autoscaler on.** Each level costs what the system under test
+  had to request to serve it.
+
+A run's exit status judges the whole run, so one whose top level breaks a
+budget exits non-zero; each level is judged on its own steady state by the
+analysis.
+
 ## Settings
 
 All are environment variables (`k6 run -e NAME=value`, or `env:` in the
@@ -106,6 +134,9 @@ in-cluster chart).
 | `VUS`                       | 50                       | Peak VUs across the VU-based scenarios (load; stress multiplies it) |
 | `DURATION`, `RAMP`          | `10m`, `2m`              | Hold and ramp time per stage                                        |
 | `HEARTBEAT_RATE`            | 200                      | Heartbeats per second in `heartbeats`                               |
+| `LEVELS`                    | `40,80,120,160,200,240`  | Total requests per second at each level (levels)                    |
+| `LEVEL_RAMP`, `LEVEL_HOLD`  | `3m`, `15m`              | Ramp to and hold of each level                                      |
+| `WARMUP`                    | `5m`                     | Start of each hold that analysis leaves out                         |
 | `WATCH_SECONDS`             | 12 (smoke), 120          | How long a `watch` viewer watches                                   |
 | `HEARTBEAT_INTERVAL`        | server's suggestion      | Seconds between a viewer's heartbeats                               |
 | `THINK_TIME`                | 0.2 (smoke), 1           | Mean pause between actions; 0 for raw throughput                    |
@@ -157,3 +188,45 @@ devbox run -- just loadtest-cluster smoke seed.js          # seed in-cluster
 k6 exits non-zero when a threshold is crossed, so the Job is marked Failed:
 that is the run's verdict, not a crash. Read the summary with
 `kubectl -n streamy logs job/<name>`.
+
+## Analysis
+
+`analysis/export_runs.py` turns recorded runs (`run.sh`) into CSV tables for
+the thesis, from what k6 saved and from Prometheus (the release's, for k6's
+request counts, and the cluster's, for pods, CPU and memory). For a levels
+run, `levels.csv` has a row per level's steady state: the rate served,
+errors, the heartbeat's latency, whether every budget in `profiles.js` was
+met (and which were not), the pods, CPU and memory the system under test
+requested and used, and their cost:
+
+    cost per hour = requested vCPU x PRICE_VCPU_HOUR + requested GiB x PRICE_GIB_HOUR
+
+Requests, not use, because they are what a cluster sized to the workload pays
+for. The default prices are AWS Fargate's on-demand list prices (us-east-1);
+check them, and cite the date, when reporting. Observability, the frontend
+and one-off jobs are not the system under test (`SUT_EXCLUDE`).
+
+`analysis/crossover.py` reads the levels tables of both builds and, per
+build, fits `cost = fixed + marginal x rate` over the levels that met every
+budget. The builds cost the same at
+
+    rate* = (fixed_b - fixed_a) / (marginal_a - marginal_b)
+
+below which the build with the smaller fixed cost is cheaper, and above which
+the one with the smaller marginal cost. It says whether `rate*` lies inside the
+measured range or is extrapolated, and `compare.csv` sets the measured levels
+side by side, since the autoscaler adds whole pods and real cost is a
+staircase around the line.
+
+```sh
+# On the load generator, one run per build.
+BASE_URL=https://api.example ./run.sh monolith-levels-1 -e PROFILE=levels
+BASE_URL=https://api.example ./run.sh services-levels-1 -e PROFILE=levels -e ARCHITECTURE=microservices
+
+# Then, with the results copied back and kubectl pointing at the cluster:
+python3 analysis/export_runs.py results out/monolith monolith-levels-1
+python3 analysis/export_runs.py results out/services services-levels-1
+python3 analysis/crossover.py out out/monolith/levels.csv out/services/levels.csv
+
+python3 -m unittest discover -s analysis    # the analysis's own tests
+```
