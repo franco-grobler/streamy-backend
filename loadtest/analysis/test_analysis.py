@@ -220,6 +220,11 @@ class Bill(unittest.TestCase):
         self.assertAlmostEqual(sum(totals.values()),
                                sum(r["total"] for r in rows.values()) + sum(shared.values()))
 
+    def test_prices_list_every_setting(self):
+        listed = {r["Setting"] for r in ex.prices()}
+        self.assertTrue({k for k in vars(ex) if k.startswith("PRICE_")} <= listed)
+        self.assertIn("FARGATE_SIZES", listed)
+
     def test_the_bill_scales_to_an_hour(self):
         _, _, half, _ = ex.bill(self.measured(), 1800)
         _, _, whole, _ = ex.bill(self.measured(), 3600)

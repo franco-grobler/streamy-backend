@@ -266,6 +266,13 @@ taken from the first of `STORE_READERS` the build runs (transcode, or the
 monolith). Telemetry is left out with observability: it is received by the
 collector, which is not the system under test.
 
+Every input to the bill is also exported unpriced, in `raw/`: each pod's
+requests every 30 s, each pod's network bytes, the volumes, the Gateway's
+bytes per backend, S3 requests by operation, k6's bytes and new connections
+per level, and the prices and rules used (`raw/prices.csv`). A bill under
+other rules, without Fargate's rounding, say, or with other prices, can be
+recalculated from them.
+
 `Cost at requests (USD/h)` keeps the earlier, simpler measure (requested
 vCPU and GiB at Fargate's prices, no rounding and nothing else), to compare
 with runs exported before the bill.

@@ -27,6 +27,12 @@ Writes to OUT_DIR:
   components.csv      PROFILE=levels: the bill per level and component
   data.csv            what the system under test held before and after the
                       run, from data.py's snapshots
+  raw/                PROFILE=levels: what the bill was made from, unpriced
+                      and unrounded, to recalculate it under other rules:
+                      each pod's requests every 30 s, each pod's network
+                      bytes, volumes, the Gateway's bytes per backend, S3
+                      requests by operation, k6's bytes and new connections,
+                      and the prices and rules used (prices.csv)
   level_endpoints.csv PROFILE=levels: latency per endpoint and level, against
                       its budget in profiles.js
   timeseries/<id>.csv every 15 s, for plots
@@ -496,21 +502,27 @@ def measure_level(end, secs, lv, stored_bytes):
     cls = {r["metric"]["persistentvolumeclaim"]: r["metric"].get("storageclass", "")
            for r in prom_cluster("/api/v1/query", {"query": (
                f'kube_persistentvolumeclaim_info{{namespace="{NAMESPACE}"}}'), "time": end})}
-    volumes, seen = {}, set()
+    volumes, seen, raw_volumes = {}, set(), []
     # A claim several components mount is billed once, to the first by name.
     for c in sorted(claims, key=lambda r: r["metric"]["pod"]):
         claim = c["metric"]["persistentvolumeclaim"]
         if claim in seen:
             continue
         seen.add(claim)
-        volumes.setdefault(component_of(c["metric"]["pod"]), []).append(
-            (size.get(claim, 0) / 2**30, cls.get(claim, "")))
+        comp = component_of(c["metric"]["pod"])
+        volumes.setdefault(comp, []).append((size.get(claim, 0) / 2**30, cls.get(claim, "")))
+        raw_volumes.append((claim, comp, size.get(claim, 0) / 2**30, cls.get(claim, "")))
 
+    # Per pod, for the raw tables, summed per component for the bill.
     def net(direction):
-        q = with_component((
-            f'sum by (pod) (increase(container_network_{direction}_bytes_total'
-            f'{{{pods},interface="eth0"}}[{secs}s]))'))
-        return instant(f"sum by (component) ({q})", "component")
+        return instant(f'sum by (pod) (increase(container_network_{direction}_bytes_total'
+                       f'{{{pods},interface="eth0"}}[{secs}s]))', "pod")
+
+    def per_comp(by_pod):
+        out = {}
+        for pod, v in by_pod.items():
+            out[component_of(pod)] = out.get(component_of(pod), 0) + v
+        return out
 
     def envoy(direction):
         q = (f'sum by (envoy_cluster_name) (increase(envoy_cluster_upstream_cx_{direction}_bytes_total'
@@ -527,14 +539,28 @@ def measure_level(end, secs, lv, stored_bytes):
                           "time": end})}
     web = prom_streamy("/api/v1/query", {"query": f"sum(increase(web_request_counter[{secs}s]))",
                                          "time": end})
-    received = net("receive")
+    rx_pods, tx_pods = net("receive"), net("transmit")
+    received = per_comp(rx_pods)
+    from_ingress, to_ingress = envoy("tx"), envoy("rx")
     return {
         "pods": samples, "volumes": volumes,
-        "received": received, "sent": net("transmit"),
-        "from_ingress": envoy("tx"), "to_ingress": envoy("rx"),
+        "received": received, "sent": per_comp(tx_pods),
+        "from_ingress": from_ingress, "to_ingress": to_ingress,
         "store_readers": [c for c in STORE_READERS if c in received][:1],
         "stored_bytes": stored_bytes, "s3_requests": s3, "s3_web_reads": scalar(web),
         "k6_sent": lv["sent"], "k6_received": lv["received"], "k6_connections": lv["connections"],
+        # What the bill was made from, unpriced and unrounded, for
+        # recalculating it under other rules (raw/ in the export).
+        "raw": {
+            "pod_requests": [(t, pod, component_of(pod), cpu[pod][t], mem.get(pod, {}).get(t, 0) / 2**30)
+                             for pod in sorted(cpu) for t in steps if t in cpu[pod]],
+            "pod_network": [(pod, component_of(pod), rx_pods.get(pod, 0), tx_pods.get(pod, 0))
+                            for pod in sorted(set(rx_pods) | set(tx_pods))],
+            "volumes": raw_volumes,
+            "ingress": [(b, from_ingress.get(b, 0), to_ingress.get(b, 0))
+                        for b in sorted(set(from_ingress) | set(to_ingress))],
+            "s3": sorted(s3.items()) + [("(website reads)", scalar(web))],
+        },
     }
 
 
@@ -620,6 +646,8 @@ def export(results, out, runs):
     budgets = parse_budgets(read(PROFILES_JS))
     tables = {k: [] for k in ("runs", "endpoints", "live_store", "resources", "noise",
                               "levels", "level_endpoints", "components", "data")}
+    raw = {k: [] for k in ("pod_requests", "pod_network", "volumes", "ingress", "s3_requests",
+                           "client")}
     os.makedirs(f"{out}/timeseries", exist_ok=True)
 
     for run in runs:
@@ -744,8 +772,25 @@ def export(results, out, runs):
             end_iso = iso(lv["first"] + span)
             r = sut_resources(end_iso, span)
             requested_cost = cost_per_hour(r["cpu_requested"], r["mem_requested"])
-            comps, shared, totals, extra = bill(
-                measure_level(end_iso, span, lv, stored_at(snaps, lv["first"] + span / 2)), span)
+            stored = stored_at(snaps, lv["first"] + span / 2)
+            measured = measure_level(end_iso, span, lv, stored)
+            comps, shared, totals, extra = bill(measured, span)
+            key = {"Run": run, "Architecture": s["ARCHITECTURE"], "Level (req/s)": f"{rps:g}"}
+            m = measured["raw"]
+            raw["pod_requests"] += [{**key, "Time (UTC)": iso(t), "Pod": pod, "Component": comp,
+                                     "CPU requested (cores)": f"{c:.3f}", "Memory requested (GiB)": f"{g:.4f}"}
+                                    for t, pod, comp, c, g in m["pod_requests"]]
+            raw["pod_network"] += [{**key, "Pod": pod, "Component": comp, "Received (bytes)": f"{rx:.0f}",
+                                    "Sent (bytes)": f"{tx:.0f}"} for pod, comp, rx, tx in m["pod_network"]]
+            raw["volumes"] += [{**key, "Claim": claim, "Component": comp, "Size (GiB)": f"{gib:g}",
+                                "Storage class": sc} for claim, comp, gib, sc in m["volumes"]]
+            raw["ingress"] += [{**key, "Backend": b, "Gateway to backend (bytes)": f"{tx:.0f}",
+                                "Backend to Gateway (bytes)": f"{rx:.0f}"} for b, tx, rx in m["ingress"]]
+            raw["s3_requests"] += [{**key, "Operation": op, "Requests": f"{n:.0f}"} for op, n in m["s3"]]
+            raw["client"].append({**key, "Window (s)": span, "Steady from (UTC)": iso(lv["first"]),
+                                  "Steady to (UTC)": end_iso, "Requests": lv["requests"],
+                                  "Sent (bytes)": f'{lv["sent"]:.0f}', "Received (bytes)": f'{lv["received"]:.0f}',
+                                  "New connections": lv["connections"], "Object store (bytes)": f"{stored:.0f}"})
             cost = sum(totals.values())
             hb = endpoints.get(HEARTBEAT)
             tables["levels"].append({
@@ -805,6 +850,26 @@ def export(results, out, runs):
 
     for name, rows in tables.items():
         write(f"{out}/{name}.csv", rows)
+    os.makedirs(f"{out}/raw", exist_ok=True)
+    for name, rows in raw.items():
+        write(f"{out}/raw/{name}.csv", rows)
+    write(f"{out}/raw/prices.csv", prices())
+
+
+def prices():
+    """The prices and rules the bill used, to recalculate it from raw/."""
+    return [{"Setting": k, "Value": v} for k, v in (
+        ("PRICE_VCPU_HOUR", PRICE_VCPU_HOUR), ("PRICE_GIB_HOUR", PRICE_GIB_HOUR),
+        ("PRICE_CLUSTER_HOUR", PRICE_CLUSTER_HOUR), ("PRICE_EBS_GB_MONTH", PRICE_EBS_GB_MONTH),
+        ("PRICE_EFS_GB_MONTH", PRICE_EFS_GB_MONTH), ("RWX_CLASSES", ",".join(RWX_CLASSES)),
+        ("PRICE_S3_GB_MONTH", PRICE_S3_GB_MONTH), ("PRICE_S3_WRITE_1000", PRICE_S3_WRITE_1000),
+        ("PRICE_S3_READ_1000", PRICE_S3_READ_1000), ("PRICE_ALB_HOUR", PRICE_ALB_HOUR),
+        ("PRICE_LCU_HOUR", PRICE_LCU_HOUR), ("PRICE_EGRESS_GB", PRICE_EGRESS_GB),
+        ("PRICE_CROSS_ZONE_GB", PRICE_CROSS_ZONE_GB), ("ZONES", ZONES), ("HOURS_A_MONTH", HOURS_A_MONTH),
+        ("FARGATE_OVERHEAD_GIB", FARGATE_OVERHEAD_GIB),
+        ("FARGATE_SIZES", "; ".join(f"{v} vCPU: {', '.join(f'{g:g}' for g in m)} GB" for v, m in FARGATE_SIZES)),
+        ("S3_WRITES", " ".join(sorted(S3_WRITES))), ("S3_READS", " ".join(sorted(S3_READS))),
+        ("STORE_READERS", ",".join(STORE_READERS)))]
 
 
 def timeseries(out, run, start, end, t0, sel):
