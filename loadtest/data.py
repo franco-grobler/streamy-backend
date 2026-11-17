@@ -3,8 +3,9 @@
 records how much data it holds, so that runs against the two builds start
 from the same data and their end states can be compared.
 
-  data.py reset                  empty every Streamy database, both buckets,
-                                 Valkey and NATS, then restart the API's pods
+  data.py reset                  empty every Streamy database, Valkey and
+                                 NATS, replace Garage's volume with an empty
+                                 one, then restart the API's pods
   data.py settle                 wait until the data stops changing (events
                                  still in flight, transcodes)
   data.py snapshot OUT.json      rows per table, bytes per database, objects
@@ -27,6 +28,13 @@ deployed.
 Talks to the cluster with kubectl (KUBECTL, SUT_NAMESPACE as in
 analysis/export_runs.py), and to Garage's S3 API through a port-forward,
 with the release's own access key.
+
+Garage is not emptied object by object: it keeps a tombstone of every
+deleted object for a day, and a listing still steps over them. After a few
+resets the object table held seventy entries for every live object, a
+listing at 40 req/s took 0.6 s where it had taken 0.16, and every run was
+slower than the one before it. reset gives it a new, empty volume instead,
+and sets it up again with the chart's own bootstrap Job.
 """
 
 import base64
@@ -74,6 +82,11 @@ S3_PORT = int(ENV("S3_LOCAL_PORT", "39000"))
 # How long reset waits after the restart, for the Gateway to stop sending to
 # the pods it replaced (reset, below).
 DRAIN_SECONDS = int(ENV("DRAIN_SECONDS", "60"))
+GARAGE_POD = f"{RELEASE}-garage-0"
+GARAGE_PVC = f"data-{GARAGE_POD}"
+# The chart's bootstrap Job, a hook of the last sync, which reset runs again
+# on the new volume.
+GARAGE_BOOTSTRAP = f"{RELEASE}-garage-bootstrap"
 
 
 def kubectl(*args, stdin=None):
@@ -114,7 +127,7 @@ def secret(name, key):
 # Garage, over S3 ------------------------------------------------------------
 
 class S3:
-    """Just enough of S3 for listing and deleting, signed with SigV4."""
+    """Just enough of S3 for listing, signed with SigV4."""
 
     def __init__(self, endpoint, access, secret_key):
         self.endpoint, self.access, self.secret = endpoint, access, secret_key
@@ -166,28 +179,6 @@ class S3:
             if not nxt:
                 return
             token = nxt[0].text
-
-    def uploads(self, bucket):
-        """(key, upload id) of every multipart upload never completed."""
-        page = self.request("GET", f"/{bucket}", {"uploads": ""})
-        for u in self.find(page, "Upload"):
-            yield u.find("{*}Key").text, u.find("{*}UploadId").text
-
-    def empty(self, bucket):
-        keys = [k for k, _ in self.objects(bucket)]
-        for i in range(0, len(keys), 1000):
-            body = "<Delete><Quiet>true</Quiet>" + "".join(
-                f"<Object><Key>{escape(k)}</Key></Object>" for k in keys[i:i + 1000]) + "</Delete>"
-            self.request("POST", f"/{bucket}", {"delete": ""}, body.encode())
-        aborted = 0
-        for key, upload in self.uploads(bucket):
-            self.request("DELETE", f"/{bucket}/{key}", {"uploadId": upload})
-            aborted += 1
-        return len(keys), aborted
-
-
-def escape(text):
-    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
 class Garage:
@@ -243,10 +234,7 @@ def reset():
             psql(db, f"truncate {quoted} restart identity cascade;")
         print(f"{db}: emptied {len(doomed)} tables", file=sys.stderr)
 
-    with Garage() as s3:
-        for bucket in BUCKETS:
-            deleted, aborted = s3.empty(bucket)
-            print(f"bucket {bucket}: deleted {deleted} objects, aborted {aborted} uploads", file=sys.stderr)
+    fresh_garage()
 
     print(f"valkey: {valkey('FLUSHALL')}", file=sys.stderr)
 
@@ -274,6 +262,49 @@ def reset():
     # seed came out an account short.
     print(f"waiting {DRAIN_SECONDS}s for the old pods to leave the Gateway", file=sys.stderr)
     time.sleep(DRAIN_SECONDS)
+
+
+def fresh_garage():
+    """Replaces Garage's volume with an empty one, and sets the node up
+    again: layout, access key, both buckets, the public one's website.
+
+    Not by scaling it to zero, which Argo CD's self-heal undoes, nor by
+    emptying the volume in place, since the image has no shell: the claim
+    goes first, held back until its pod has gone, then the pod, which the
+    StatefulSet makes again with a new claim. The node's identity lives on
+    the volume, so the new one starts without a layout until the Job gives
+    it one."""
+    old = kubectl("get", "pvc", GARAGE_PVC, "-o", "jsonpath={.metadata.uid}")
+    kubectl("delete", "pvc", GARAGE_PVC, "--wait=false")
+    kubectl("delete", "pod", GARAGE_POD, "--wait=true")
+    deadline = time.time() + 600
+    while time.time() < deadline:
+        claim = subprocess.run([KUBECTL, "-n", NAMESPACE, "get", "pvc", GARAGE_PVC, "-o",
+                                "jsonpath={.metadata.uid}"], capture_output=True, text=True).stdout
+        if claim and claim != old:
+            break
+        time.sleep(5)
+    else:
+        sys.exit(f"{GARAGE_PVC} was not made again within 600s")
+    kubectl("wait", "--for=condition=Ready", f"pod/{GARAGE_POD}", "--timeout=600s")
+
+    # The hook's own Job, run again under another name. Without Argo CD's
+    # tracking annotation, so that it does not prune it as a stray, and
+    # without the selector and labels Kubernetes gave the original.
+    job = json.loads(kubectl("get", "job", GARAGE_BOOTSTRAP, "-o", "json"))
+    name = f"{GARAGE_BOOTSTRAP}-reset-{int(time.time())}"
+    template = job["spec"]["template"]
+    template["metadata"]["labels"] = {k: v for k, v in template["metadata"].get("labels", {}).items()
+                                      if not k.endswith(("controller-uid", "job-name"))}
+    spec = {k: v for k, v in job["spec"].items() if k not in ("selector", "manualSelector")}
+    spec["template"] = template
+    kubectl("create", "-f", "-", stdin=json.dumps({
+        "apiVersion": "batch/v1", "kind": "Job",
+        "metadata": {"name": name, "labels": job["metadata"].get("labels", {})},
+        "spec": spec}))
+    kubectl("wait", "--for=condition=Complete", f"job/{name}", "--timeout=600s")
+    print(f"garage: new volume, {kubectl('logs', f'job/{name}').strip().splitlines()[-1]}", file=sys.stderr)
+    kubectl("delete", "job", name, "--wait=false")
 
 
 def domain_rows(snap):

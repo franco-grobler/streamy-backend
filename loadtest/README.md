@@ -131,7 +131,7 @@ under test is emptied and seeded again, so both start from exactly the same
 rows and objects, and its contents are recorded before and after:
 
 ```sh
-python3 data.py reset                     # every table, both buckets, Valkey, NATS
+python3 data.py reset                     # every table, Valkey, NATS; Garage on a new volume
 k6 run -e SEED_PHASE=content seed.js      # 200 accounts, a channel and 5 videos each
 python3 data.py settle                    # every video transcoded and published
 k6 run -e SEED_PHASE=engagement seed.js   # 5 subscriptions, 10 ratings, 5 comments each
@@ -152,6 +152,12 @@ so the end states are close rather than equal. `data.csv`
 (`export_runs.py`) sets both snapshots side by side, per table, database,
 bucket and store; queues, dedup records and job tables are marked
 bookkeeping, since they differ between the builds by design.
+
+Garage gets a new, empty volume at every reset rather than having its
+objects deleted: it keeps a tombstone of each deleted object for a day and
+steps over them when it lists, so emptying it made every run slower than
+the one before. Same rows and objects is not enough; the stores have to
+start from the same state too.
 
 The catalogue the scenarios browse, watch and engage with is every public
 video at the start of the run, sorted by title (`lib/catalog.js`), so the
