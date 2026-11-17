@@ -71,6 +71,9 @@ STATELESS = re.compile(rf"{RELEASE}-(monolith|gateway|auth|users|video|transcode
 BUCKETS = ENV("BUCKETS", f"{RELEASE},{RELEASE}-public").split(",")
 S3_REGION = "us-east-1"
 S3_PORT = int(ENV("S3_LOCAL_PORT", "39000"))
+# How long reset waits after the restart, for the Gateway to stop sending to
+# the pods it replaced (reset, below).
+DRAIN_SECONDS = int(ENV("DRAIN_SECONDS", "60"))
 
 
 def kubectl(*args, stdin=None):
@@ -141,7 +144,8 @@ class S3:
                                     f"SignedHeaders={signed}, Signature={sig}")
         req = urllib.request.Request(f"{self.endpoint}{path}{'?' + qs if qs else ''}",
                                      data=body or None, method=method, headers=headers)
-        with urllib.request.urlopen(req, timeout=60) as r:
+        # A DeleteObjects of a thousand keys has taken over a minute.
+        with urllib.request.urlopen(req, timeout=300) as r:
             return ET.fromstring(r.read() or b"<x/>")
 
     @staticmethod
@@ -263,6 +267,13 @@ def reset():
     for d in restart:
         kubectl("rollout", "status", f"deploy/{d}", "--timeout=600s")
     print(f"restarted {', '.join(restart)}", file=sys.stderr)
+
+    # A rollout is done once the new pods are ready, but the Gateway still
+    # sends to the old ones until it sees them go: the seed's first
+    # registration, a second after a reset, reached one and failed, and the
+    # seed came out an account short.
+    print(f"waiting {DRAIN_SECONDS}s for the old pods to leave the Gateway", file=sys.stderr)
+    time.sleep(DRAIN_SECONDS)
 
 
 def domain_rows(snap):
