@@ -134,6 +134,9 @@ class RawOutput(unittest.TestCase):
             raw_row("http_reqs", 120, 1, "GET /x", "false", steady),
             raw_row("dropped_iterations", 121, 2, tags=steady),
             raw_row("data_sent", 121, 300, tags=steady),
+            raw_row("data_received", 121, 900, tags=steady),
+            raw_row("http_req_connecting", 110, 1.5, "GET /x", tags=steady),
+            raw_row("http_req_connecting", 120, 0, "GET /x", tags=steady),
             raw_row("http_req_duration", 125, 1, "", tags=steady),
         ])
         whole, levels = ex.read_raw(path)
@@ -142,12 +145,116 @@ class RawOutput(unittest.TestCase):
         self.assertEqual((lv["first"], lv["last"]), (110, 120))
         self.assertEqual((lv["requests"], lv["failed"], lv["dropped"]), (2, 1, 2))
         self.assertEqual(lv["trends"][("http_req_duration", "GET /x")]["max"], 20)
+        self.assertEqual((lv["sent"], lv["received"], lv["connections"]), (300, 900, 1))
 
     def test_no_levels_without_tags(self):
         path = self.write([raw_row("http_req_duration", 1, 3, "GET /x")])
         whole, levels = ex.read_raw(path)
         self.assertEqual(levels, {})
         self.assertEqual(whole[("http_req_duration", "GET /x")]["med"], 3)
+
+
+class Bill(unittest.TestCase):
+    def test_fargate_rounds_up_to_a_size(self):
+        self.assertEqual(ex.fargate_size(0.1, 0.125), (0.25, 0.5))
+        self.assertEqual(ex.fargate_size(0.5, 0.25), (0.5, 1))
+        self.assertEqual(ex.fargate_size(0.5, 1), (0.5, 2))
+        self.assertEqual(ex.fargate_size(1, 1), (1, 2))
+        # More memory than the smallest vCPU size can have moves up a size.
+        self.assertEqual(ex.fargate_size(0.25, 4), (1, 5))
+        self.assertEqual(ex.fargate_size(0, 0), (0.25, 0.5))
+
+    def test_fargate_has_a_largest_size(self):
+        with self.assertRaises(ValueError):
+            ex.fargate_size(32, 1)
+
+    def test_components_from_pod_names(self):
+        self.assertEqual(ex.component_of("streamy-monolith-84ddf6c558-2v4x8"), "monolith")
+        self.assertEqual(ex.component_of("streamy-key-replacer-74dcc8567f-7ks9k"), "key-replacer")
+        self.assertEqual(ex.component_of("streamy-postgresql-0"), "postgresql")
+        self.assertEqual(ex.component_of("other"), "other")
+
+    def test_lcus_are_the_largest_dimension(self):
+        self.assertEqual(ex.alb_lcus(50, 0.5), 2)
+        self.assertEqual(ex.alb_lcus(1, 0.5), 0.5)
+
+    def test_s3_requests_by_price(self):
+        cost = ex.s3_request_cost({"PutObject": 1000, "GetObject": 1000, "DeleteObject": 5000}, 1000)
+        self.assertAlmostEqual(cost, ex.PRICE_S3_WRITE_1000 + 2 * ex.PRICE_S3_READ_1000)
+
+    def measured(self):
+        gib = 1.0
+        return {
+            # Two steps: the app at one then two pods, the database at one.
+            "pods": {"app": [[(0.5, 0.25)], [(0.5, 0.25), (0.5, 0.25)]],
+                     "db": [[(1, gib)], [(1, gib)]],
+                     "garage": [[(0.1, 0.1)], [(0.1, 0.1)]]},
+            "volumes": {"db": [(10, "gp3")], "garage": [(30, "gp3")], "keys": [(1, "nfs-sam")]},
+            "received": {"app": 3e9, "db": 1e9, "garage": 5e8},
+            "sent": {"garage": 6e8},
+            "from_ingress": {"app": 1e9}, "to_ingress": {"garage": 2e8},
+            "store_readers": ["app"],
+            "stored_bytes": 73e9, "s3_requests": {"PutObject": 2000}, "s3_web_reads": 0,
+            "k6_sent": 1e9, "k6_received": 2e9, "k6_connections": 0,
+        }
+
+    def test_the_bill(self):
+        rows, shared, totals, extra = ex.bill(self.measured(), 3600)
+        app, db, store = rows["app"], rows["db"], rows["garage"]
+        self.assertEqual((app["pods"], app["vcpu"], app["gb"]), (1.5, 0.75, 1.5))
+        self.assertAlmostEqual(app["compute"], 0.75 * ex.PRICE_VCPU_HOUR + 1.5 * ex.PRICE_GIB_HOUR)
+        self.assertEqual((db["vcpu"], db["gb"]), (1, 2))
+        self.assertAlmostEqual(db["volume"], 10 * ex.PRICE_EBS_GB_MONTH / ex.HOURS_A_MONTH)
+        self.assertAlmostEqual(rows["keys"]["volume"], ex.PRICE_EFS_GB_MONTH / ex.HOURS_A_MONTH)
+        # Received, less the Gateway's, less what the store sent the app.
+        self.assertAlmostEqual(app["internal_gb_h"], 3 - 1 - 0.4)
+        self.assertAlmostEqual(app["cross_zone"], 1.6 * (ex.ZONES - 1) / ex.ZONES * 2 * ex.PRICE_CROSS_ZONE_GB)
+        self.assertAlmostEqual(db["internal_gb_h"], 1)
+        # The store is S3: no pod, no volume, no traffic.
+        self.assertEqual((store["compute"], store["volume"], store["cross_zone"]), (0, 0, 0))
+        self.assertAlmostEqual(store["s3"], 73 * ex.PRICE_S3_GB_MONTH / ex.HOURS_A_MONTH
+                               + 2 * ex.PRICE_S3_WRITE_1000)
+        self.assertAlmostEqual(extra["lcus"], 3)
+        self.assertAlmostEqual(shared["load balancer"], ex.PRICE_ALB_HOUR + 3 * ex.PRICE_LCU_HOUR)
+        self.assertAlmostEqual(shared["internet egress"], 2 * ex.PRICE_EGRESS_GB)
+        self.assertAlmostEqual(sum(totals.values()),
+                               sum(r["total"] for r in rows.values()) + sum(shared.values()))
+
+    def test_the_bill_scales_to_an_hour(self):
+        _, _, half, _ = ex.bill(self.measured(), 1800)
+        _, _, whole, _ = ex.bill(self.measured(), 3600)
+        self.assertAlmostEqual(half["Internet egress"], 2 * whole["Internet egress"])
+        self.assertAlmostEqual(half["Compute"], whole["Compute"])
+
+
+class Data(unittest.TestCase):
+    def snap(self, taken, rows, objects, size):
+        return {"taken": taken, "architecture": "monolith",
+                "tables": {"video.videos": rows, "video.outbox": 3},
+                "databases": {"streamy_monolith": 100}, "buckets": {"streamy": {"objects": objects, "bytes": size}},
+                "valkey": {"keys": 0, "used_memory": 10}, "nats": None}
+
+    def test_stored_bytes_between_snapshots(self):
+        snaps = [self.snap("2026-01-01T00:00:00Z", 1, 1, 100), self.snap("2026-01-01T01:00:00Z", 1, 1, 300)]
+        t0 = ex.ts("2026-01-01T00:00:00Z").timestamp()
+        self.assertEqual(ex.stored_at(snaps, t0 + 1800), 200)
+        self.assertEqual(ex.stored_at(snaps, t0 - 10), 100)
+        self.assertEqual(ex.stored_at(snaps, t0 + 9999), 300)
+        self.assertEqual(ex.stored_at([], t0), 0)
+
+    def test_rows_before_and_after(self):
+        rows = ex.data_rows("r", self.snap("2026-01-01T00:00:00Z", 10, 2, 100),
+                            self.snap("2026-01-01T01:00:00Z", 15, 3, 150))
+        by = {(r["Kind"], r["Name"], r["Measure"]): r for r in rows}
+        videos = by[("table", "video.videos", "rows")]
+        self.assertEqual((videos["Start"], videos["End"], videos["Change"], videos["Bookkeeping"]),
+                         (10, 15, 5, "no"))
+        self.assertEqual(by[("table", "video.outbox", "rows")]["Bookkeeping"], "yes")
+        self.assertEqual(by[("bucket", "streamy", "bytes")]["Change"], 50)
+        self.assertEqual(by[("nats", "nats", "messages")]["Start"], "")
+
+    def test_no_snapshots_no_rows(self):
+        self.assertEqual(ex.data_rows("r", None, None), [])
 
 
 def level_row(arch, level, rps, cost, met="yes"):

@@ -119,10 +119,11 @@ helm-check:
     helm template streamy deploy/helm/streamy -f deploy/kind/values.yaml --set mode=microservices | kubeconform -strict -summary
     helm template streamy-loadtest deploy/helm/streamy-loadtest | kubeconform -strict -summary
 
-# Seed accounts, channels and videos for the browse and watch scenarios (from the host)
+# Seed accounts, channels, videos and their engagement for the scenarios (from the host)
 [group("Load testing")]
-seed users="20" videos="3" base_url="http://localhost:8080":
-    k6 run -e BASE_URL={{base_url}} -e SEED_USERS={{users}} -e SEED_VIDEOS_PER_USER={{videos}} loadtest/seed.js
+seed users="200" videos="5" base_url="http://localhost:8080":
+    k6 run -e BASE_URL={{base_url}} -e SEED_PHASE=content -e SEED_USERS={{users}} -e SEED_VIDEOS_PER_USER={{videos}} loadtest/seed.js
+    k6 run -e BASE_URL={{base_url}} -e SEED_PHASE=engagement -e SEED_USERS={{users}} -e SEED_VIDEOS_PER_USER={{videos}} loadtest/seed.js
 
 # Run k6 from the host: profile is smoke, load or stress; scenarios is a comma separated subset
 [group("Load testing")]

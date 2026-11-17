@@ -62,9 +62,9 @@ export const HEARTBEAT_INTERVAL = int('HEARTBEAT_INTERVAL', 0);
 export const USERNAME = __ENV.USERNAME || '';
 export const PASSWORD = __ENV.PASSWORD || '';
 export const SEED_PREFIX = __ENV.SEED_PREFIX || 'seed';
-export const SEED_USERS = int('SEED_USERS', 20);
+export const SEED_USERS = int('SEED_USERS', 200);
 export const SEED_PASSWORD = __ENV.SEED_PASSWORD || 'streamy-seed-password';
-export const SEED_VIDEOS_PER_USER = int('SEED_VIDEOS_PER_USER', 3);
+export const SEED_VIDEOS_PER_USER = int('SEED_VIDEOS_PER_USER', 5);
 export const SEED_CONCURRENCY = int('SEED_CONCURRENCY', 4);
 
 // Presigned URLs name the store's public endpoint, which is not always

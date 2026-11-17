@@ -14,7 +14,10 @@ against Compose or a port-forward, and from inside a cluster through
 ```text
 loadtest/
   main.js            entry point: every scenario, selected and shaped by env
-  seed.js            creates the accounts, channels and videos the rest use
+  seed.js            creates the accounts, channels, videos and engagement the
+                     rest use, the same in every run
+  data.py            empties the system under test, waits for it to settle,
+                     and records what it holds
   profiles.js        smoke, load, stress and levels: executors and thresholds
   scenarios/         one file per behaviour
   lib/               config, HTTP and auth helpers, presigned URL handling,
@@ -121,6 +124,39 @@ A run's exit status judges the whole run, so one whose top level breaks a
 budget exits non-zero; each level is judged on its own steady state by the
 analysis.
 
+### Same data in every run
+
+The builds are compared on the same data. Before each levels run the system
+under test is emptied and seeded again, so both start from exactly the same
+rows and objects, and its contents are recorded before and after:
+
+```sh
+python3 data.py reset                     # every table, both buckets, Valkey, NATS
+k6 run -e SEED_PHASE=content seed.js      # 200 accounts, a channel and 5 videos each
+python3 data.py settle                    # every video transcoded and published
+k6 run -e SEED_PHASE=engagement seed.js   # 5 subscriptions, 10 ratings, 5 comments each
+python3 data.py settle                    # until nothing is still being processed
+python3 data.py snapshot results/RUN_ID.data-start.json
+BASE_URL=... ./run.sh RUN_ID -e PROFILE=levels ...
+python3 data.py settle
+python3 data.py snapshot results/RUN_ID.data-end.json
+```
+
+`data.py` runs where kubectl reaches the cluster, k6 wherever it runs. Every
+seeded choice is drawn from a sequence seeded by the account's number
+(`lib/random.js`), and titles name the account and video, so the same
+settings make the same rows in either build. The run itself is not
+replayed: its scenarios choose at random, its accounts follow the VUs, and
+the micro-services build processes events later and in a different order,
+so the end states are close rather than equal. `data.csv`
+(`export_runs.py`) sets both snapshots side by side, per table, database,
+bucket and store; queues, dedup records and job tables are marked
+bookkeeping, since they differ between the builds by design.
+
+The catalogue the scenarios browse, watch and engage with is every public
+video at the start of the run, sorted by title (`lib/catalog.js`), so the
+same videos take the same share of the load in both builds.
+
 ## Settings
 
 All are environment variables (`k6 run -e NAME=value`, or `env:` in the
@@ -141,8 +177,9 @@ in-cluster chart).
 | `HEARTBEAT_INTERVAL`        | server's suggestion      | Seconds between a viewer's heartbeats                               |
 | `THINK_TIME`                | 0.2 (smoke), 1           | Mean pause between actions; 0 for raw throughput                    |
 | `USERNAME`, `PASSWORD`      | unset                    | One existing account for every VU, instead of the seeded ones       |
-| `SEED_USERS`, `SEED_PREFIX`, `SEED_PASSWORD` | 20, `seed`, `streamy-seed-password` | The seeded accounts VUs log in as   |
-| `SEED_VIDEOS_PER_USER`, `SEED_CONCURRENCY`, `SEED_PUBLISH_WAIT` | 3, 4, 120 | seed.js only                      |
+| `SEED_USERS`, `SEED_PREFIX`, `SEED_PASSWORD` | 200, `seed`, `streamy-seed-password` | The seeded accounts VUs log in as  |
+| `SEED_VIDEOS_PER_USER`, `SEED_CONCURRENCY`, `SEED_PUBLISH_WAIT` | 5, 4, 120 | seed.js only                      |
+| `SEED_PHASE`, `SEED_SUBSCRIPTIONS`, `SEED_RATINGS`, `SEED_COMMENTS` | `content`, 5, 10, 5 | seed.js only: which phase, and each account's engagement |
 | `STORAGE_ENDPOINT_OVERRIDE` | unset                    | Send presigned requests here, keeping the signed `Host` header      |
 | `UPLOAD_FILE`               | `fixtures/sample.mp4`    | The file uploaded (path relative to `lib/`)                         |
 | `ARCHITECTURE`, `RUN_ID`    | `monolith`, empty        | Tags on every metric, to group and separate runs                    |
@@ -163,7 +200,8 @@ Commands assume the kind setup in `deploy/README.md` (API on
 `localhost:8080`); run them through devbox, which pins k6.
 
 ```sh
-# Seed: 20 accounts with a channel and 3 published videos each.
+# Seed: 200 accounts with a channel and 5 published videos each, then their
+# subscriptions, ratings and comments.
 devbox run -- just seed
 
 # Smoke, from the host.
@@ -193,18 +231,44 @@ that is the run's verdict, not a crash. Read the summary with
 
 `analysis/export_runs.py` turns recorded runs (`run.sh`) into CSV tables for
 the thesis, from what k6 saved and from Prometheus (the release's, for k6's
-request counts, and the cluster's, for pods, CPU and memory). For a levels
-run, `levels.csv` has a row per level's steady state: the rate served,
-errors, the heartbeat's latency, whether every budget in `profiles.js` was
-met (and which were not), the pods, CPU and memory the system under test
-requested and used, and their cost:
+request counts and Garage's S3 requests, and the cluster's, for pods, CPU,
+memory, network, volumes and the Gateway's Envoy). For a levels run,
+`levels.csv` has a row per level's steady state: the rate served, errors,
+the heartbeat's latency, whether every budget in `profiles.js` was met (and
+which were not), the pods, CPU and memory the system under test requested
+and used, and what it would cost an hour on AWS, in total (`Cost (USD/h)`)
+and by kind of charge. `components.csv` breaks the same bill down by
+component: the monolith, or each service and the gateway, and the stores.
+Observability, the frontend and one-off jobs are not the system under test
+(`SUT_EXCLUDE`).
 
-    cost per hour = requested vCPU x PRICE_VCPU_HOUR + requested GiB x PRICE_GIB_HOUR
+#### The bill
 
-Requests, not use, because they are what a cluster sized to the workload pays
-for. The default prices are AWS Fargate's on-demand list prices (us-east-1);
-check them, and cite the date, when reporting. Observability, the frontend
-and one-off jobs are not the system under test (`SUT_EXCLUDE`).
+What AWS would charge to run the system under test as deployed, every
+charge that changes with the build or the load, at us-east-1 on-demand list
+prices (the `PRICE_*` settings; check them, and cite the date, when
+reporting):
+
+| Charge             | As                    | Measured from                                                         |
+| ------------------ | --------------------- | --------------------------------------------------------------------- |
+| Compute            | EKS on Fargate        | Each running pod's requests, plus 256 MiB, rounded up to the smallest Fargate size that holds them; per vCPU-hour and GB-hour |
+| Volumes            | EBS gp3, EFS          | Each claim a running pod mounts, at its provisioned size; ReadWriteMany claims (`RWX_CLASSES`) as EFS |
+| Object storage     | S3 Standard           | Garage's bytes (between `data.py`'s snapshots) per GB-month, and its requests by operation per thousand; Garage's pod and volume are not billed |
+| Cross-zone traffic | Data transfer         | Bytes each pod received (cAdvisor), less what came from the Gateway (Envoy's bytes to that backend) and from the object store (free within a region); `(ZONES - 1) / ZONES` of it, charged in and out |
+| Load balancer      | ALB                   | An hour, plus LCUs: the larger of new connections/25 and GB processed an hour, from k6's bytes and the requests that had to connect |
+| Internet egress    | Data transfer out     | What k6 received                                                     |
+| Control plane      | EKS                   | An hour                                                              |
+
+Three zones, one per worker, as the pods are spread here, with no
+zone-aware routing: two bytes in three between pods cross a zone. Traffic is
+charged to the component that receives it; what the object store sends is
+taken from the first of `STORE_READERS` the build runs (transcode, or the
+monolith). Telemetry is left out with observability: it is received by the
+collector, which is not the system under test.
+
+`Cost at requests (USD/h)` keeps the earlier, simpler measure (requested
+vCPU and GiB at Fargate's prices, no rounding and nothing else), to compare
+with runs exported before the bill.
 
 `analysis/crossover.py` reads the levels tables of both builds and, per
 build, fits `cost = fixed + marginal x rate` over the levels that met every

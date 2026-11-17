@@ -8,18 +8,25 @@ For each run ID, reads from RESULTS_DIR what loadtest/run.sh saved:
                  only endpoints with a latency threshold get percentiles,
                  and there are no levels)
   <id>.start, <id>.end, <id>.args   UTC times and the k6 -e settings
+  <id>.data-start.json, <id>.data-end.json
+                 data.py's snapshots around the run (optional)
 
 and queries two Prometheus servers: the release's own, which k6 writes to
-(request counts), and the cluster's (CPU, memory, pods, lab noise).
+(request counts) and which scrapes Garage (S3 requests), and the cluster's
+(CPU, memory, pods, network, volumes, the Gateway's Envoy, lab noise).
 
 Writes to OUT_DIR:
 
   runs.csv            one row per run
   endpoints.csv       latency per endpoint, over the whole run
   live_store.csv      the live session store's share of playback requests
-  resources.csv       CPU and memory per component, over the whole run
+  resources.csv       CPU and memory used per component, over the whole run
   noise.csv           the lab's noise checks (docs: streamy-load-tests runbook)
-  levels.csv          PROFILE=levels: per level, its steady state and cost
+  levels.csv          PROFILE=levels: per level, its steady state and its
+                      bill, in total and by kind of charge
+  components.csv      PROFILE=levels: the bill per level and component
+  data.csv            what the system under test held before and after the
+                      run, from data.py's snapshots
   level_endpoints.csv PROFILE=levels: latency per endpoint and level, against
                       its budget in profiles.js
   timeseries/<id>.csv every 15 s, for plots
@@ -34,8 +41,8 @@ Settings, from the environment (defaults are the homelab's):
   SUT_NAMESPACE       namespace of the system under test (streamy)
   SUT_EXCLUDE         pods that are not the system under test (regex):
                       observability, the frontend, one-off jobs
-  PRICE_VCPU_HOUR     price of one requested vCPU for an hour (USD)
-  PRICE_GIB_HOUR      price of one requested GiB of memory for an hour (USD)
+  PRICE_*             the bill's prices (USD; see "The bill" below)
+  ZONES               availability zones the pods are spread over (3)
   GENERATOR, IMAGE    recorded with every run
 """
 
@@ -58,12 +65,40 @@ CLUSTER_PROM = ENV(
 KUBECTL = ENV("KUBECTL", "kubectl")
 NAMESPACE = ENV("SUT_NAMESPACE", "streamy")
 EXCLUDE = ENV("SUT_EXCLUDE",
-              "streamy-(prometheus|otel-collector|frontend|loadtest)-.*|.*-(migrate|bootstrap)-.*")
-# AWS Fargate, Linux/x86, us-east-1, on demand: a public list price for
-# exactly what a pod requests. Check and cite the price on the day you
-# report it.
+              "streamy-(prometheus|otel-collector|frontend|loadtest)-.*|.*-(migrate|bootstrap|databases)-.*")
+# The bill: what AWS would charge to run the system under test as deployed
+# (loadtest/README.md, "The bill"). us-east-1, on demand, list prices; check
+# and cite them on the day you report them.
+#
+# EKS on Fargate, Linux/x86: per vCPU and GB an hour, of the pod size
+# Fargate bills (fargate_size), not of the request alone.
 PRICE_VCPU_HOUR = float(ENV("PRICE_VCPU_HOUR", "0.04048"))
 PRICE_GIB_HOUR = float(ENV("PRICE_GIB_HOUR", "0.004445"))
+# The EKS control plane, an hour.
+PRICE_CLUSTER_HOUR = float(ENV("PRICE_CLUSTER_HOUR", "0.10"))
+# Volumes, per GB-month of provisioned size: EBS gp3, and EFS Standard for
+# ReadWriteMany claims (the nfs-sam class here).
+PRICE_EBS_GB_MONTH = float(ENV("PRICE_EBS_GB_MONTH", "0.08"))
+PRICE_EFS_GB_MONTH = float(ENV("PRICE_EFS_GB_MONTH", "0.30"))
+RWX_CLASSES = ENV("RWX_CLASSES", "nfs-sam").split(",")
+# S3 Standard in place of Garage: storage per GB-month, and requests per
+# thousand, writes and lists apart from reads. Deletes are free.
+PRICE_S3_GB_MONTH = float(ENV("PRICE_S3_GB_MONTH", "0.023"))
+PRICE_S3_WRITE_1000 = float(ENV("PRICE_S3_WRITE_1000", "0.005"))
+PRICE_S3_READ_1000 = float(ENV("PRICE_S3_READ_1000", "0.0004"))
+# An Application Load Balancer in place of the Gateway: an hour, and per
+# LCU-hour (alb_lcus).
+PRICE_ALB_HOUR = float(ENV("PRICE_ALB_HOUR", "0.0225"))
+PRICE_LCU_HOUR = float(ENV("PRICE_LCU_HOUR", "0.008"))
+# Data out to the internet, per GB (the first 10 TB a month), and between
+# availability zones, per GB in each direction.
+PRICE_EGRESS_GB = float(ENV("PRICE_EGRESS_GB", "0.09"))
+PRICE_CROSS_ZONE_GB = float(ENV("PRICE_CROSS_ZONE_GB", "0.01"))
+# The pods are spread over this many zones, as here over three workers.
+# With no zone-aware routing, a byte between two pods crosses a zone with
+# probability (ZONES - 1) / ZONES.
+ZONES = int(ENV("ZONES", "3"))
+HOURS_A_MONTH = 730
 GENERATOR = ENV("GENERATOR", "sam (Xeon E3-1220 v2, 4 cores, 1 GbE), k6 v1.8.2")
 IMAGE = ENV("IMAGE", "")
 
@@ -74,12 +109,17 @@ DEFAULTS = {"PROFILE": "smoke", "VUS": "50", "HEARTBEAT_RATE": "200",
             "DURATION": "10m", "RAMP": "2m", "LEVELS": "40,80,120,160,200,240",
             "LEVEL_RAMP": "3m", "LEVEL_HOLD": "15m", "WARMUP": "5m",
             "SCENARIOS": "all", "ARCHITECTURE": "monolith"}
-COMPONENTS = {
-    "monolith": "streamy-monolith-[a-z0-9]+-[a-z0-9]+",
-    "postgresql": "streamy-postgresql-.*",
-    "valkey": "streamy-valkey-.*",
-    "garage": "streamy-garage-[0-9]+",
-}
+RELEASE = ENV("RELEASE", "streamy")
+# A pod's component from its name: a Deployment's pods end in the
+# ReplicaSet's hash and five characters, a StatefulSet's in an ordinal.
+POD_NAME = re.compile(rf"{RELEASE}-(.+?)-(?:[a-z0-9]{{6,10}}-[a-z0-9]{{5}}|[0-9]+)")
+
+
+def with_component(q):
+    """The same in PromQL: q with a component label."""
+    return f'label_replace({q}, "component", "$1", "pod", "{POD_NAME.pattern}")'
+# The object store, billed as S3 rather than as a pod.
+OBJECT_STORE = "garage"
 TREND_METRICS = ("http_req_duration", "streamy_live_store_duration",
                  "streamy_req_duration_excluding_live")
 LIVE_ROUTES = ("POST /playback/sessions", "POST /playback/sessions/{id}/heartbeat",
@@ -163,7 +203,8 @@ def read_raw(path):
             if steady:
                 lv = levels.setdefault(float(tags["level"]), {
                     "first": None, "last": None, "requests": 0, "failed": 0,
-                    "dropped": 0, "trends": {}})
+                    "dropped": 0, "sent": 0.0, "received": 0.0, "connections": 0,
+                    "trends": {}})
                 if metric == "http_reqs":
                     # The steady window is the span of its requests, not of
                     # every data point: an iteration's later metrics carry
@@ -176,6 +217,14 @@ def read_raw(path):
                         lv["failed"] += 1
                 elif metric == "dropped_iterations":
                     lv["dropped"] += float(row[v_i])
+                # What the load balancer would carry, and the connections
+                # it would accept: a request that had to connect.
+                elif metric == "data_sent":
+                    lv["sent"] += float(row[v_i])
+                elif metric == "data_received":
+                    lv["received"] += float(row[v_i])
+                elif metric == "http_req_connecting" and float(row[v_i]) > 0:
+                    lv["connections"] += 1
             if metric in TREND_METRICS and name:
                 value = float(row[v_i])
                 whole.setdefault((metric, name), []).append(value)
@@ -204,6 +253,159 @@ def judge(endpoints, budgets, failed_ratio):
 
 def cost_per_hour(cpu_cores, mem_gib):
     return cpu_cores * PRICE_VCPU_HOUR + mem_gib * PRICE_GIB_HOUR
+
+
+# The bill ------------------------------------------------------------------
+
+# Fargate's pod sizes: each vCPU size, and the memory (GB) it can have.
+FARGATE_SIZES = [
+    (0.25, [0.5, 1, 2]),
+    (0.5, [1, 2, 3, 4]),
+    (1, list(range(2, 9))),
+    (2, list(range(4, 17))),
+    (4, list(range(8, 31))),
+    (8, list(range(16, 61, 4))),
+    (16, list(range(32, 121, 8))),
+]
+# What EKS adds to every pod's memory for the kubelet and its peers.
+FARGATE_OVERHEAD_GIB = 0.25
+
+
+def fargate_size(cpu, gib):
+    """The (vCPU, GB) Fargate bills a pod requesting cpu cores and gib of
+    memory: the smallest size that holds both, after the overhead."""
+    gib += FARGATE_OVERHEAD_GIB
+    for vcpu, memory in FARGATE_SIZES:
+        if vcpu + 1e-9 < cpu:
+            continue
+        for m in memory:
+            if m + 1e-9 >= gib:
+                return vcpu, m
+    raise ValueError(f"no Fargate size holds {cpu} vCPU and {gib} GiB")
+
+
+def component_of(pod):
+    m = POD_NAME.fullmatch(pod)
+    return m.group(1) if m else pod
+
+
+def alb_lcus(new_per_s, processed_gb_per_h, active=0.0, rule_evals_per_s=0.0):
+    """Load balancer capacity units: the largest of the four dimensions an
+    ALB is billed by. The first ten rule evaluations of a request are free,
+    and the Gateway's routes need no more, so the last is usually 0."""
+    return max(new_per_s / 25, active / 3000, processed_gb_per_h, rule_evals_per_s / 1000)
+
+
+def cross_zone_fraction(zones=None):
+    zones = ZONES if zones is None else zones
+    return (zones - 1) / zones
+
+
+# S3 operations by price, from Garage's api_endpoint label. Deletes, aborts
+# and anything not listed are free.
+S3_WRITES = {"PutObject", "CopyObject", "PostObject", "UploadPart", "UploadPartCopy",
+             "CreateMultipartUpload", "CompleteMultipartUpload", "ListObjects", "ListObjectsV2",
+             "ListMultipartUploads", "ListParts", "ListBuckets", "PutBucketWebsite",
+             "PutBucketCors", "PutBucketLifecycleConfiguration"}
+S3_READS = {"GetObject", "HeadObject", "HeadBucket", "GetBucketLocation", "GetBucketWebsite",
+            "GetBucketCors", "GetBucketLifecycleConfiguration", "GetBucketVersioning"}
+
+
+def s3_request_cost(by_endpoint, web_reads=0.0):
+    """USD for S3 requests counted by Garage's endpoint names. Reads from
+    the website endpoint (public images) are GETs."""
+    writes = sum(n for e, n in by_endpoint.items() if e in S3_WRITES)
+    reads = sum(n for e, n in by_endpoint.items() if e in S3_READS) + web_reads
+    return writes / 1000 * PRICE_S3_WRITE_1000 + reads / 1000 * PRICE_S3_READ_1000
+
+
+def bill(m, secs):
+    """The bill for one level, from what measure_level found over its
+    steady window of secs seconds. Returns rows per component, the shared
+    charges among them, and the totals by kind of charge, all per hour.
+
+    Per pod: Fargate compute at its billed size, and its volumes. Traffic
+    between pods is counted where it is received, less what arrives from the
+    Gateway (Envoy's bytes to each backend) and from the object store (S3 is
+    free to read within a region), and a share (ZONES - 1) / ZONES of it is
+    charged in both directions. The object store is S3: storage and
+    requests. Shared: the control plane, the load balancer, and data out to
+    the internet, which is what k6 received."""
+    per_h = 3600 / secs
+    gb = 1e9
+    rows = {}
+
+    def row(comp):
+        return rows.setdefault(comp, {
+            "pods": 0.0, "cpu": 0.0, "mem": 0.0, "vcpu": 0.0, "gb": 0.0, "compute": 0.0,
+            "volume_gb": 0.0, "volume": 0.0, "internal_gb_h": 0.0, "cross_zone": 0.0, "s3": 0.0})
+
+    for comp, samples in m["pods"].items():
+        r = row(comp)
+        if comp == OBJECT_STORE or not samples:
+            continue
+        for step in samples:
+            for cpu, mem in step:
+                vcpu, gbs = fargate_size(cpu, mem)
+                r["pods"] += 1
+                r["cpu"] += cpu
+                r["mem"] += mem
+                r["vcpu"] += vcpu
+                r["gb"] += gbs
+        for k in ("pods", "cpu", "mem", "vcpu", "gb"):
+            r[k] /= len(samples)
+        r["compute"] = r["vcpu"] * PRICE_VCPU_HOUR + r["gb"] * PRICE_GIB_HOUR
+
+    for comp, volumes in m["volumes"].items():
+        if comp == OBJECT_STORE:
+            continue
+        r = row(comp)
+        for size_gib, cls in volumes:
+            r["volume_gb"] += size_gib
+            price = PRICE_EFS_GB_MONTH if cls in RWX_CLASSES else PRICE_EBS_GB_MONTH
+            r["volume"] += size_gib * price / HOURS_A_MONTH
+
+    from_store = max(0.0, m["sent"].get(OBJECT_STORE, 0.0) - m["to_ingress"].get(OBJECT_STORE, 0.0))
+    readers = [c for c in m["store_readers"] if c in m["received"]]
+    for comp, received in m["received"].items():
+        if comp == OBJECT_STORE:
+            continue
+        internal = received - m["from_ingress"].get(comp, 0.0)
+        if comp in readers:
+            internal -= from_store / len(readers)
+        internal = max(0.0, internal)
+        r = row(comp)
+        r["internal_gb_h"] = internal / gb * per_h
+        r["cross_zone"] = r["internal_gb_h"] * cross_zone_fraction() * 2 * PRICE_CROSS_ZONE_GB
+
+    store = row(OBJECT_STORE)
+    store["volume_gb"] = m["stored_bytes"] / gb
+    store["s3"] = (m["stored_bytes"] / gb * PRICE_S3_GB_MONTH / HOURS_A_MONTH
+                   + s3_request_cost(m["s3_requests"], m["s3_web_reads"]) * per_h)
+
+    for r in rows.values():
+        r["total"] = r["compute"] + r["volume"] + r["cross_zone"] + r["s3"]
+
+    processed = (m["k6_sent"] + m["k6_received"]) / gb * per_h
+    lcus = alb_lcus(m["k6_connections"] / secs, processed)
+    shared = {
+        "load balancer": PRICE_ALB_HOUR + lcus * PRICE_LCU_HOUR,
+        "internet egress": m["k6_received"] / gb * per_h * PRICE_EGRESS_GB,
+        "control plane": PRICE_CLUSTER_HOUR,
+    }
+    totals = {
+        "Compute": sum(r["compute"] for r in rows.values()),
+        "Volumes": sum(r["volume"] for r in rows.values()),
+        "Object storage": store["s3"],
+        "Cross-zone traffic": sum(r["cross_zone"] for r in rows.values()),
+        "Load balancer": shared["load balancer"],
+        "Internet egress": shared["internet egress"],
+        "Control plane": shared["control plane"],
+    }
+    extra = {"lcus": lcus, "processed_gb_h": processed,
+             "egress_gb_h": m["k6_received"] / gb * per_h,
+             "internal_gb_h": sum(r["internal_gb_h"] for r in rows.values())}
+    return rows, shared, totals, extra
 
 
 # Prometheus ----------------------------------------------------------------
@@ -252,6 +454,137 @@ def sut_resources(end, secs):
     }
 
 
+# Components that read from the object store, whichever the build deploys:
+# what they download is free within a region, so it is not cross-zone
+# traffic. Transcode fetches each upload's source; in the monolith, the
+# monolith does.
+STORE_READERS = ENV("STORE_READERS", "transcode,monolith").split(",")
+
+
+def measure_level(end, secs, lv, stored_bytes):
+    """What bill() needs for the secs before end, from both Prometheus
+    servers and k6's raw output (lv, read_raw's level)."""
+    pods = f'namespace="{NAMESPACE}",pod!~"{EXCLUDE}"'
+    # Only pods running at the time: the series is 0 for the others, which
+    # would otherwise be billed as pods of no size.
+    running = (f'(max by (namespace, pod) (kube_pod_status_phase{{{pods},'
+               f'phase="Running"}}) == 1)')
+    start = ts(end).timestamp() - secs
+    rng = {"start": start, "end": ts(end).timestamp(), "step": "30"}
+
+    def per_pod(resource):
+        q = (f'sum by (pod) (kube_pod_container_resource_requests{{{pods},resource="{resource}"}}'
+             f' * on (namespace, pod) group_left () {running})')
+        return {r["metric"]["pod"]: {float(t): float(v) for t, v in r["values"]}
+                for r in prom_cluster("/api/v1/query_range", dict(rng, query=q))}
+    cpu, mem = per_pod("cpu"), per_pod("memory")
+    steps = sorted(set().union(*cpu.values(), *mem.values())) if cpu else []
+    by_comp = {}
+    for pod in cpu:
+        by_comp.setdefault(component_of(pod), []).append(pod)
+    samples = {comp: [[(cpu[p][t], mem.get(p, {}).get(t, 0) / 2**30) for p in names if t in cpu[p]]
+                      for t in steps] for comp, names in by_comp.items()}
+
+    def instant(q, key):
+        return {r["metric"].get(key, ""): float(r["value"][1])
+                for r in prom_cluster("/api/v1/query", {"query": q, "time": end})}
+    claims = prom_cluster("/api/v1/query", {"query": (
+        f"kube_pod_spec_volumes_persistentvolumeclaims_info{{{pods}}}"
+        f" * on (namespace, pod) group_left () {running}"), "time": end})
+    size = instant(f'kube_persistentvolumeclaim_resource_requests_storage_bytes{{namespace="{NAMESPACE}"}}',
+                   "persistentvolumeclaim")
+    cls = {r["metric"]["persistentvolumeclaim"]: r["metric"].get("storageclass", "")
+           for r in prom_cluster("/api/v1/query", {"query": (
+               f'kube_persistentvolumeclaim_info{{namespace="{NAMESPACE}"}}'), "time": end})}
+    volumes, seen = {}, set()
+    # A claim several components mount is billed once, to the first by name.
+    for c in sorted(claims, key=lambda r: r["metric"]["pod"]):
+        claim = c["metric"]["persistentvolumeclaim"]
+        if claim in seen:
+            continue
+        seen.add(claim)
+        volumes.setdefault(component_of(c["metric"]["pod"]), []).append(
+            (size.get(claim, 0) / 2**30, cls.get(claim, "")))
+
+    def net(direction):
+        q = with_component((
+            f'sum by (pod) (increase(container_network_{direction}_bytes_total'
+            f'{{{pods},interface="eth0"}}[{secs}s]))'))
+        return instant(f"sum by (component) ({q})", "component")
+
+    def envoy(direction):
+        q = (f'sum by (envoy_cluster_name) (increase(envoy_cluster_upstream_cx_{direction}_bytes_total'
+             f'{{envoy_cluster_name=~".*/{NAMESPACE}_{RELEASE}-.*"}}[{secs}s]))')
+        out = {}
+        for name, v in instant(q, "envoy_cluster_name").items():
+            m = re.search(rf"/{NAMESPACE}_{RELEASE}-(.+)_[0-9]+$", name)
+            if m:
+                out[m.group(1)] = out.get(m.group(1), 0) + v
+        return out
+
+    s3 = {r["metric"].get("api_endpoint", ""): float(r["value"][1]) for r in prom_streamy(
+        "/api/v1/query", {"query": f"sum by (api_endpoint) (increase(api_s3_request_counter[{secs}s]))",
+                          "time": end})}
+    web = prom_streamy("/api/v1/query", {"query": f"sum(increase(web_request_counter[{secs}s]))",
+                                         "time": end})
+    received = net("receive")
+    return {
+        "pods": samples, "volumes": volumes,
+        "received": received, "sent": net("transmit"),
+        "from_ingress": envoy("tx"), "to_ingress": envoy("rx"),
+        "store_readers": [c for c in STORE_READERS if c in received][:1],
+        "stored_bytes": stored_bytes, "s3_requests": s3, "s3_web_reads": scalar(web),
+        "k6_sent": lv["sent"], "k6_received": lv["received"], "k6_connections": lv["connections"],
+    }
+
+
+def stored_at(snaps, t):
+    """Bytes in the object store at time t, between the run's snapshots."""
+    if not snaps:
+        return 0.0
+    points = sorted((ts(s["taken"]).timestamp(), sum(b["bytes"] for b in s["buckets"].values()))
+                    for s in snaps)
+    if t <= points[0][0] or len(points) == 1:
+        return points[0][1]
+    if t >= points[-1][0]:
+        return points[-1][1]
+    (t0, b0), (t1, b1) = points[0], points[-1]
+    return b0 + (b1 - b0) * (t - t0) / (t1 - t0)
+
+
+def data_rows(run, start, end):
+    """data.csv's rows: each table, database, bucket and store, before and
+    after."""
+    if not start and not end:
+        return []
+    a, b = start or {}, end or {}
+    rows = []
+
+    def add(kind, name, measure, x, y, bookkeeping=""):
+        rows.append({"Run": run, "Architecture": (a or b).get("architecture", ""), "Kind": kind,
+                     "Name": name, "Measure": measure, "Start": "" if x is None else x,
+                     "End": "" if y is None else y, "Change": "" if x is None or y is None else y - x,
+                     "Bookkeeping": bookkeeping})
+    for t in sorted(set(a.get("tables", {})) | set(b.get("tables", {}))):
+        add("table", t, "rows", a.get("tables", {}).get(t), b.get("tables", {}).get(t),
+            "yes" if BOOKKEEPING.search(t.split(".", 1)[-1]) else "no")
+    for d in sorted(set(a.get("databases", {})) | set(b.get("databases", {}))):
+        add("database", d, "bytes", a.get("databases", {}).get(d), b.get("databases", {}).get(d))
+    for k in sorted(set(a.get("buckets", {})) | set(b.get("buckets", {}))):
+        for measure in ("objects", "bytes"):
+            add("bucket", k, measure, (a.get("buckets", {}).get(k) or {}).get(measure),
+                (b.get("buckets", {}).get(k) or {}).get(measure))
+    for store, measures in (("valkey", ("keys", "used_memory")), ("nats", ("messages", "bytes"))):
+        for measure in measures:
+            add(store, store, measure, (a.get(store) or {}).get(measure), (b.get(store) or {}).get(measure))
+    return rows
+
+
+# As data.py's: tables that record the machinery rather than the data.
+BOOKKEEPING = re.compile(r"(^|_)(outbox|processed_events|jobs|index_state|credential_cleanups|"
+                         r"object_deletions|deleted_videos|erased_accounts)$")
+
+
 # Output --------------------------------------------------------------------
 
 def ms(x):
@@ -286,7 +619,7 @@ def write(path, rows):
 def export(results, out, runs):
     budgets = parse_budgets(read(PROFILES_JS))
     tables = {k: [] for k in ("runs", "endpoints", "live_store", "resources", "noise",
-                              "levels", "level_endpoints")}
+                              "levels", "level_endpoints", "components", "data")}
     os.makedirs(f"{out}/timeseries", exist_ok=True)
 
     for run in runs:
@@ -298,6 +631,10 @@ def export(results, out, runs):
         s = parse_settings(read(f"{results}/{run}.args", ""))
         sel = f'run_id="{run}"'
         raw_path = f"{results}/{run}.csv.gz"
+        before, after = (json.loads(read(f"{results}/{run}.data-{w}.json", "null"))
+                         for w in ("start", "end"))
+        snaps = [x for x in (before, after) if x]
+        tables["data"] += data_rows(run, before, after)
         whole, levels = read_raw(raw_path) if os.path.exists(raw_path) else ({}, {})
 
         def by_name(extra=""):
@@ -357,17 +694,23 @@ def export(results, out, runs):
                         "p99 (ms)": ms(m["p(99)"]), "Max (ms)": ms(m["max"]),
                     })
 
-        for comp, pod in COMPONENTS.items():
-            podsel = f'namespace="{NAMESPACE}",pod=~"{pod}",container!="",container!="POD"'
-            cpu = f"sum(rate(container_cpu_usage_seconds_total{{{podsel}}}[1m]))"
-            mem = f"sum(container_memory_working_set_bytes{{{podsel}}})"
-            tables["resources"].append({
-                "Run": run, "Component": comp,
-                "CPU mean (cores)": f"{scalar(cq(f'avg_over_time(({cpu})[{win}:30s])')):.2f}",
-                "CPU max (cores)": f"{scalar(cq(f'max_over_time(({cpu})[{win}:30s])')):.2f}",
-                "Memory mean (MiB)": f"{scalar(cq(f'avg_over_time(({mem})[{win}:30s])')) / 2**20:.0f}",
-                "Memory max (MiB)": f"{scalar(cq(f'max_over_time(({mem})[{win}:30s])')) / 2**20:.0f}",
-            })
+        # Every component the build ran, by pod name: the monolith, or each
+        # service and the gateway, and the stores beside them.
+        podsel = f'namespace="{NAMESPACE}",pod!~"{EXCLUDE}",container!="",container!="POD"'
+        cpu = with_component(f"rate(container_cpu_usage_seconds_total{{{podsel}}}[1m])")
+        mem = with_component(f"container_memory_working_set_bytes{{{podsel}}}")
+
+        def by_comp(q):
+            return {r["metric"].get("component", ""): float(r["value"][1]) for r in cq(q)}
+        stats = {
+            "CPU mean (cores)": (by_comp(f"avg_over_time((sum by (component) ({cpu}))[{win}:30s])"), 1, 2),
+            "CPU max (cores)": (by_comp(f"max_over_time((sum by (component) ({cpu}))[{win}:30s])"), 1, 2),
+            "Memory mean (MiB)": (by_comp(f"avg_over_time((sum by (component) ({mem}))[{win}:30s])"), 2**20, 0),
+            "Memory max (MiB)": (by_comp(f"max_over_time((sum by (component) ({mem}))[{win}:30s])"), 2**20, 0),
+        }
+        for comp in sorted(set().union(*(v for v, _, _ in stats.values()))):
+            tables["resources"].append({"Run": run, "Component": comp, **{
+                col: f"{v.get(comp, 0) / unit:.{digits}f}" for col, (v, unit, digits) in stats.items()}})
 
         def busy(inst):
             return scalar(cq(f'max_over_time((1 - avg(rate(node_cpu_seconds_total{{instance="{inst}",'
@@ -398,8 +741,12 @@ def export(results, out, runs):
             endpoints = {name: m for (metric, name), m in lv["trends"].items()
                          if metric == "http_req_duration"}
             ok, missed = judge(endpoints, budgets, failed_ratio)
-            r = sut_resources(iso(lv["first"] + span), span)
-            cost = cost_per_hour(r["cpu_requested"], r["mem_requested"])
+            end_iso = iso(lv["first"] + span)
+            r = sut_resources(end_iso, span)
+            requested_cost = cost_per_hour(r["cpu_requested"], r["mem_requested"])
+            comps, shared, totals, extra = bill(
+                measure_level(end_iso, span, lv, stored_at(snaps, lv["first"] + span / 2)), span)
+            cost = sum(totals.values())
             hb = endpoints.get(HEARTBEAT)
             tables["levels"].append({
                 "Run": run, "Architecture": s["ARCHITECTURE"], "Level (req/s)": f"{rps:g}",
@@ -415,8 +762,33 @@ def export(results, out, runs):
                 "Memory used (GiB)": f'{r["mem_used"]:.2f}',
                 "Cost (USD/h)": f"{cost:.4f}",
                 "Cost per million requests (USD)": f"{cost / (achieved * 3600) * 1e6:.4f}" if achieved else "",
+                **{f"{kind} (USD/h)": f"{v:.4f}" for kind, v in totals.items()},
+                "Fargate vCPU": f'{sum(c["vcpu"] for c in comps.values()):.2f}',
+                "Fargate GB": f'{sum(c["gb"] for c in comps.values()):.2f}',
+                "Cost at requests (USD/h)": f"{requested_cost:.4f}",
+                "Internal traffic (GB/h)": f'{extra["internal_gb_h"]:.3f}',
+                "Internet egress (GB/h)": f'{extra["egress_gb_h"]:.3f}',
+                "LCUs": f'{extra["lcus"]:.3f}',
                 "Steady from (UTC)": iso(lv["first"]), "Steady to (UTC)": iso(lv["first"] + span),
             })
+            for comp in sorted(comps):
+                c = comps[comp]
+                tables["components"].append({
+                    "Run": run, "Architecture": s["ARCHITECTURE"], "Level (req/s)": f"{rps:g}",
+                    "Component": comp, "Pods": f'{c["pods"]:.1f}',
+                    "CPU requested (cores)": f'{c["cpu"]:.2f}', "Memory requested (GiB)": f'{c["mem"]:.2f}',
+                    "Fargate vCPU": f'{c["vcpu"]:.2f}', "Fargate GB": f'{c["gb"]:.2f}',
+                    "Compute (USD/h)": f'{c["compute"]:.4f}',
+                    "Storage (GB)": f'{c["volume_gb"]:.2f}', "Volumes (USD/h)": f'{c["volume"]:.5f}',
+                    "Object storage (USD/h)": f'{c["s3"]:.5f}',
+                    "Internal traffic received (GB/h)": f'{c["internal_gb_h"]:.3f}',
+                    "Cross-zone traffic (USD/h)": f'{c["cross_zone"]:.5f}',
+                    "Total (USD/h)": f'{c["total"]:.4f}',
+                })
+            for name, v in shared.items():
+                tables["components"].append({
+                    "Run": run, "Architecture": s["ARCHITECTURE"], "Level (req/s)": f"{rps:g}",
+                    "Component": f"({name})", "Total (USD/h)": f"{v:.4f}"})
             for name in sorted(endpoints):
                 m = endpoints[name]
                 limits = budgets.get(name, [])
