@@ -33,7 +33,9 @@ func generateFileName(
 // WritePrivateKey Generates and writes a time stamped ECDSA
 // private key to configured folder.
 func WritePrivateKey(fileSystem fs.FileSystem, keyPath string) error {
-	curve := elliptic.P521()
+	// P-256, so tokens sign with ES256: Go verifies it about twenty times
+	// faster than P-521, and every request that carries a token is verified.
+	curve := elliptic.P256()
 
 	// Generate a new ECDSA private key
 	privateKey, errKeyGen := ecdsa.GenerateKey(curve, rand.Reader)

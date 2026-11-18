@@ -29,7 +29,7 @@ func newMemoryFS(t *testing.T) fs.FileSystem {
 func writePublicKey(t *testing.T, fileSystem fs.FileSystem, name string) {
 	t.Helper()
 
-	privateKey, err := ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
+	privateKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 
 	der, err := x509.MarshalPKIXPublicKey(&privateKey.PublicKey)
@@ -54,6 +54,17 @@ func TestGetPrivateKeysIgnoresPublicKeys(t *testing.T) {
 	secret, err := (*keys)[0].Bytes()
 	require.NoError(t, err, "the loaded key must be a real private key")
 	assert.NotEmpty(t, secret)
+}
+
+func TestWritePrivateKeyWritesAP256Key(t *testing.T) {
+	fileSystem := newMemoryFS(t)
+
+	require.NoError(t, WritePrivateKey(fileSystem, keyDir))
+
+	keys, err := GetPrivateKeys(fileSystem, keyDir)
+	require.NoError(t, err)
+	require.Len(t, *keys, 1)
+	assert.Equal(t, elliptic.P256(), (*keys)[0].Curve, "P-256 keys sign with ES256")
 }
 
 func TestGetPrivateKeysFailsWhenNoneAreReadable(t *testing.T) {

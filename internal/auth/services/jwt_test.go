@@ -44,7 +44,7 @@ func newTestJwtService(t *testing.T) (*JwtService, string) {
 func writeKeyAs(t *testing.T, keyDir, name string) {
 	t.Helper()
 
-	privateKey, err := ecdsa.GenerateKey(elliptic.P521(), rand.Reader)
+	privateKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
 
 	der, err := x509.MarshalECPrivateKey(privateKey)
@@ -127,9 +127,9 @@ func TestJwtServiceJSONWebKeySet(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, keys, 1)
 
-	// The key replacer generates P-521 keys, which sign with ES512.
-	assert.Equal(t, "P-521", keys[0].Curve)
-	assert.Equal(t, "ES512", keys[0].Algorithm)
+	// The key replacer generates P-256 keys, which sign with ES256.
+	assert.Equal(t, "P-256", keys[0].Curve)
+	assert.Equal(t, "ES256", keys[0].Algorithm)
 	assert.NotEmpty(t, keys[0].KeyID)
 }
 
