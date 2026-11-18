@@ -417,7 +417,7 @@ func (s *Service) ReplacePreferences(
 		returning `+preferenceColumns,
 			user.String(),
 			string(p.DefaultLevel),
-			kinds,
+			pg.JSON(kinds),
 			p.Push,
 			p.Email,
 			nullable(

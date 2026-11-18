@@ -158,7 +158,7 @@ func (s *Store) Enqueue(
 			on conflict (video_id) where state not in ('completed', 'failed') do nothing
 			returning `+jobColumns,
 			uuid.NewV7().String(), n.VideoID.String(), pg.Nullable(n.ChannelID), n.SourceKey,
-			textArray(n.Profiles), n.MaxAttempts, header))
+			textArray(n.Profiles), n.MaxAttempts, pg.JSON(header)))
 		if errors.Is(err, models.ErrNotFound) {
 			// A concurrent delivery created the live job first.
 			job, err = scanJob(tx.QueryRowContext(ctx, `select `+jobColumns+`
@@ -541,7 +541,7 @@ func (s *Store) SetProbe(
 		}
 		if _, err := tx.ExecContext(ctx, `update transcode.jobs set probe = $2, profiles = $3,
 			state = 'encoding', updated_at = now() where id = $1`,
-			l.JobID.String(), encoded, textArray(profiles)); err != nil {
+			l.JobID.String(), pg.JSON(encoded), textArray(profiles)); err != nil {
 			return fmt.Errorf("record probe: %w", err)
 		}
 

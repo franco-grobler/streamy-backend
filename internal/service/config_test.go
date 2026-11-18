@@ -16,6 +16,7 @@ func TestLoadDerivesTheModulesDatabase(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "streamy_users", cfg.Database.Name)
 	assert.Contains(t, cfg.DSN(), "dbname=streamy_users")
+	assert.Contains(t, cfg.DSN(), "binary_parameters=yes", "one round trip per query")
 	assert.Equal(t, ":8080", cfg.Address())
 	assert.Equal(t, ":9090", cfg.GRPCAddress())
 	assert.Equal(t, time.Minute, cfg.GRPC.MaxConnectionAge)

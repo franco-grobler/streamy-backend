@@ -22,6 +22,8 @@ import (
 	"uuid"
 
 	_ "github.com/lib/pq" // The postgres driver.
+
+	"github.com/franco-grobler/streamy-backend/pkg/pg"
 )
 
 // Env names the connection string for the integration server.
@@ -60,6 +62,8 @@ func New(t testing.TB) *DB {
 	if err != nil {
 		t.Fatalf("pgtest: %v", err)
 	}
+	// The protocol the builds use, so the tests send arguments as they do.
+	testDSN = withProtocol(testDSN)
 
 	db, err := sql.Open("postgres", testDSN)
 	if err != nil {
@@ -109,4 +113,18 @@ func withDatabase(dsn, name string) (string, error) {
 	}
 
 	return strings.Join(append(parts, "dbname="+name), " "), nil
+}
+
+// withProtocol adds pg.Protocol to a URL or key=value DSN.
+func withProtocol(dsn string) string {
+	if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
+		sep := "?"
+		if strings.Contains(dsn, "?") {
+			sep = "&"
+		}
+
+		return dsn + sep + pg.Protocol
+	}
+
+	return dsn + " " + pg.Protocol
 }

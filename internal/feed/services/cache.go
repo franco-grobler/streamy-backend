@@ -84,7 +84,7 @@ func (c *Cache) Put(
 		on conflict (key) do update set video_ids = excluded.video_ids,
 			channel_ids = excluded.channel_ids, page = excluded.page, created_at = excluded.created_at`,
 		key, string(r.Surface), pg.Nullable(r.Viewer), pg.UUIDs(page.VideoIDs()),
-		pg.UUIDs(page.ChannelIDs()), raw, now)
+		pg.UUIDs(page.ChannelIDs()), pg.JSON(raw), now)
 	if err != nil {
 		return fmt.Errorf("write cached page: %w", err)
 	}

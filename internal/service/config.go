@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/franco-grobler/streamy-backend/pkg/config"
+	"github.com/franco-grobler/streamy-backend/pkg/pg"
 )
 
 // Modules is the catalogue: every module that runs as a service.
@@ -122,7 +123,7 @@ func (c Config) GRPCAddress() string {
 // DSN reaches the module's database.
 func (c Config) DSN() string {
 	return fmt.Sprintf(
-		"host=%s port=%d user=%s password=%s dbname=%s sslmode=%s",
+		"host=%s port=%d user=%s password=%s dbname=%s sslmode=%s "+pg.Protocol,
 		c.Database.Host,
 		c.Database.Port,
 		c.Database.User,

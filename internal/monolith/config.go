@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/franco-grobler/streamy-backend/pkg/config"
+	"github.com/franco-grobler/streamy-backend/pkg/pg"
 )
 
 // Config is loaded from config/monolith.yaml, overridden by
@@ -88,7 +89,7 @@ func (c Config) Address() string {
 // DSN is the libpq connection string for the shared database.
 func (c Config) DSN() string {
 	return fmt.Sprintf(
-		"host=%s port=%d user=%s password=%s dbname=%s sslmode=%s",
+		"host=%s port=%d user=%s password=%s dbname=%s sslmode=%s "+pg.Protocol,
 		c.Database.Host,
 		c.Database.Port,
 		c.Database.User,

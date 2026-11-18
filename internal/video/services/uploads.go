@@ -15,6 +15,7 @@ import (
 	"github.com/franco-grobler/streamy-backend/internal/video/models"
 	"github.com/franco-grobler/streamy-backend/pkg/blob"
 	videocontract "github.com/franco-grobler/streamy-backend/pkg/contracts/video"
+	"github.com/franco-grobler/streamy-backend/pkg/pg"
 )
 
 // partLayout sizes the parts of a file: the configured part size, grown so
@@ -316,7 +317,7 @@ func (s *Service) CompleteUpload(
 		now := s.clock()
 		if _, err := tx.ExecContext(ctx, `update video.uploads set status = 'completed', parts = $2,
 			completed_at = $3, updated_at = $3 where id = $1`,
-			up.ID.String(), manifest, now); err != nil {
+			up.ID.String(), pg.JSON(manifest), now); err != nil {
 			return fmt.Errorf("video: complete session: %w", err)
 		}
 		up.Status = models.UploadCompleted

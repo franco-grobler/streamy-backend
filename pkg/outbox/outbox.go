@@ -26,6 +26,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/franco-grobler/streamy-backend/pkg/bus"
+	"github.com/franco-grobler/streamy-backend/pkg/pg"
 )
 
 // Schema returns the DDL for a module's outbox and processed-events tables,
@@ -102,7 +103,7 @@ func (o *Outbox) Enqueue(
 	}
 
 	if _, err := tx.ExecContext(ctx, o.insert,
-		msg.ID.String(), msg.Subject, msg.Data, header, msg.OccurredAt,
+		msg.ID.String(), msg.Subject, msg.Data, pg.JSON(header), msg.OccurredAt,
 	); err != nil {
 		return fmt.Errorf("outbox: enqueue %s: %w", subject, err)
 	}
