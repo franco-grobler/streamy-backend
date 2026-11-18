@@ -8,9 +8,13 @@ import (
 	"golang.org/x/crypto/argon2"
 )
 
+// testHasher is cheap: the tests check the format and the comparison, not
+// the cost, which config/auth.yaml sets.
+func testHasher() *Argon2ID { return NewArgon2ID(8, 1, 1, 8, 16) }
+
 func TestArgon2ID(t *testing.T) {
 	t.Parallel()
-	hasher := NewArgon2IDWithDefaults()
+	hasher := testHasher()
 
 	testCases := []struct {
 		name                 string
@@ -149,33 +153,9 @@ func TestDecodeHash(t *testing.T) {
 
 func TestCompareHashAndPassword_Error(t *testing.T) {
 	t.Parallel()
-	hasher := NewArgon2IDWithDefaults()
+	hasher := testHasher()
 	t.Run("should return false on decode error", func(t *testing.T) {
 		t.Parallel()
 		assert.False(t, hasher.CompareHashAndPassword("invalid", "password"))
 	})
-}
-
-func BenchmarkCreateHash(b *testing.B) {
-	hasher := NewArgon2IDWithDefaults()
-	password := "password"
-	for b.Loop() {
-		_, err := hasher.CreateHash(password)
-		if err != nil {
-			b.Fatal(err)
-		}
-	}
-}
-
-func BenchmarkCompareHashAndPassword(b *testing.B) {
-	hasher := NewArgon2IDWithDefaults()
-	password := "password"
-	hash, err := hasher.CreateHash(password)
-	if err != nil {
-		b.Fatal(err)
-	}
-
-	for b.Loop() {
-		hasher.CompareHashAndPassword(hash, password)
-	}
 }

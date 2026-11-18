@@ -21,13 +21,16 @@ database:
   sslmode: disable
 
 hasher:
-  # Argon2id parameters. Memory is in KiB.
-  memory: 65536
-  iterations: 3
-  parallelism: 2
+  # Argon2id parameters. Memory is in KiB. OWASP's Password Storage Cheat
+  # Sheet's minimum for Argon2id (19 MiB, 2 iterations, 1 lane), the same in
+  # both builds. A stored hash carries the parameters it was made with, so
+  # hashes made under other settings still verify.
+  memory: 19456
+  iterations: 2
+  parallelism: 1
   saltLength: 16
   keyLength: 32
   # How many hashes may run at once. Each holds `memory` KiB while it runs,
-  # so this times memory is the most password hashing can claim: 256 MiB at
+  # so this times memory is the most password hashing can claim: 76 MiB at
   # the defaults. A burst beyond it queues rather than exhausting memory.
   maxConcurrent: 4

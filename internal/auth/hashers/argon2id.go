@@ -46,12 +46,6 @@ func NewArgon2ID(
 	}
 }
 
-// NewArgon2IDWithDefaults creates a new Argon2ID hasher with the default parameters.
-// 64 MB memory, 3 iterations, 2 threads, 16 bytes salt, 32 bytes key
-func NewArgon2IDWithDefaults() *Argon2ID {
-	return NewArgon2ID(64*1024, 3, 2, 16, 32)
-}
-
 // CompareHashAndPassword implements Hasher.
 func (a *Argon2ID) CompareHashAndPassword(hash string, raw string) bool {
 	p, salt, key, err := decodeHash(hash)

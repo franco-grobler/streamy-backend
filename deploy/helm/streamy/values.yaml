@@ -281,9 +281,9 @@ microservices:
   # `defaults`. Every module must be listed.
   modules:
     auth:
-      # Argon2id holds `hasher.memory` (64 MiB) per hash in flight and runs
-      # `hasher.parallelism` (2) threads each: a monolith replica's 2 CPUs,
-      # without which logins queue behind each other.
+      # Argon2id holds `hasher.memory` (19 MiB) per hash in flight, up to
+      # `hasher.maxConcurrent` (4) at once, a thread each: a monolith
+      # replica's 2 CPUs, without which logins queue behind each other.
       resources:
         limits:
           cpu: "2"

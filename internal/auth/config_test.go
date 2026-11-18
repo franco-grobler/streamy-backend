@@ -23,8 +23,8 @@ func TestGetConfigReadsTheConfigFile(t *testing.T) {
 	assert.Equal(t, "config/auth/secrets", config.Jwt.Secrets.Directory)
 	assert.Equal(t, uint16(300), config.Jwt.Lifetime.Access)
 	assert.Equal(t, uint16(7200), config.Jwt.Lifetime.Refresh)
-	assert.Equal(t, uint32(65536), config.Hasher.Memory)
-	assert.Equal(t, uint8(2), config.Hasher.Parallelism)
+	assert.Equal(t, uint32(19456), config.Hasher.Memory)
+	assert.Equal(t, uint8(1), config.Hasher.Parallelism)
 
 	// Values overridden by the environment.
 	assert.Equal(t, "auth-db.internal", config.Database.Host)
