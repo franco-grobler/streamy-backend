@@ -2,6 +2,10 @@ package services
 
 import (
 	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -84,47 +88,102 @@ func TestParseProbe(t *testing.T) {
 
 func TestEncodeArgs(t *testing.T) {
 	cfg := testConfig().Encoder
-	rung := Rung{Profile: testConfig().Ladder[1], ShortSide: 480}
+	rungs := []RungOutput{
+		{Rung: Rung{Profile: testConfig().Ladder[0], ShortSide: 240}, Dir: "/out/240p"},
+		{Rung: Rung{Profile: testConfig().Ladder[1], ShortSide: 480}, Dir: "/out/480p"},
+	}
+	pass := Pass{
+		Rungs:      rungs,
+		Thumbnails: []Thumbnail{{At: 2.5, Path: "/out/t0.jpg"}},
+		Storyboard: "/out/sb.jpg",
+	}
+	source := models.MediaProbe{Width: 1920, Height: 1080, AudioCodec: "aac", DurationSeconds: 3.2}
 
-	args := strings.Join(
-		EncodeArgs(cfg, "/in", models.MediaProbe{Width: 1920, Height: 1080, AudioCodec: "aac"},
-			rung, "/out"),
-		" ",
-	)
+	args := strings.Join(EncodeArgs(cfg, "/in", source, pass), " ")
+	assert.Equal(t, 1, strings.Count(args, "-i /in"), "the source is read once")
 	assert.Contains(t, args, "-threads 1")
-	assert.Contains(t, args, "-vf scale=-2:480")
+	assert.Contains(t, args, "-filter_complex_threads 1")
+	assert.Contains(t, args, "[0:v:0]split=4[s0][s1][s2][s3]")
+	assert.Contains(t, args, "[s0]scale=-2:240[v0];[s1]scale=-2:480[v1]")
+	assert.Contains(t, args, "[s2]setpts=PTS-STARTPTS,trim=start=2.500,trim=end_frame=1,scale=-2:")
+	assert.Contains(t, args, "[s3]fps=1/1,")
+	assert.Contains(t, args, "tile=3x1[sb]")
 	assert.Contains(t, args, "-preset veryfast")
+	assert.Contains(t, args, "-map [v1] -map 0:a:0")
 	assert.Contains(t, args, "-b:v 1000000 -maxrate 1100000 -bufsize 2000000")
 	assert.Contains(t, args, "-force_key_frames expr:gte(t,n_forced*4)")
-	assert.Contains(t, args, "-map 0:a:0")
 	assert.Contains(t, args, "-c:a aac -b:a 128000")
 	assert.Contains(t, args, "-hls_segment_type fmp4")
-	assert.Contains(t, args, "-hls_segment_filename /out/seg_%05d.m4s")
-	assert.True(t, strings.HasSuffix(args, "/out/manifest.m3u8"))
+	assert.Contains(t, args, "-hls_segment_filename /out/480p/seg_%05d.m4s /out/480p/manifest.m3u8")
+	assert.Contains(t, args, "-map [t0] -frames:v 1 -q:v 3 /out/t0.jpg")
+	assert.True(t, strings.HasSuffix(args, "-map [sb] -frames:v 1 -q:v 4 /out/sb.jpg"))
 
-	portrait := strings.Join(
-		EncodeArgs(cfg, "/in", models.MediaProbe{Width: 1080, Height: 1920}, rung, "/out"),
-		" ",
-	)
-	assert.Contains(t, portrait, "-vf scale=480:-2")
+	portrait := strings.Join(EncodeArgs(cfg, "/in", models.MediaProbe{Width: 1080, Height: 1920},
+		Pass{Rungs: rungs[1:]}), " ")
+	assert.Contains(t, portrait, "[0:v:0]split=1[s0];[s0]scale=480:-2[v0]")
 	assert.NotContains(t, portrait, "-c:a", "a silent source gets no audio track")
+	assert.NotContains(t, portrait, ".jpg", "a pass without images writes none")
+}
+
+func TestFFmpegEncodesEveryOutputInOnePass(t *testing.T) {
+	cfg := testConfig().Encoder
+	cfg.FFmpeg, cfg.FFprobe = "ffmpeg", "ffprobe"
+	if _, err := exec.LookPath(cfg.FFmpeg); err != nil {
+		t.Skip("ffmpeg is not installed")
+	}
+	enc := NewFFmpeg(cfg)
+	ctx := context.Background()
+	src := filepath.Join("..", "..", "..", "loadtest", "fixtures", "sample.mp4")
+	probe, err := enc.Probe(ctx, src)
+	require.NoError(t, err)
+
+	dir := t.TempDir()
+	pass := Pass{Storyboard: filepath.Join(dir, "sb.jpg")}
+	for _, r := range SelectLadder(testConfig().Ladder, nil, probe) {
+		pass.Rungs = append(pass.Rungs, RungOutput{Rung: r, Dir: filepath.Join(dir, r.Name)})
+		require.NoError(t, os.MkdirAll(filepath.Join(dir, r.Name), 0o750))
+	}
+	for i := range 2 {
+		pass.Thumbnails = append(pass.Thumbnails, Thumbnail{
+			At:   probe.DurationSeconds * float64(i+1) / 3,
+			Path: filepath.Join(dir, strconv.Itoa(i)+".jpg"),
+		})
+	}
+
+	var last float64
+	require.NoError(t, enc.Encode(ctx, src, probe, pass, func(f float64) { last = f }))
+	assert.InDelta(t, 1, last, 0.01)
+
+	for _, r := range pass.Rungs {
+		out, err := enc.Probe(ctx, filepath.Join(r.Dir, "manifest.m3u8"))
+		require.NoError(t, err, r.Name)
+		assert.Equal(t, r.ShortSide, min(out.Width, out.Height), r.Name)
+		assert.InDelta(t, probe.DurationSeconds, out.DurationSeconds, 0.1, r.Name)
+	}
+	for _, path := range []string{pass.Storyboard, pass.Thumbnails[0].Path, pass.Thumbnails[1].Path} {
+		info, err := os.Stat(path)
+		require.NoError(t, err, path)
+		assert.Positive(t, info.Size(), path)
+	}
 }
 
 func TestReadProgress(t *testing.T) {
 	var got []float64
 	ReadProgress(
-		strings.NewReader("frame=1\nout_time_us=1000000\nout_time_us=N/A\nout_time_us=-1\n"+
-			"out_time_us=5000000\nprogress=end\n"),
-		4,
+		strings.NewReader("frame=24\nout_time_us=41667\nframe=N/A\nframe=-1\n"+
+			"frame=120\nprogress=continue\nprogress=end\n"),
+		96,
 		func(f float64) { got = append(got, f) },
 	)
-	assert.Equal(t, []float64{0.25, 1}, got)
+	assert.Equal(t, []float64{0.25, 1, 1}, got)
 
+	got = nil
 	ReadProgress(
-		strings.NewReader("out_time_us=1\n"),
+		strings.NewReader("frame=1\nprogress=end\n"),
 		0,
-		func(float64) { t.Fatal("no duration, no progress") },
+		func(f float64) { got = append(got, f) },
 	)
+	assert.Equal(t, []float64{1}, got, "no frame count, only the end")
 }
 
 func TestStoryboardLayout(t *testing.T) {
@@ -165,10 +224,8 @@ func TestFFmpegReportsMissingBinaries(t *testing.T) {
 	_, err := enc.Probe(ctx, "/x")
 	require.Error(t, err)
 	assert.NotErrorIs(t, err, ErrUnencodable, "a missing ffprobe is not the file's fault")
-	require.Error(t, enc.Encode(ctx, "/x", models.MediaProbe{}, Rung{}, t.TempDir(), nil))
-	require.Error(t, enc.Thumbnail(ctx, "/x", 1, "/y"))
-	_, err = enc.Storyboard(ctx, "/x", models.MediaProbe{DurationSeconds: 1}, "/y")
-	require.Error(t, err)
+	require.Error(t, enc.Encode(ctx, "/x", models.MediaProbe{DurationSeconds: 1},
+		Pass{Storyboard: "/y"}, nil))
 }
 
 func TestContentTypes(t *testing.T) {

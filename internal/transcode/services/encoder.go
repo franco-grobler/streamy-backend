@@ -37,23 +37,37 @@ type Storyboard struct {
 	Tiles           int
 }
 
+// Pass is everything one FFmpeg run writes from a source. The source is
+// decoded once and split to every output, so a pass costs one decode and one
+// process start however many rungs and images it writes.
+type Pass struct {
+	Rungs []RungOutput
+	// Thumbnails are JPEG frames taken at the given seconds.
+	Thumbnails []Thumbnail
+	// Storyboard is where the sprite sheet goes; empty writes none.
+	Storyboard string
+}
+
+// RungOutput is one rung of a pass, written into Dir as an fMP4 HLS variant:
+// manifest.m3u8, init.mp4 and seg_NNNNN.m4s.
+type RungOutput struct {
+	Rung
+	Dir string
+}
+
+// Thumbnail is one JPEG frame of a pass.
+type Thumbnail struct {
+	At   float64
+	Path string
+}
+
 // Encoder is what a worker needs from FFmpeg.
 type Encoder interface {
 	// Probe reports what the file at path is.
 	Probe(ctx context.Context, path string) (models.MediaProbe, error)
-	// Encode writes one rung as an fMP4 HLS variant into outDir, as
-	// manifest.m3u8, init.mp4 and seg_NNNNN.m4s, reporting the fraction done.
-	Encode(ctx context.Context, src string, probe models.MediaProbe, rung Rung, outDir string,
+	// Encode runs one pass over src, reporting the fraction done.
+	Encode(ctx context.Context, src string, probe models.MediaProbe, pass Pass,
 		progress func(float64)) error
-	// Thumbnail writes one JPEG frame taken at the given second.
-	Thumbnail(ctx context.Context, src string, at float64, out string) error
-	// Storyboard writes a sprite sheet of frames spread over the video.
-	Storyboard(
-		ctx context.Context,
-		src string,
-		probe models.MediaProbe,
-		out string,
-	) (Storyboard, error)
 }
 
 // FFmpeg shells out to ffmpeg and ffprobe.
@@ -212,66 +226,108 @@ func parseRate(r string) float64 {
 	return n / d
 }
 
-// EncodeArgs is the FFmpeg command line for one rung.
+// EncodeArgs is the FFmpeg command line for one pass: the source's video
+// split once in a filter graph, a branch per output.
 func EncodeArgs(
 	cfg transcode.EncoderConfig,
 	src string,
 	probe models.MediaProbe,
-	rung Rung,
-	outDir string,
+	pass Pass,
 ) []string {
-	scale := fmt.Sprintf("scale=-2:%d", rung.ShortSide)
-	if probe.Height > probe.Width {
-		scale = fmt.Sprintf("scale=%d:-2", rung.ShortSide)
+	threads := strconv.Itoa(cfg.Threads)
+	args := []string{
+		"-hide_banner", "-nostats", "-loglevel", "error", "-y",
+		"-progress", "pipe:1",
+		"-threads", threads,
+		"-i", src,
+		"-filter_complex", passGraph(cfg, probe, pass),
+		"-filter_complex_threads", threads,
 	}
 
 	seg := cfg.SegmentSeconds
-	maxrate := rung.VideoBitrate * 11 / 10
-
-	args := []string{
-		"-hide_banner", "-nostats", "-loglevel", "error", "-y",
-		"-threads", strconv.Itoa(cfg.Threads),
-		"-i", src,
-		"-map", "0:v:0",
-	}
-	if probe.HasAudio() {
-		args = append(args, "-map", "0:a:0")
-	}
-	args = append(args,
-		"-vf", scale,
-		"-c:v", "libx264", "-preset", cfg.Preset, "-profile:v", "main", "-pix_fmt", "yuv420p",
-		"-threads", strconv.Itoa(cfg.Threads),
-		"-b:v", strconv.FormatInt(rung.VideoBitrate, 10),
-		"-maxrate", strconv.FormatInt(maxrate, 10),
-		"-bufsize", strconv.FormatInt(2*rung.VideoBitrate, 10),
-		// Keyframes on segment boundaries, so every rung's segments align
-		// and a player can switch between them at any boundary.
-		"-force_key_frames", fmt.Sprintf("expr:gte(t,n_forced*%d)", seg),
-		"-sc_threshold", "0",
-	)
-	if probe.HasAudio() {
-		args = append(
-			args,
-			"-c:a",
-			"aac",
-			"-b:a",
-			strconv.FormatInt(rung.AudioBitrate, 10),
-			"-ac",
-			"2",
+	for i, r := range pass.Rungs {
+		maxrate := r.VideoBitrate * 11 / 10
+		args = append(args, "-map", fmt.Sprintf("[v%d]", i))
+		if probe.HasAudio() {
+			args = append(args, "-map", "0:a:0")
+		}
+		args = append(args,
+			"-c:v", "libx264", "-preset", cfg.Preset, "-profile:v", "main", "-pix_fmt", "yuv420p",
+			"-threads", threads,
+			"-b:v", strconv.FormatInt(r.VideoBitrate, 10),
+			"-maxrate", strconv.FormatInt(maxrate, 10),
+			"-bufsize", strconv.FormatInt(2*r.VideoBitrate, 10),
+			// Keyframes on segment boundaries, so every rung's segments align
+			// and a player can switch between them at any boundary.
+			"-force_key_frames", fmt.Sprintf("expr:gte(t,n_forced*%d)", seg),
+			"-sc_threshold", "0",
+		)
+		if probe.HasAudio() {
+			args = append(args,
+				"-c:a", "aac", "-b:a", strconv.FormatInt(r.AudioBitrate, 10), "-ac", "2")
+		}
+		args = append(args,
+			"-f", "hls",
+			"-hls_time", strconv.Itoa(seg),
+			"-hls_playlist_type", "vod",
+			"-hls_segment_type", "fmp4",
+			"-hls_fmp4_init_filename", "init.mp4",
+			"-hls_segment_filename", r.Dir+"/seg_%05d.m4s",
+			r.Dir+"/manifest.m3u8",
 		)
 	}
-	args = append(args,
-		"-f", "hls",
-		"-hls_time", strconv.Itoa(seg),
-		"-hls_playlist_type", "vod",
-		"-hls_segment_type", "fmp4",
-		"-hls_fmp4_init_filename", "init.mp4",
-		"-hls_segment_filename", outDir+"/seg_%05d.m4s",
-		"-progress", "pipe:1",
-		outDir+"/manifest.m3u8",
-	)
+	for i, t := range pass.Thumbnails {
+		args = append(args, "-map", fmt.Sprintf("[t%d]", i), "-frames:v", "1", "-q:v", "3", t.Path)
+	}
+	if pass.Storyboard != "" {
+		args = append(args, "-map", "[sb]", "-frames:v", "1", "-q:v", "4", pass.Storyboard)
+	}
 
 	return args
+}
+
+// passGraph splits the source's video to a branch per output: each rung
+// scaled to its short side, each thumbnail the first frame at or after its
+// second, and the storyboard's tiles.
+func passGraph(cfg transcode.EncoderConfig, probe models.MediaProbe, pass Pass) string {
+	n := len(pass.Rungs) + len(pass.Thumbnails)
+	if pass.Storyboard != "" {
+		n++
+	}
+
+	var g strings.Builder
+	fmt.Fprintf(&g, "[0:v:0]split=%d", n)
+	for i := range n {
+		fmt.Fprintf(&g, "[s%d]", i)
+	}
+
+	branch := 0
+	for i, r := range pass.Rungs {
+		scale := fmt.Sprintf("scale=-2:%d", r.ShortSide)
+		if probe.Height > probe.Width {
+			scale = fmt.Sprintf("scale=%d:-2", r.ShortSide)
+		}
+		fmt.Fprintf(&g, ";[s%d]%s[v%d]", branch, scale, i)
+		branch++
+	}
+	for i, t := range pass.Thumbnails {
+		// Seconds from the stream's first frame, as -ss counts them; the
+		// second trim ends the branch after one frame, so the split stops
+		// feeding it.
+		fmt.Fprintf(&g, ";[s%d]setpts=PTS-STARTPTS,trim=start=%s,trim=end_frame=1,scale=-2:%d[t%d]",
+			branch, strconv.FormatFloat(t.At, 'f', 3, 64), cfg.ThumbnailHeight, i)
+		branch++
+	}
+	if pass.Storyboard != "" {
+		sb := cfg.Storyboard
+		layout := StoryboardLayout(sb, probe.DurationSeconds)
+		fmt.Fprintf(&g, ";[s%d]fps=1/%d,scale=%d:%d:force_original_aspect_ratio=decrease,"+
+			"pad=%d:%d:(ow-iw)/2:(oh-ih)/2,tile=%dx%d[sb]",
+			branch, layout.IntervalSeconds, sb.TileWidth, sb.TileHeight, sb.TileWidth,
+			sb.TileHeight, layout.Columns, layout.Rows)
+	}
+
+	return g.String()
 }
 
 // Encode implements Encoder.
@@ -279,14 +335,10 @@ func (f *FFmpeg) Encode(
 	ctx context.Context,
 	src string,
 	probe models.MediaProbe,
-	rung Rung,
-	outDir string,
+	pass Pass,
 	progress func(float64),
 ) error {
-	cmd := exec.CommandContext(
-		ctx,
-		f.config.FFmpeg,
-		EncodeArgs(f.config, src, probe, rung, outDir)...)
+	cmd := exec.CommandContext(ctx, f.config.FFmpeg, EncodeArgs(f.config, src, probe, pass)...)
 
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -298,59 +350,45 @@ func (f *FFmpeg) Encode(
 		return fmt.Errorf("start ffmpeg: %w", err)
 	}
 
-	ReadProgress(stdout, probe.DurationSeconds, progress)
+	ReadProgress(stdout, probe.DurationSeconds*probe.FrameRate, progress)
 
 	if err := cmd.Wait(); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 
-		return fmt.Errorf("encode %s: %w: %s", rung.Name, err, firstLine(stderr.String()))
+		return fmt.Errorf("encode: %w: %s", err, firstLine(stderr.String()))
 	}
 
 	return nil
 }
 
 // ReadProgress reads FFmpeg's -progress output, reporting the fraction of
-// duration encoded.
-func ReadProgress(r io.Reader, duration float64, progress func(float64)) {
+// frames encoded. It counts frames rather than out_time, which over several
+// outputs follows the one furthest behind: a thumbnail, done at one frame.
+// frame counts the first output's, which is a rung whenever the pass has one.
+func ReadProgress(r io.Reader, frames float64, progress func(float64)) {
 	scanner := bufio.NewScanner(r)
 	for scanner.Scan() {
-		value, ok := strings.CutPrefix(scanner.Text(), "out_time_us=")
-		if !ok || progress == nil || duration <= 0 {
+		if progress == nil {
 			continue
 		}
-		us, err := strconv.ParseInt(value, 10, 64)
-		if err != nil || us < 0 {
+		line := scanner.Text()
+		if line == "progress=end" {
+			progress(1)
 			continue
 		}
-		progress(math.Min(1, float64(us)/1e6/duration))
+		value, ok := strings.CutPrefix(line, "frame=")
+		if !ok || frames <= 0 {
+			continue
+		}
+		n, err := strconv.ParseInt(value, 10, 64)
+		if err != nil || n < 0 {
+			continue
+		}
+		progress(math.Min(1, float64(n)/frames))
 	}
 	_, _ = io.Copy(io.Discard, r)
-}
-
-// Thumbnail implements Encoder.
-func (f *FFmpeg) Thumbnail(ctx context.Context, src string, at float64, out string) error {
-	return f.run(
-		ctx,
-		"-hide_banner",
-		"-loglevel",
-		"error",
-		"-y",
-		"-threads",
-		strconv.Itoa(f.config.Threads),
-		"-ss",
-		strconv.FormatFloat(at, 'f', 3, 64),
-		"-i",
-		src,
-		"-frames:v",
-		"1",
-		"-vf",
-		fmt.Sprintf("scale=-2:%d", f.config.ThumbnailHeight),
-		"-q:v",
-		"3",
-		out,
-	)
 }
 
 // StoryboardLayout chooses the sheet's grid: one tile per interval, at most
@@ -367,57 +405,6 @@ func StoryboardLayout(cfg transcode.StoryboardConfig, duration float64) Storyboa
 		Rows:            (tiles + cols - 1) / cols,
 		Tiles:           tiles,
 	}
-}
-
-// Storyboard implements Encoder.
-func (f *FFmpeg) Storyboard(
-	ctx context.Context,
-	src string,
-	probe models.MediaProbe,
-	out string,
-) (Storyboard, error) {
-	sb := f.config.Storyboard
-	layout := StoryboardLayout(sb, probe.DurationSeconds)
-	filter := fmt.Sprintf("fps=1/%d,scale=%d:%d:force_original_aspect_ratio=decrease,"+
-		"pad=%d:%d:(ow-iw)/2:(oh-ih)/2,tile=%dx%d",
-		layout.IntervalSeconds, sb.TileWidth, sb.TileHeight, sb.TileWidth, sb.TileHeight,
-		layout.Columns, layout.Rows)
-
-	err := f.run(
-		ctx,
-		"-hide_banner",
-		"-loglevel",
-		"error",
-		"-y",
-		"-threads",
-		strconv.Itoa(f.config.Threads),
-		"-i",
-		src,
-		"-vf",
-		filter,
-		"-frames:v",
-		"1",
-		"-q:v",
-		"4",
-		out,
-	)
-
-	return layout, err
-}
-
-func (f *FFmpeg) run(ctx context.Context, args ...string) error {
-	var stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, f.config.FFmpeg, args...)
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-
-		return fmt.Errorf("ffmpeg: %w: %s", err, firstLine(stderr.String()))
-	}
-
-	return nil
 }
 
 func firstLine(s string) string {

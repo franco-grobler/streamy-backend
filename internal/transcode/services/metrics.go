@@ -28,7 +28,7 @@ func NewMetrics() *Metrics {
 	mx.QueueWait, _ = m.Float64Histogram("streamy.transcode.queue.wait", metric.WithUnit("s"),
 		metric.WithDescription("Enqueue to lease: the number that reveals starvation."))
 	mx.JobDuration, _ = m.Float64Histogram("streamy.transcode.job.duration", metric.WithUnit("s"),
-		metric.WithDescription("Encode time of one rendition, by profile and source resolution."))
+		metric.WithDescription("Encode pass time per rendition, by profile and source resolution."))
 	mx.JobFailures, _ = m.Int64Counter("streamy.transcode.job.failures",
 		metric.WithDescription("Failed attempts, by cause."))
 	mx.LeaseExpirations, _ = m.Int64Counter("streamy.transcode.lease.expirations",

@@ -91,6 +91,14 @@ specific to one rung: a 4K rendition running out of memory on a source that
 encoded fine at 720p. Retrying the whole job would redo work that succeeded, and
 on a long encode that is the difference between a minute and an hour.
 
+The first attempt encodes every rung, the thumbnails and the storyboard in one
+FFmpeg pass: the source is decoded once and split to each output, rather than
+decoded again by a process per output. On short sources a process's start and
+decode cost as much as the encode itself. A failed pass cannot say which rung
+failed it, so a retry encodes a rung per pass: a rung that keeps failing then
+fails alone, the others complete, and a task completed on an earlier attempt is
+not encoded again.
+
 ### The ladder
 
 Profiles are configuration, not code, so the ladder can be changed for an

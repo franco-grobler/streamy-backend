@@ -160,8 +160,7 @@ func (e *fakeEncoder) Encode(
 	ctx context.Context,
 	_ string,
 	_ models.MediaProbe,
-	rung Rung,
-	outDir string,
+	pass Pass,
 	progress func(float64),
 ) error {
 	e.started <- struct{}{}
@@ -170,11 +169,15 @@ func (e *fakeEncoder) Encode(
 		return ctx.Err()
 	}
 
+	// A pass fails if any of its rungs does, as one FFmpeg run would.
 	e.mu.Lock()
-	e.encoded = append(e.encoded, rung.Name)
-	fail := e.failures[rung.Name] > 0
-	if fail {
-		e.failures[rung.Name]--
+	fail := false
+	for _, r := range pass.Rungs {
+		e.encoded = append(e.encoded, r.Name)
+		if e.failures[r.Name] > 0 {
+			e.failures[r.Name]--
+			fail = true
+		}
 	}
 	e.mu.Unlock()
 	if fail {
@@ -191,34 +194,27 @@ func (e *fakeEncoder) Encode(
 			"#EXT-X-MAP:URI=\"init.mp4\"\n#EXTINF:6.000000,\nseg_00000.m4s\n#EXTINF:4.000000,\nseg_00001.m4s\n" +
 			"#EXT-X-ENDLIST\n",
 	}
-	for name, body := range files {
-		if err := os.WriteFile(filepath.Join(outDir, name), []byte(body), 0o600); err != nil {
+	for _, r := range pass.Rungs {
+		for name, body := range files {
+			if err := os.WriteFile(filepath.Join(r.Dir, name), []byte(body), 0o600); err != nil {
+				return err
+			}
+		}
+	}
+	for _, th := range pass.Thumbnails {
+		if err := os.WriteFile(
+			th.Path,
+			fmt.Appendf(nil, "jpeg at %.1f", th.At),
+			0o600,
+		); err != nil {
 			return err
 		}
 	}
+	if pass.Storyboard != "" {
+		return os.WriteFile(pass.Storyboard, []byte("sprite"), 0o600)
+	}
 
 	return nil
-}
-
-func (e *fakeEncoder) Thumbnail(_ context.Context, _ string, at float64, out string) error {
-	return os.WriteFile(out, fmt.Appendf(nil, "jpeg at %.1f", at), 0o600)
-}
-
-func (e *fakeEncoder) Storyboard(
-	_ context.Context,
-	_ string,
-	p models.MediaProbe,
-	out string,
-) (Storyboard, error) {
-	return StoryboardLayout(
-			transcode.StoryboardConfig{Columns: 10, MaxTiles: 100},
-			p.DurationSeconds,
-		),
-		os.WriteFile(
-			out,
-			[]byte("sprite"),
-			0o600,
-		)
 }
 
 func (e *fakeEncoder) encodedProfiles() []string {

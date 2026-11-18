@@ -451,26 +451,52 @@ func (p *Pool) encode(ctx context.Context, lease models.Lease, job *models.Job) 
 		byProfile[t.Profile] = t
 	}
 
-	track := &progress{pool: p, lease: lease}
-	for i, rung := range rungs {
+	var pending []todo
+	for _, rung := range rungs {
 		task := byProfile[rung.Name]
 		if task.State == models.TaskCompleted {
 			// Done on an earlier attempt; the task is the unit retried.
 			continue
 		}
+		pending = append(pending, todo{rung: rung, task: task})
+	}
 
-		if err := p.runTask(ctx, lease, job, task, rung, probe, src, tmp, func(f float64) {
-			track.report(ctx, models.JobEncoding, 0.05+0.9*(float64(i)+f)/float64(len(rungs)))
+	// One pass decodes the source once for every rung and the images. A
+	// failed pass cannot say which rung failed it, so a retry encodes a rung
+	// per pass: a rung that keeps failing then fails alone, and the others
+	// complete.
+	passes := [][]todo{pending}
+	if job.Attempts > 1 {
+		passes = nil
+		for _, t := range pending {
+			passes = append(passes, []todo{t})
+		}
+	}
+	if len(passes) == 0 {
+		passes = [][]todo{nil}
+	}
+
+	track := &progress{pool: p, lease: lease}
+	done := len(rungs) - len(pending)
+	for i, pass := range passes {
+		var images Pass
+		if i == len(passes)-1 {
+			images = p.imagePass(probe, tmp)
+		}
+		if err := p.runPass(ctx, lease, job, pass, images, probe, src, tmp, func(f float64) {
+			track.report(ctx, models.JobEncoding,
+				0.05+0.9*(float64(done)+f*float64(len(pass)))/float64(len(rungs)))
 		}); err != nil {
 			return err
 		}
+		done += len(pass)
 	}
 
 	if err := p.store.SetState(ctx, lease, models.JobPackaging, 0.95); err != nil {
 		return err
 	}
 
-	return p.pack(ctx, lease, job, probe, src, tmp)
+	return p.pack(ctx, lease, job, probe, tmp)
 }
 
 func (p *Pool) download(ctx context.Context, key, dst string) error {
@@ -496,46 +522,83 @@ func (p *Pool) download(ctx context.Context, key, dst string) error {
 	return f.Close()
 }
 
-func (p *Pool) runTask(
-	ctx context.Context, lease models.Lease, job *models.Job, task models.Task, rung Rung,
+// todo is a rung still to encode, with the task it completes.
+type todo struct {
+	rung Rung
+	task models.Task
+}
+
+// imagePass is the thumbnails and storyboard, written into tmp.
+func (p *Pool) imagePass(probe models.MediaProbe, tmp string) Pass {
+	n := p.config.Encoder.Thumbnails
+	pass := Pass{Storyboard: filepath.Join(tmp, "storyboard.jpg")}
+	for i := range n {
+		pass.Thumbnails = append(pass.Thumbnails, Thumbnail{
+			At:   probe.DurationSeconds * float64(i+1) / float64(n+1),
+			Path: filepath.Join(tmp, GeneratedThumbnail(i)+".jpg"),
+		})
+	}
+
+	return pass
+}
+
+// runPass encodes the given rungs, and whatever images pass holds, in one
+// FFmpeg run, then uploads each rendition and completes its task.
+func (p *Pool) runPass(
+	ctx context.Context, lease models.Lease, job *models.Job, todos []todo, pass Pass,
 	probe models.MediaProbe, src, tmp string, report func(float64),
 ) error {
-	ctx, span := transcode.Tracer.Start(ctx, "transcode.task", trace.WithAttributes(
-		attribute.String("streamy.profile", rung.Name)))
+	names := make([]string, len(todos))
+	for i, t := range todos {
+		names[i] = t.rung.Name
+	}
+	ctx, span := transcode.Tracer.Start(ctx, "transcode.pass", trace.WithAttributes(
+		attribute.StringSlice("streamy.profiles", names)))
 	defer span.End()
 
-	if err := p.store.StartTask(ctx, lease, task.ID); err != nil {
+	fail := func(err error, todos []todo) error {
+		span.RecordError(err)
+		if ctx.Err() == nil {
+			for _, t := range todos {
+				_ = p.store.FailTask(ctx, lease, t.task.ID, reason(err))
+			}
+		}
+
 		return err
 	}
 
-	out := filepath.Join(tmp, rung.Name)
-	if err := os.MkdirAll(out, 0o750); err != nil {
-		return err
+	for _, t := range todos {
+		if err := p.store.StartTask(ctx, lease, t.task.ID); err != nil {
+			return err
+		}
+		out := filepath.Join(tmp, t.rung.Name)
+		if err := os.MkdirAll(out, 0o750); err != nil {
+			return err
+		}
+		pass.Rungs = append(pass.Rungs, RungOutput{Rung: t.rung, Dir: out})
 	}
 
 	started := time.Now()
-	err := p.encoder.Encode(ctx, src, probe, rung, out, report)
-	if err == nil {
-		var r models.Rendition
-		if r, err = p.uploadRendition(ctx, job.VideoID, rung, probe, out); err == nil {
-			err = p.store.CompleteTask(ctx, lease, task.ID, r)
-		}
+	if err := p.encoder.Encode(ctx, src, probe, pass, report); err != nil {
+		return fail(err, todos)
 	}
-	if err != nil {
-		span.RecordError(err)
-		if ctx.Err() == nil {
-			_ = p.store.FailTask(ctx, lease, task.ID, reason(err))
-		}
-
-		return err
-	}
-
 	elapsed := time.Since(started).Seconds()
-	attrs := metric.WithAttributes(attribute.String("profile", rung.Name),
-		attribute.String("source.resolution", strconv.Itoa(min(probe.Width, probe.Height))+"p"))
-	p.metrics.JobDuration.Record(ctx, elapsed, attrs)
-	if probe.DurationSeconds > 0 {
-		p.metrics.RealtimeFactor.Record(ctx, elapsed/probe.DurationSeconds, attrs)
+
+	for i, t := range todos {
+		r, err := p.uploadRendition(ctx, job.VideoID, t.rung, probe, pass.Rungs[i].Dir)
+		if err == nil {
+			err = p.store.CompleteTask(ctx, lease, t.task.ID, r)
+		}
+		if err != nil {
+			return fail(err, todos[i:])
+		}
+
+		attrs := metric.WithAttributes(attribute.String("profile", t.rung.Name),
+			attribute.String("source.resolution", strconv.Itoa(min(probe.Width, probe.Height))+"p"))
+		p.metrics.JobDuration.Record(ctx, elapsed, attrs)
+		if probe.DurationSeconds > 0 {
+			p.metrics.RealtimeFactor.Record(ctx, elapsed/probe.DurationSeconds, attrs)
+		}
 	}
 
 	return nil
@@ -662,7 +725,7 @@ func (p *Pool) pack(
 	lease models.Lease,
 	job *models.Job,
 	probe models.MediaProbe,
-	src, tmp string,
+	tmp string,
 ) error {
 	ctx, span := transcode.Tracer.Start(ctx, "transcode.package")
 	defer span.End()
@@ -688,7 +751,7 @@ func (p *Pool) pack(
 
 	// Images first: they are public and referenced by nothing transcode
 	// commits.
-	if err := p.images(ctx, vid, probe, src, tmp); err != nil {
+	if err := p.images(ctx, vid, probe, tmp); err != nil {
 		return err
 	}
 
@@ -727,43 +790,35 @@ func (p *Pool) readVariant(ctx context.Context, key string) (Variant, error) {
 	return ParseVariant(string(text))
 }
 
+// images uploads the thumbnails and storyboard the last pass wrote.
 func (p *Pool) images(
 	ctx context.Context,
 	vid string,
 	probe models.MediaProbe,
-	src, tmp string,
+	tmp string,
 ) error {
-	n := p.config.Encoder.Thumbnails
-	for i := range n {
-		at := probe.DurationSeconds * float64(i+1) / float64(n+1)
-		out := filepath.Join(tmp, GeneratedThumbnail(i)+".jpg")
-		if err := p.encoder.Thumbnail(ctx, src, at, out); err != nil {
-			return err
-		}
+	for i := range p.config.Encoder.Thumbnails {
 		if _, err := p.putFile(
 			ctx,
 			blob.Keys.Thumbnail(vid, GeneratedThumbnail(i)),
-			out,
+			filepath.Join(tmp, GeneratedThumbnail(i)+".jpg"),
 			nil,
 		); err != nil {
 			return err
 		}
 	}
 
-	out := filepath.Join(tmp, "storyboard.jpg")
-	layout, err := p.encoder.Storyboard(ctx, src, probe, out)
-	if err != nil {
-		return err
-	}
 	sb := p.config.Encoder.Storyboard
-	_, err = p.putFile(ctx, blob.Keys.Storyboard(vid), out, map[string]string{
-		"interval":    strconv.Itoa(layout.IntervalSeconds),
-		"columns":     strconv.Itoa(layout.Columns),
-		"rows":        strconv.Itoa(layout.Rows),
-		"tiles":       strconv.Itoa(layout.Tiles),
-		"tile-width":  strconv.Itoa(sb.TileWidth),
-		"tile-height": strconv.Itoa(sb.TileHeight),
-	})
+	layout := StoryboardLayout(sb, probe.DurationSeconds)
+	_, err := p.putFile(ctx, blob.Keys.Storyboard(vid), filepath.Join(tmp, "storyboard.jpg"),
+		map[string]string{
+			"interval":    strconv.Itoa(layout.IntervalSeconds),
+			"columns":     strconv.Itoa(layout.Columns),
+			"rows":        strconv.Itoa(layout.Rows),
+			"tiles":       strconv.Itoa(layout.Tiles),
+			"tile-width":  strconv.Itoa(sb.TileWidth),
+			"tile-height": strconv.Itoa(sb.TileHeight),
+		})
 
 	return err
 }

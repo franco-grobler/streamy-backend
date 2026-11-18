@@ -16,7 +16,7 @@ import (
 	contract "github.com/franco-grobler/streamy-backend/pkg/contracts/transcode"
 )
 
-func TestFailedRungIsRetriedWithoutRedoingTheOthers(t *testing.T) {
+func TestFailedPassIsRetriedARungAtATime(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
 	enc := newFakeEncoder()
@@ -39,9 +39,10 @@ func TestFailedRungIsRetriedWithoutRedoingTheOthers(t *testing.T) {
 	for _, task := range got.Tasks {
 		states[task.Profile] = task.State
 	}
-	assert.Equal(t, models.TaskCompleted, states["240p"])
-	assert.Equal(t, models.TaskFailed, states["480p"])
-	assert.Equal(t, models.TaskPending, states["720p"])
+	for _, profile := range []string{"240p", "480p", "720p"} {
+		assert.Equal(t, models.TaskFailed, states[profile],
+			"one pass encodes every rung, so its failure fails them all")
+	}
 
 	time.Sleep(5 * time.Millisecond) // The backoff.
 	worked, err = pool.RunOnce(ctx, "w/0")
@@ -54,8 +55,8 @@ func TestFailedRungIsRetriedWithoutRedoingTheOthers(t *testing.T) {
 	assert.Equal(t, 2, got.Attempts)
 	assert.Empty(t, got.Failure)
 	assert.Len(t, got.Renditions, 3)
-	assert.Equal(t, []string{"240p", "480p", "480p", "720p"}, enc.encodedProfiles(),
-		"240p succeeded the first time and is not encoded again")
+	assert.Equal(t, []string{"240p", "480p", "720p", "240p", "480p", "720p"},
+		enc.encodedProfiles(), "the first attempt in one pass, the retry a rung per pass")
 
 	vid := videoID.String()
 	for _, key := range []string{
@@ -73,6 +74,33 @@ func TestFailedRungIsRetriedWithoutRedoingTheOthers(t *testing.T) {
 	subjects := f.subjects(t)
 	assert.Equal(t, contract.SubjectJobCompleted, subjects[len(subjects)-1])
 	assert.NotContains(t, subjects, contract.SubjectJobFailed)
+}
+
+func TestRetriedRungsThatSucceededAreNotEncodedAgain(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	enc := newFakeEncoder()
+	enc.failures["480p"] = 2
+	pool := f.pool(testConfig(), enc)
+
+	videoID := uuid.NewV7()
+	f.putSource(t, videoID)
+	job := f.enqueue(t, videoID)
+	for range 3 {
+		time.Sleep(5 * time.Millisecond) // The backoff.
+		_, err := pool.RunOnce(ctx, "w/0")
+		require.NoError(t, err)
+	}
+
+	got, err := f.store.Get(ctx, job.ID)
+	require.NoError(t, err)
+	assert.Equal(t, models.JobCompleted, got.State)
+	assert.Equal(t, 3, got.Attempts)
+	assert.Equal(t, []string{
+		"240p", "480p", "720p", // one pass, failed by 480p
+		"240p", "480p", // a rung per pass: 240p completes, 480p fails again
+		"480p", "720p", // 240p is not encoded a third time
+	}, enc.encodedProfiles())
 }
 
 func TestMissingSourceFailsPermanently(t *testing.T) {
