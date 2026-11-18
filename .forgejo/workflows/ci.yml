@@ -44,9 +44,40 @@ env:
   GARAGE_SHA256: ae49f8de4aaee6b5ca305f7cbdccc8cd8a29b2804aac074649f18bfb83d0a2b6
 
 jobs:
+  # What a pull request changes, and so which checks have work to do: every
+  # job below still runs and reports, so the checks main requires are always
+  # green or red, never skipped, but one whose files are untouched passes at
+  # once (scripts/ci-changes.sh). A push to main checks everything.
+  changes:
+    name: What changed
+    runs-on: docker
+    container:
+      image: node:24.12.0-bookworm
+    outputs:
+      go: ${{ steps.paths.outputs.go }}
+      helm: ${{ steps.paths.outputs.helm }}
+      k6: ${{ steps.paths.outputs.k6 }}
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          fetch-depth: 0
+      - run: git config --global --add safe.directory "$PWD"
+      - id: paths
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT" = pull_request ]; then
+            scripts/ci-changes.sh "$PR_BASE..$PR_HEAD" >>"$GITHUB_OUTPUT"
+          else
+            scripts/ci-changes.sh --all >>"$GITHUB_OUTPUT"
+          fi
+          cat "$GITHUB_OUTPUT"
   test:
     name: Build, vet and test
     runs-on: docker
+    needs: changes
     container:
       # trixie, as deploy/monolith/Containerfile builds and runs on: its
       # ffmpeg is the one the monolith image ships.
@@ -75,30 +106,45 @@ jobs:
       STREAMY_TEST_DATABASE_DSN: postgres://streamy:streamy@postgres:5432/streamy?sslmode=disable
       STREAMY_TEST_VALKEY_ADDR: valkey:6379
     steps:
+      - name: Nothing here to check
+        if: needs.changes.outputs.go != 'true'
+        run: echo "Nothing this job checks has changed."
       # ffmpeg and ffprobe for the transcode tests, which skip without them.
       - name: Node for the actions, ffmpeg for the transcode tests
+        if: needs.changes.outputs.go == 'true'
         run: |
           apt-get update -qq
           apt-get install -y -qq --no-install-recommends nodejs ffmpeg
           ffmpeg -version | head -1
       - uses: https://data.forgejo.org/actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        if: needs.changes.outputs.go == 'true'
       - run: git config --global --add safe.directory "$PWD"
+        if: needs.changes.outputs.go == 'true'
+      # Saved under each commit and restored from the newest entry, so each
+      # run starts from the last one's build cache, test results and analysis
+      # rather than from whenever go.sum last changed: only the packages a
+      # change touches are built, tested and linted again.
       - uses: https://data.forgejo.org/actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: needs.changes.outputs.go == 'true'
         with:
           path: |
             /go/pkg/mod
             /root/.cache/go-build
-          key: go-test-${{ hashFiles('**/go.sum') }}
+          key: go-test-${{ github.sha }}
+          restore-keys: go-test-
 
       - name: Build
+        if: needs.changes.outputs.go == 'true'
         run: go build ./...
 
       - name: Vet
+        if: needs.changes.outputs.go == 'true'
         run: go vet ./...
 
       # The services start alongside the job, not before it: wait until each
       # accepts connections. Postgres listens on TCP only once its init is done.
       - name: Wait for Postgres and Valkey
+        if: needs.changes.outputs.go == 'true'
         run: |
           for i in $(seq 60); do
             if (exec 3<>/dev/tcp/postgres/5432) 2>/dev/null \
@@ -113,6 +159,7 @@ jobs:
       # Set up as the chart's bootstrap Job sets up the cluster's, with both
       # buckets; the key may also create the bucket each test makes.
       - name: Garage
+        if: needs.changes.outputs.go == 'true'
         run: |
           curl -fsSL -o /usr/local/bin/garage \
             "https://garagehq.deuxfleurs.fr/_releases/${GARAGE_VERSION}/x86_64-unknown-linux-musl/garage"
@@ -120,15 +167,25 @@ jobs:
           chmod +x /usr/local/bin/garage
           deploy/garage/dev.sh start | sed 's/^export //' >> "$GITHUB_ENV"
 
+      # A pull request reuses the cached result of every package it leaves
+      # alone. Main runs every test again (-count=1), against this run's
+      # Postgres, Valkey and Garage, before anything is published.
       - name: Test
-        run: go test ./...
+        if: needs.changes.outputs.go == 'true'
+        env:
+          COUNT: ${{ github.event_name == 'push' && '-count=1' || '' }}
+        run: go test $COUNT ./...
 
   lint:
     name: Lint
     runs-on: docker
+    needs: changes
     container:
       image: golang:1.27.1-trixie
     steps:
+      - name: Nothing here to check
+        if: needs.changes.outputs.go != 'true'
+        run: echo "No Go has changed, so only the dashes are checked."
       - name: Node for the actions
         run: apt-get update -qq && apt-get install -y -qq nodejs
       - uses: https://data.forgejo.org/actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -145,29 +202,34 @@ jobs:
           fi
 
       - uses: https://data.forgejo.org/actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: needs.changes.outputs.go == 'true'
         with:
           path: |
             /go/pkg/mod
             /root/.cache/go-build
             /root/.cache/golangci-lint
-          key: go-lint-${{ env.GOLANGCI_VERSION }}-${{ hashFiles('**/go.sum') }}
+          key: go-lint-${{ env.GOLANGCI_VERSION }}-${{ github.sha }}
+          restore-keys: go-lint-${{ env.GOLANGCI_VERSION }}-
 
       # Built from source with the container's Go, which is the one go.mod
       # selects: a release binary is built with whatever Go was current when
       # it was cut, and the linter refuses code that targets a newer one. The
       # same reason nix/flake.nix rebuilds it for devbox.
       - name: Install golangci-lint
+        if: needs.changes.outputs.go == 'true'
         run: |
           go install \
             "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$GOLANGCI_VERSION"
           golangci-lint version
 
       - name: golangci-lint
+        if: needs.changes.outputs.go == 'true'
         run: golangci-lint run
 
   generated:
     name: Generated code is current
     runs-on: docker
+    needs: changes
     container:
       image: golang:1.27.1-trixie
     env:
@@ -177,20 +239,29 @@ jobs:
       PROTOC_GEN_GO_VERSION: v1.36.12
       PROTOC_GEN_GO_GRPC_VERSION: v1.6.2
     steps:
+      - name: Nothing here to check
+        if: needs.changes.outputs.go != 'true'
+        run: echo "Nothing this job checks has changed."
       - name: Node for the actions
+        if: needs.changes.outputs.go == 'true'
         run: apt-get update -qq && apt-get install -y -qq nodejs
       - uses: https://data.forgejo.org/actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        if: needs.changes.outputs.go == 'true'
       - run: git config --global --add safe.directory "$PWD"
+        if: needs.changes.outputs.go == 'true'
       - uses: https://data.forgejo.org/actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        if: needs.changes.outputs.go == 'true'
         with:
           path: |
             /go/pkg/mod
             /root/.cache/go-build
-          key: go-generated-${{ hashFiles('**/go.sum') }}
+          key: go-generated-${{ github.sha }}
+          restore-keys: go-generated-
 
       # The plugins write their own version into every file's header, so they
       # must be the pinned ones for a regeneration to be byte-for-byte.
       - name: Install buf and the protoc plugins
+        if: needs.changes.outputs.go == 'true'
         run: |
           cd "$(mktemp -d)"
           curl -fsSLo buf.tar.gz "https://github.com/bufbuild/buf/releases/download/v${BUF_VERSION}/buf-Linux-x86_64.tar.gz"
@@ -205,13 +276,16 @@ jobs:
       # Every module's generated API, the bundled specs and the unified
       # docs/api/openapi.yaml.
       - name: go-api-gen check
+        if: needs.changes.outputs.go == 'true'
         run: go tool go-api-gen check
 
       - name: buf lint
+        if: needs.changes.outputs.go == 'true'
         run: buf lint
 
       # `just gen-contracts`, which must be a no-op on a committed tree.
       - name: Regenerate the contracts
+        if: needs.changes.outputs.go == 'true'
         run: |
           buf generate
           go run ./internal/tools/genports pkg/contracts
@@ -219,6 +293,7 @@ jobs:
       # git status, not git diff: diff only inspects tracked files, so a
       # generated file that was never committed would otherwise slip through.
       - name: Check for drift
+        if: needs.changes.outputs.go == 'true'
         run: |
           changed=$(git status --porcelain)
           if [ -n "$changed" ]; then
@@ -231,22 +306,31 @@ jobs:
   tidy:
     name: Modules are tidy
     runs-on: docker
+    needs: changes
     container:
       image: golang:1.27.1-trixie
     steps:
+      - name: Nothing here to check
+        if: needs.changes.outputs.go != 'true'
+        run: echo "Nothing this job checks has changed."
       - name: Node for the actions
+        if: needs.changes.outputs.go == 'true'
         run: apt-get update -qq && apt-get install -y -qq nodejs
       - uses: https://data.forgejo.org/actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        if: needs.changes.outputs.go == 'true'
       - run: git config --global --add safe.directory "$PWD"
+        if: needs.changes.outputs.go == 'true'
 
       # GOWORK=off so each module is tidied against its own requirements
       # rather than the workspace's resolved set.
       - name: go mod tidy
+        if: needs.changes.outputs.go == 'true'
         run: |
           GOWORK=off go mod tidy
           (cd cmd/key-replacer && GOWORK=off go mod tidy)
 
       - name: Check for changes
+        if: needs.changes.outputs.go == 'true'
         run: |
           changed=$(git status --porcelain -- '*go.mod' '*go.sum')
           if [ -n "$changed" ]; then
@@ -312,6 +396,7 @@ jobs:
   helm:
     name: Helm charts
     runs-on: docker
+    needs: changes
     container:
       image: node:24.12.0-bookworm
     env:
@@ -322,8 +407,13 @@ jobs:
       KUBECONFORM_VERSION: 0.8.0
       KUBECONFORM_SHA256: 9bc2bffbf71f261128533edaf912153948b7ff238f9a531ae6d34466ec287883
     steps:
+      - name: Nothing here to check
+        if: needs.changes.outputs.helm != 'true'
+        run: echo "Nothing this job checks has changed."
       - uses: https://data.forgejo.org/actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        if: needs.changes.outputs.helm == 'true'
       - name: Install helm and kubeconform
+        if: needs.changes.outputs.helm == 'true'
         run: |
           cd "$(mktemp -d)"
           curl -fsSLo helm.tar.gz "https://get.helm.sh/helm-v${HELM_VERSION}-linux-amd64.tar.gz"
@@ -340,8 +430,10 @@ jobs:
       # `just helm-check`: the chart with its defaults and with the kind
       # values, in both modes, and the load test chart.
       - name: helm lint
+        if: needs.changes.outputs.helm == 'true'
         run: helm lint deploy/helm/streamy deploy/helm/streamy-loadtest
       - name: kubeconform
+        if: needs.changes.outputs.helm == 'true'
         run: |
           set -o pipefail
           helm template streamy deploy/helm/streamy | kubeconform -strict -summary
@@ -353,6 +445,7 @@ jobs:
   k6:
     name: Load test scripts
     runs-on: docker
+    needs: changes
     container:
       image: node:24.12.0-bookworm
     env:
@@ -360,8 +453,13 @@ jobs:
       K6_VERSION: 2.3.0
       K6_SHA256: 39c3117b6af817592dcd0ce4242105c0a7af10948c2a425306f0be8f7a8a8ab1
     steps:
+      - name: Nothing here to check
+        if: needs.changes.outputs.k6 != 'true'
+        run: echo "Nothing this job checks has changed."
       - uses: https://data.forgejo.org/actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        if: needs.changes.outputs.helm == 'true'
       - name: Install k6
+        if: needs.changes.outputs.helm == 'true'
         run: |
           cd "$(mktemp -d)"
           curl -fsSLo k6.tar.gz "https://github.com/grafana/k6/releases/download/v${K6_VERSION}/k6-v${K6_VERSION}-linux-amd64.tar.gz"
@@ -373,6 +471,7 @@ jobs:
       # options, without running a scenario: a syntax error, a broken import
       # or a bad profile fails here rather than at the start of a load run.
       - name: k6 inspect
+        if: needs.changes.outputs.helm == 'true'
         run: |
           for profile in smoke load stress; do
             echo "--- main.js, $profile"
@@ -403,6 +502,7 @@ jobs:
       github.event_name == 'push' ||
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: docker
+    needs: changes
     container:
       image: node:24.12.0-bookworm
     strategy:
@@ -421,10 +521,15 @@ jobs:
       BUILDKIT_SHA256: a59539daf547fe0958efe2d07e41c0a6944e1112a66d7e519ec1cf5b673ef15b
       BUILDKIT_HOST: ${{ vars.BUILDKIT_HOST }}
     steps:
+      - name: Nothing here to check
+        if: needs.changes.outputs.go != 'true'
+        run: echo "Nothing this job checks has changed."
       - uses: https://data.forgejo.org/actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        if: needs.changes.outputs.go == 'true'
 
       # The job's own temporary directory, gone with its container.
       - name: Client certificate
+        if: needs.changes.outputs.go == 'true'
         env:
           BUILDKIT_CA: ${{ secrets.BUILDKIT_CA }}
           BUILDKIT_CERT: ${{ secrets.BUILDKIT_CERT }}
@@ -437,6 +542,7 @@ jobs:
           echo "CERTS=$certs" >>"$GITHUB_ENV"
 
       - name: Install buildctl
+        if: needs.changes.outputs.go == 'true'
         run: |
           cd "$(mktemp -d)"
           curl -fsSLo buildkit.tar.gz "https://github.com/moby/buildkit/releases/download/v${BUILDKIT_VERSION}/buildkit-v${BUILDKIT_VERSION}.linux-amd64.tar.gz"
@@ -445,6 +551,7 @@ jobs:
           buildctl --version
 
       - name: Build
+        if: needs.changes.outputs.go == 'true'
         run: |
           # shellcheck disable=SC2086 # the matrix's args are words
           buildctl --addr "$BUILDKIT_HOST" --tlscacert "$CERTS/ca.pem" \
@@ -461,6 +568,7 @@ jobs:
       github.event_name == 'push' ||
       github.event.pull_request.head.repo.full_name == github.repository
     runs-on: docker
+    needs: changes
     container:
       image: node:24.12.0-bookworm
     strategy:
@@ -515,10 +623,15 @@ jobs:
       BUILDKIT_SHA256: a59539daf547fe0958efe2d07e41c0a6944e1112a66d7e519ec1cf5b673ef15b
       BUILDKIT_HOST: ${{ vars.BUILDKIT_HOST }}
     steps:
+      - name: Nothing here to check
+        if: needs.changes.outputs.go != 'true'
+        run: echo "Nothing this job checks has changed."
       - uses: https://data.forgejo.org/actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        if: needs.changes.outputs.go == 'true'
 
       # The job's own temporary directory, gone with its container.
       - name: Client certificate
+        if: needs.changes.outputs.go == 'true'
         env:
           BUILDKIT_CA: ${{ secrets.BUILDKIT_CA }}
           BUILDKIT_CERT: ${{ secrets.BUILDKIT_CERT }}
@@ -531,6 +644,7 @@ jobs:
           echo "CERTS=$certs" >>"$GITHUB_ENV"
 
       - name: Install buildctl
+        if: needs.changes.outputs.go == 'true'
         run: |
           cd "$(mktemp -d)"
           curl -fsSLo buildkit.tar.gz "https://github.com/moby/buildkit/releases/download/v${BUILDKIT_VERSION}/buildkit-v${BUILDKIT_VERSION}.linux-amd64.tar.gz"
@@ -539,6 +653,7 @@ jobs:
           buildctl --version
 
       - name: Build
+        if: needs.changes.outputs.go == 'true'
         run: |
           # shellcheck disable=SC2086 # the matrix's args are words
           buildctl --addr "$BUILDKIT_HOST" --tlscacert "$CERTS/ca.pem" \
