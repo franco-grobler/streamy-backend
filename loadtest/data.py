@@ -244,7 +244,11 @@ def reset():
     pod = nats_pod()
     if pod:
         kubectl("exec", pod, "--", "sh", "-c", "rm -rf /data/jetstream")
+        old = kubectl("get", "pod", pod, "-o", "jsonpath={.metadata.uid}")
         kubectl("delete", "pod", pod, "--wait=true")
+        # kubectl wait fails at once on a pod the StatefulSet has not made
+        # again yet.
+        wait_for_new(f"pod/{pod}", old)
         kubectl("wait", "--for=condition=Ready", f"pod/{pod}", "--timeout=300s")
         print("nats: streams removed, broker restarted", file=sys.stderr)
 
@@ -264,6 +268,19 @@ def reset():
     time.sleep(DRAIN_SECONDS)
 
 
+def wait_for_new(ref, old, timeout=600):
+    """Waits until ref exists with a uid other than old (any uid, for
+    None)."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        uid = subprocess.run([KUBECTL, "-n", NAMESPACE, "get", ref, "-o", "jsonpath={.metadata.uid}"],
+                             capture_output=True, text=True).stdout
+        if uid and uid != old:
+            return
+        time.sleep(2)
+    sys.exit(f"{ref} was not made again within {timeout}s")
+
+
 def fresh_garage():
     """Replaces Garage's volume with an empty one, and sets the node up
     again: layout, access key, both buckets, the public one's website.
@@ -277,15 +294,8 @@ def fresh_garage():
     old = kubectl("get", "pvc", GARAGE_PVC, "-o", "jsonpath={.metadata.uid}")
     kubectl("delete", "pvc", GARAGE_PVC, "--wait=false")
     kubectl("delete", "pod", GARAGE_POD, "--wait=true")
-    deadline = time.time() + 600
-    while time.time() < deadline:
-        claim = subprocess.run([KUBECTL, "-n", NAMESPACE, "get", "pvc", GARAGE_PVC, "-o",
-                                "jsonpath={.metadata.uid}"], capture_output=True, text=True).stdout
-        if claim and claim != old:
-            break
-        time.sleep(5)
-    else:
-        sys.exit(f"{GARAGE_PVC} was not made again within 600s")
+    wait_for_new(f"pvc/{GARAGE_PVC}", old)
+    wait_for_new(f"pod/{GARAGE_POD}", None)
     kubectl("wait", "--for=condition=Ready", f"pod/{GARAGE_POD}", "--timeout=600s")
 
     # The hook's own Job, run again under another name. Without Argo CD's

@@ -16,10 +16,11 @@ repos:
         stages: [commit-msg]
         args: [
             --scopes,
-            # The thirteen modules of the catalogue, then the shared packages.
+            # The thirteen modules of the catalogue, the shared packages, then
+            # loadtest/.
             # Extend this when a module lands; see docs/design/index.md.
             # yamllint disable-line
-            "auth,users,video,transcode,playback,engagement,comments,playlists,search,feed,notifications,analytics,recommendations,config,fs,models,monolith,cache,key-replacer,jwt,schemas,telemetry,utils,bus,outbox,pg,blob,authn,migrate,contracts,rpc,service,gateway",
+            "auth,users,video,transcode,playback,engagement,comments,playlists,search,feed,notifications,analytics,recommendations,config,fs,models,monolith,cache,key-replacer,jwt,schemas,telemetry,utils,bus,outbox,pg,blob,authn,migrate,contracts,rpc,service,gateway,loadtest",
             --strict,
             --verbose,
             build,
