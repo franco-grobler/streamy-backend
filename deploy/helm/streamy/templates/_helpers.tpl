@@ -264,6 +264,21 @@ The OpenTelemetry environment shared by every Streamy process. Called with
 {{- end }}
 
 {{/*
+GOMAXPROCS from the container's CPU request, rounded up (the downward API
+rounds a request up to the divisor), when global.goMaxProcsFromRequests is
+set. Called with the root context.
+*/}}
+{{- define "streamy.goMaxProcs.env" -}}
+{{- if .Values.global.goMaxProcsFromRequests }}
+- name: GOMAXPROCS
+  valueFrom:
+    resourceFieldRef:
+      resource: requests.cpu
+      divisor: "1"
+{{- end }}
+{{- end }}
+
+{{/*
 The monolith's configuration, as STREAMY_MONOLITH_* overrides of
 config/monolith.yaml. Shared by the Deployment and the migration Job, so the
 two can never disagree about which database they use.
@@ -277,6 +292,7 @@ two can never disagree about which database they use.
 - name: GOMEMLIMIT
   value: {{ . | quote }}
 {{- end }}
+{{- include "streamy.goMaxProcs.env" . }}
 - name: STREAMY_MONOLITH_SERVER_PORT
   value: {{ .Values.monolith.port | quote }}
 - name: STREAMY_MONOLITH_DATABASE_HOST
@@ -515,6 +531,7 @@ the Deployment and the migration Job. Called with
 - name: GOMEMLIMIT
   value: {{ . | quote }}
 {{- end }}
+{{- include "streamy.goMaxProcs.env" $root }}
 - name: STREAMY_SERVICE_SERVER_PORT
   value: "8080"
 - name: STREAMY_SERVICE_GRPC_PORT

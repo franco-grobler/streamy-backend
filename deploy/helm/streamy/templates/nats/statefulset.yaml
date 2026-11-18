@@ -57,10 +57,16 @@ spec:
           image: {{ include "streamy.image" (dict "root" . "image" $n.image) }}
           imagePullPolicy: {{ $n.image.pullPolicy }}
           args: ["--config", "/etc/nats/nats.conf"]
-          {{- with $n.goMemLimit }}
+          {{- $goMaxProcs := include "streamy.goMaxProcs.env" . }}
+          {{- if or $n.goMemLimit $goMaxProcs }}
           env:
+            {{- with $n.goMemLimit }}
             - name: GOMEMLIMIT
               value: {{ . | quote }}
+            {{- end }}
+            {{- with $goMaxProcs }}
+            {{- . | trim | nindent 12 }}
+            {{- end }}
           {{- end }}
           ports:
             - name: client

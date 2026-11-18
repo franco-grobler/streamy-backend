@@ -22,6 +22,13 @@ global:
   imagePullSecrets: []
   # -- Labels added to every resource.
   commonLabels: {}
+  # -- Give every Go process (the monolith, each service, the gateway and
+  # NATS) a GOMAXPROCS of its container's CPU request, rounded up, rather
+  # than Go's default of its CPU limit with a minimum of 2. One rule for both
+  # builds: a pod runs as many threads of Go code as the CPU it is billed
+  # for, and a service using a tenth of a core does not wake a second thread
+  # for each request. Migration Jobs get it too, at their own request.
+  goMaxProcsFromRequests: true
 
 # =============================================================================
 # The monolith build: every module in one process.

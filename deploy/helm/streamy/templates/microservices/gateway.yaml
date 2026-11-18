@@ -57,6 +57,9 @@ spec:
             - name: GOMEMLIMIT
               value: {{ . | quote }}
             {{- end }}
+            {{- with include "streamy.goMaxProcs.env" . }}
+            {{- . | trim | nindent 12 }}
+            {{- end }}
             - name: STREAMY_GATEWAY_SERVER_PORT
               value: {{ $g.port | quote }}
             - name: STREAMY_GATEWAY_TRANSPORT_MAXIDLECONNSPERHOST
