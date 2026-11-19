@@ -13,6 +13,14 @@
 # -- The build to deploy: `monolith`, or `microservices`.
 mode: monolith
 
+# -- A Service named `<release>-api` in front of whichever build is deployed:
+# the monolith's pods, or the micro-services build's gateway. A route or
+# ingress pointed at it keeps working when `mode` changes, so switching
+# between the builds is one value.
+apiService:
+  enabled: true
+  port: 8080
+
 # -- Overrides for the generated resource names.
 nameOverride: ""
 fullnameOverride: ""

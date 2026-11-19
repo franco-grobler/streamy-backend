@@ -166,6 +166,28 @@ The catalogue the scenarios browse, watch and engage with is every public
 video at the start of the run, sorted by title (`lib/catalog.js`), so the
 same videos take the same share of the load in both builds.
 
+### A series
+
+The thesis compares the builds over a series of levels runs, five of each,
+run back to back on one commit with nothing changed between them.
+`series.sh` runs one unattended on the load generator, with the builds
+interleaved (`ORDER`, by default `m s s m m s s m m s`) so that neither
+always follows the other and the time of day does not line up with the
+build. For each run it switches the Argo CD Application's `mode`, waits
+until the switch is synced and every pod is ready, resets, checks that every
+pod publishes the same signing keys, seeds, snapshots the start data and
+compares it with the series' reference (`data.py compare`), runs the levels
+profile, and snapshots again. It stops at the first failure; `FROM` resumes
+it at a later run.
+
+```sh
+BASE_URL=https://streamy.example/api ./series.sh thesis-1 -e LEVELS=40,80,120,160,200,240,280,320
+```
+
+The analysis judges the series as a whole (Analysis, below): each run is
+valid or not, by rules set before the data exists, and the levels are
+judged over the valid runs together.
+
 ## Settings
 
 All are environment variables (`k6 run -e NAME=value`, or `env:` in the
@@ -183,6 +205,7 @@ in-cluster chart).
 | `LEVEL_RAMP`, `LEVEL_HOLD`  | `3m`, `15m`              | Ramp to and hold of each level                                      |
 | `WARMUP`                    | `5m`                     | Start of each hold that analysis leaves out                         |
 | `MAX_VUS_FACTOR`            | 20                       | Times its at-rest length an iteration may take before k6 drops one  |
+| `LOG_FAILURES`              | unset                    | Set to 1 to log every failed check with its status and body (series.sh does for seeds) |
 | `WATCH_SECONDS`             | 12 (smoke), 120          | How long a `watch` viewer watches                                   |
 | `HEARTBEAT_INTERVAL`        | server's suggestion      | Seconds between a viewer's heartbeats                               |
 | `THINK_TIME`                | 0.2 (smoke), 1           | Mean pause between actions; 0 for raw throughput                    |
@@ -310,4 +333,19 @@ python3 analysis/export_runs.py results out/services services-levels-1
 python3 analysis/crossover.py out out/monolith/levels.csv out/services/levels.csv
 
 python3 -m unittest discover -s analysis    # the analysis's own tests
+```
+
+For a series (A series, above), export every run of both builds at once.
+Each gets a verdict in `validity.csv`; an invalid run is run again, not
+left out. Over each build's valid runs, `pooled_levels.csv` judges every
+level on all their steady requests pooled, and gives the median and
+quartiles across runs of cost, CPU and the rate achieved;
+`pooled_endpoints.csv` does the same per endpoint. `crossover.py --pooled`
+then fits each build's line through its levels' medians, over the levels
+that met every budget pooled, and bootstraps whole runs for a 95% interval
+on the crossover:
+
+```sh
+python3 analysis/export_runs.py results out/thesis-1 $(cd results && ls thesis-1-*.args | sed 's/\.args$//')
+python3 analysis/crossover.py out/thesis-1 out/thesis-1/levels.csv --pooled out/thesis-1/pooled_levels.csv
 ```

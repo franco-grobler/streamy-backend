@@ -11,6 +11,10 @@ from the same data and their end states can be compared.
   data.py snapshot OUT.json      rows per table, bytes per database, objects
                                  and bytes per bucket, Valkey's keys and
                                  NATS's messages
+  data.py compare REF.json NEW.json
+                                 exit 1 if NEW holds other data than REF:
+                                 rows per table outside the bookkeeping, or
+                                 objects per bucket
 
 A levels run is then (loadtest/README.md, "Same data in every run"):
 
@@ -366,6 +370,23 @@ def domain_rows(snap):
     return {t: n for t, n in snap["tables"].items() if not BOOKKEEPING.search(t.split(".", 1)[1])}
 
 
+def differences(ref, snap):
+    """How snap's data differs from ref's: rows per table outside the
+    bookkeeping, and objects per bucket. Sizes in bytes are left out; a
+    database's size depends on its history, not only its rows."""
+    out = []
+    a, b = domain_rows(ref), domain_rows(snap)
+    for t in sorted(set(a) | set(b)):
+        if a.get(t) != b.get(t):
+            out.append(f"{t}: {a.get(t)} rows, now {b.get(t)}")
+    ba, bb = ref.get("buckets", {}), snap.get("buckets", {})
+    for k in sorted(set(ba) | set(bb)):
+        na, nb = (ba.get(k) or {}).get("objects"), (bb.get(k) or {}).get("objects")
+        if na != nb:
+            out.append(f"bucket {k}: {na} objects, now {nb}")
+    return out
+
+
 def active_databases():
     """The deployed build's databases: the monolith's one, or a database per
     service. The other build's stay on the shared server, but are not its
@@ -420,9 +441,17 @@ def settle(quiet=60, timeout=1800, step=15):
 
 
 def main(argv):
-    if not argv or argv[0] not in ("reset", "settle", "snapshot"):
+    if not argv or argv[0] not in ("reset", "settle", "snapshot", "compare"):
         sys.exit(__doc__)
-    if argv[0] == "reset":
+    if argv[0] == "compare":
+        if len(argv) != 3:
+            sys.exit(__doc__)
+        with open(argv[1]) as f, open(argv[2]) as g:
+            diff = differences(json.load(f), json.load(g))
+        for line in diff:
+            print(line, file=sys.stderr)
+        sys.exit(1 if diff else 0)
+    elif argv[0] == "reset":
         reset()
     elif argv[0] == "settle":
         settle()

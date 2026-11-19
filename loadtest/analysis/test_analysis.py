@@ -381,5 +381,113 @@ class Crossover(unittest.TestCase):
             self.assertFalse(os.path.exists(os.path.join(d, "x.csv")))
 
 
+class Validity(unittest.TestCase):
+    def test_a_clean_run_is_valid(self):
+        self.assertEqual(ex.validity(0, 0, {40.0: 0.0, 80.0: 0.005}), [])
+
+    def test_every_reason_is_reported(self):
+        jwks = ({"keys": [{"kid": "a"}]}, {"keys": [{"kid": "a"}, {"kid": "b"}]})
+        reasons = ex.validity(1, 2, {320.0: ex.DROP_BUDGET}, jwks, {"failed": "content seed"},
+                              ["video.videos: 1000 rows, now 999"])
+        self.assertEqual(len(reasons), 6)
+        self.assertIn("level 320 dropped", reasons[2])
+
+    def test_key_sets_in_another_order_are_the_same(self):
+        jwks = ({"keys": [{"kid": "a"}, {"kid": "b"}]}, {"keys": [{"kid": "b"}, {"kid": "a"}]})
+        self.assertEqual(ex.validity(0, 0, {}, jwks), [])
+
+    def test_start_data_differences(self):
+        import data
+        ref = {"tables": {"video.videos": 1000, "video.outbox": 3}, "buckets": {"streamy": {"objects": 9}}}
+        same = {"tables": {"video.videos": 1000, "video.outbox": 7}, "buckets": {"streamy": {"objects": 9}}}
+        other = {"tables": {"video.videos": 999}, "buckets": {"streamy": {"objects": 8}}}
+        self.assertEqual(data.differences(ref, same), [], "bookkeeping tables are not compared")
+        self.assertEqual(len(data.differences(ref, other)), 2)
+
+
+class Pooling(unittest.TestCase):
+    budgets = {"GET /x": [("p(95)", 100.0)]}
+
+    def run_level(self, durations, cost, failed=0, dropped=0):
+        lv = {"requests": len(durations), "failed": failed, "iterations": len(durations),
+              "dropped": dropped, "samples": {("http_req_duration", "GET /x"): durations},
+              "trends": {("http_req_duration", "GET /x"): ex.trend(durations)}}
+        return {"lv": lv, "cost": cost, "cpu_used": 1.0, "cpu_requested": 2.0, "achieved": 40.0}
+
+    def test_budgets_are_judged_on_pooled_requests(self):
+        # One run alone misses p95 < 100 ms; pooled with four clean runs, the
+        # level meets it.
+        clean = [self.run_level([10.0] * 50, 1.0) for _ in range(4)]
+        slow = self.run_level([10.0] * 40 + [500.0] * 10, 1.2)
+        self.assertFalse(ex.pool([slow], self.budgets)["ok"])
+        p = ex.pool(clean + [slow], self.budgets)
+        self.assertTrue(p["ok"])
+        self.assertEqual(p["requests"], 250)
+        self.assertEqual(p["cost"], (1.0, 1.0, 1.0))
+        self.assertEqual(len(p["per_run"]["GET /x"]), 5)
+
+    def test_pooled_drops_miss_the_budget(self):
+        p = ex.pool([self.run_level([10.0] * 199, 1.0, dropped=1)], self.budgets)
+        self.assertTrue(p["ok"], "1 of 200 scheduled is under 1%")
+        p = ex.pool([self.run_level([10.0] * 198, 1.0, dropped=2)], self.budgets)
+        self.assertFalse(p["ok"])
+
+    def test_spread(self):
+        self.assertEqual(ex.spread([1, 2, 3, 4, 5]), (2, 3, 4))
+
+
+class Series(unittest.TestCase):
+    @staticmethod
+    def rows(arch, run, fixed, marginal, noise=0.0):
+        return [{"Run": run, "Architecture": arch, "Level (req/s)": str(lv),
+                 crossover.RATE: str(lv), crossover.COST: str(fixed + marginal * lv + noise)}
+                for lv in (40, 80, 120, 160)]
+
+    @staticmethod
+    def pooled(arch, runs, met=(40, 80, 120, 160)):
+        return [{"Architecture": arch, "Level (req/s)": str(lv), "Run IDs": " ".join(runs),
+                 "Budgets met": "yes" if lv in met else "no",
+                 "Cost (USD/h) median": "1"} for lv in (40, 80, 120, 160)]
+
+    def series(self, noise):
+        rows, pooled = [], []
+        for arch, fixed, marginal in (("monolith", 0.25, 0.0036), ("microservices", 0.45, 0.0030)):
+            runs = [f"{arch}-{i}" for i in range(5)]
+            for i, run in enumerate(runs):
+                rows += self.rows(arch, run, fixed, marginal, noise * (i - 2))
+            pooled += self.pooled(arch, runs)
+        return rows, pooled
+
+    def test_crossover_with_an_interval(self):
+        rows, pooled = self.series(noise=0.01)
+        with redirect_stderr(io.StringIO()):
+            fits, crossovers, compare = crossover.analyse_series(rows, pooled, draws=500)
+        self.assertEqual({f["Runs"] for f in fits}, {5})
+        c = crossovers[0]
+        # (0.45 - 0.25) / (0.0036 - 0.0030)
+        self.assertAlmostEqual(c["Crossover (req/s)"], 333.33, places=1)
+        self.assertLessEqual(c["95% interval from (req/s)"], c["Bootstrap median (req/s)"])
+        self.assertLessEqual(c["Bootstrap median (req/s)"], c["95% interval to (req/s)"])
+        self.assertEqual(len(compare), 4)
+
+    def test_without_noise_the_interval_is_a_point(self):
+        rows, pooled = self.series(noise=0.0)
+        _, crossovers, _ = crossover.analyse_series(rows, pooled, draws=200)
+        c = crossovers[0]
+        self.assertAlmostEqual(c["95% interval from (req/s)"], c["95% interval to (req/s)"])
+
+    def test_invalid_runs_and_missed_levels_are_left_out(self):
+        rows = self.rows("monolith", "good", 0.25, 0.0036) + self.rows("monolith", "bad", 9, 9)
+        pooled = self.pooled("monolith", ["good"], met=(40, 80))
+        points = crossover.series_points(rows, pooled)
+        self.assertEqual(set(points["monolith"]), {"good"})
+        self.assertEqual(set(points["monolith"]["good"]), {40.0, 80.0})
+
+    def test_arguments(self):
+        paths, opts = crossover.parse_args(["out", "a.csv", "--pooled", "p.csv", "--draws", "50"])
+        self.assertEqual(paths, ["out", "a.csv"])
+        self.assertEqual((opts["pooled"], opts["draws"], opts["seed"]), ("p.csv", 50, 1))
+
+
 if __name__ == "__main__":
     unittest.main()

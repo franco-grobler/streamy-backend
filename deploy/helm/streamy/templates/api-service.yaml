@@ -1,0 +1,20 @@
+{{- if .Values.apiService.enabled }}
+{{- $component := ternary "monolith" "gateway" (eq .Values.mode "monolith") }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "streamy.componentName" (dict "root" . "component" "api") }}
+  labels:
+    {{- include "streamy.labels" (dict "root" . "component" "api") | nindent 4 }}
+spec:
+  type: ClusterIP
+  # The deployed build's entry point, so a route to this Service survives a
+  # switch of mode.
+  selector:
+    {{- include "streamy.selectorLabels" (dict "root" . "component" $component) | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.apiService.port }}
+      targetPort: http
+      protocol: TCP
+{{- end }}

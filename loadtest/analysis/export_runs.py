@@ -10,6 +10,13 @@ For each run ID, reads from RESULTS_DIR what loadtest/run.sh saved:
   <id>.start, <id>.end, <id>.args   UTC times and the k6 -e settings
   <id>.data-start.json, <id>.data-end.json
                  data.py's snapshots around the run (optional)
+  <id>.jwks-start.json, <id>.jwks-end.json
+                 the key set auth published before and after the run
+                 (optional; series.sh saves them)
+  <id>.prep.json what series.sh's preparation found (optional)
+  reference.data-start.json
+                 the start data every run must match (optional;
+                 REFERENCE_SNAPSHOT names another file)
 
 and queries two Prometheus servers: the release's own, which k6 writes to
 (request counts) and which scrapes Garage (S3 requests), and the cluster's
@@ -36,6 +43,21 @@ Writes to OUT_DIR:
   level_endpoints.csv PROFILE=levels: latency per endpoint and level, against
                       its budget in profiles.js
   timeseries/<id>.csv every 15 s, for plots
+  validity.csv        one verdict per run, valid or not, with the reasons
+                      (see "Validity" below)
+  pooled_levels.csv   PROFILE=levels, per architecture and level, over its
+                      valid runs: budgets judged on every run's steady
+                      requests pooled, and the median and quartiles across
+                      runs of cost, CPU and the rate achieved
+  pooled_endpoints.csv
+                      the same per endpoint: pooled percentiles, and the
+                      median and quartiles of each run's p95 and p99
+
+Validity: a run is invalid, to be run again rather than left out quietly,
+when etcd changed leader, a container of the system under test restarted
+(an OOM kill among them), a level dropped DROP_BUDGET or more of its
+iterations, the signing keys rotated during it, its preparation failed, or
+its start data differs from the reference.
 
 Usage: export_runs.py RESULTS_DIR OUT_DIR RUN_ID [RUN_ID ...]
 
@@ -62,6 +84,9 @@ import subprocess
 import sys
 import urllib.parse
 import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+from data import differences  # noqa: E402  loadtest/data.py, beside this directory
 
 ENV = os.environ.get
 STREAMY_PROM = ENV("STREAMY_PROMETHEUS", "https://streamy-prometheus.apps.lab.bamboo.grobler.fyi")
@@ -254,7 +279,8 @@ def read_raw(path):
                 lv["dropped"] += n
                 break
     return ({k: trend(v) for k, v in whole.items()},
-            {rps: dict(lv, trends={k: trend(v) for k, v in lv["trends"].items()})
+            {rps: dict(lv, trends={k: trend(v) for k, v in lv["trends"].items()},
+                       samples=lv["trends"])
              for rps, lv in levels.items()})
 
 
@@ -275,6 +301,68 @@ def judge(endpoints, budgets, failed_ratio, dropped_ratio=0.0):
     if dropped_ratio >= DROP_BUDGET:
         missed.append(f"dropped {100 * dropped_ratio:.2f}%>={100 * DROP_BUDGET:.0f}%")
     return not missed, missed
+
+
+def key_ids(jwks):
+    """The key IDs in a JWKS document."""
+    return sorted(k.get("kid", "") for k in (jwks or {}).get("keys", []))
+
+
+def validity(leader_changes, restarts, dropped, jwks=(None, None), prep=None, data_diff=()):
+    """Why a run is invalid, or nothing when it is valid. dropped is each
+    level's share of iterations dropped; jwks the key sets before and after
+    the run; prep what series.sh's preparation found; data_diff how its
+    start data differs from the reference."""
+    reasons = []
+    if leader_changes:
+        reasons.append(f"etcd changed leader {leader_changes} time(s)")
+    if restarts:
+        reasons.append(f"{restarts} container restart(s) in the system under test")
+    for rps in sorted(dropped):
+        if dropped[rps] >= DROP_BUDGET:
+            reasons.append(f"level {rps:g} dropped {100 * dropped[rps]:.2f}% of its iterations")
+    before, after = jwks
+    if before is not None and after is not None and key_ids(before) != key_ids(after):
+        reasons.append("the signing keys rotated during the run")
+    if prep is not None and prep.get("failed"):
+        reasons.append(f"preparation failed: {prep['failed']}")
+    if data_diff:
+        reasons.append(f"start data differs from the reference ({len(data_diff)}): "
+                       + "; ".join(data_diff[:3]))
+    return reasons
+
+
+def spread(values):
+    """Median and quartiles of a run-to-run spread: (q1, median, q3)."""
+    v = sorted(values)
+    return quantile(v, 0.25), quantile(v, 0.5), quantile(v, 0.75)
+
+
+def pool(runs, budgets):
+    """One architecture's level over its valid runs. runs holds, per run,
+    read_raw's level plus the run's cost, CPU and achieved rate. Budgets are
+    judged on every run's steady requests pooled: one verdict per level, far
+    steadier near a budget than any single run's."""
+    requests = sum(r["lv"]["requests"] for r in runs)
+    failed = sum(r["lv"]["failed"] for r in runs)
+    iterations = sum(r["lv"]["iterations"] for r in runs)
+    dropped = sum(r["lv"]["dropped"] for r in runs)
+    samples = {}
+    per_run = {}
+    for r in runs:
+        for (metric, name), values in r["lv"]["samples"].items():
+            if metric != "http_req_duration":
+                continue
+            samples.setdefault(name, []).extend(values)
+            t = r["lv"]["trends"][(metric, name)]
+            per_run.setdefault(name, []).append(t)
+    endpoints = {name: trend(v) for name, v in samples.items()}
+    failed_ratio = failed / requests if requests else 0.0
+    dropped_ratio = dropped / (iterations + dropped) if iterations + dropped else 0.0
+    ok, missed = judge(endpoints, budgets, failed_ratio, dropped_ratio)
+    return {"ok": ok, "missed": missed, "requests": requests, "failed_ratio": failed_ratio,
+            "dropped_ratio": dropped_ratio, "endpoints": endpoints, "per_run": per_run,
+            **{k: spread([r[k] for r in runs]) for k in ("cost", "cpu_used", "cpu_requested", "achieved")}}
 
 
 def cost_per_hour(cpu_cores, mem_gib):
@@ -665,7 +753,12 @@ def write(path, rows):
 def export(results, out, runs):
     budgets = parse_budgets(read(PROFILES_JS))
     tables = {k: [] for k in ("runs", "endpoints", "live_store", "resources", "noise",
-                              "levels", "level_endpoints", "components", "data")}
+                              "levels", "level_endpoints", "components", "data", "validity",
+                              "pooled_levels", "pooled_endpoints")}
+    # Each architecture's levels, from its valid runs only.
+    pooled = {}
+    reference = read(ENV("REFERENCE_SNAPSHOT", f"{results}/reference.data-start.json"), None)
+    reference = json.loads(reference) if reference else None
     raw = {k: [] for k in ("pod_requests", "pod_network", "volumes", "ingress", "s3_requests",
                            "client")}
     os.makedirs(f"{out}/timeseries", exist_ok=True)
@@ -763,9 +856,10 @@ def export(results, out, runs):
         def busy(inst):
             return scalar(cq(f'max_over_time((1 - avg(rate(node_cpu_seconds_total{{instance="{inst}",'
                              f'mode="idle"}}[1m])))[{win}:30s])'))
+        leaders = round(scalar(cq(f"sum(increase(etcd_server_leader_changes_seen_total[{win}]))")))
         tables["noise"].append({
             "Run": run,
-            "etcd leader changes": int(scalar(cq(f"sum(increase(etcd_server_leader_changes_seen_total[{win}]))"))),
+            "etcd leader changes": leaders,
             "Router softirq max (core)": f'{scalar(cq(f"max(max_over_time(rate(node_cpu_seconds_total{{instance=\"router\",mode=\"softirq\"}}[1m])[{win}:30s]))")):.2f}',
             "mike CPU max (%)": f"{100 * busy('mike'):.0f}",
             "norm CPU max (%)": f"{100 * busy('norm'):.0f}",
@@ -781,6 +875,7 @@ def export(results, out, runs):
         # steady window, so they divide by its length from the schedule; the
         # span of their timestamps runs on by the last iterations' length.
         steady = duration_s(s["LEVEL_HOLD"]) - min(duration_s(s["WARMUP"]), duration_s(s["LEVEL_HOLD"]))
+        run_levels = {}
         for rps in sorted(levels):
             lv = levels[rps]
             span = max(1, int(steady))
@@ -814,6 +909,9 @@ def export(results, out, runs):
                                   "Sent (bytes)": f'{lv["sent"]:.0f}', "Received (bytes)": f'{lv["received"]:.0f}',
                                   "New connections": lv["connections"], "Object store (bytes)": f"{stored:.0f}"})
             cost = sum(totals.values())
+            run_levels[rps] = {"run": run, "lv": lv, "cost": cost, "cpu_used": r["cpu_used"],
+                               "cpu_requested": r["cpu_requested"], "achieved": achieved,
+                               "dropped_ratio": dropped_ratio}
             hb = endpoints.get(HEARTBEAT)
             tables["levels"].append({
                 "Run": run, "Architecture": s["ARCHITECTURE"], "Level (req/s)": f"{rps:g}",
@@ -869,7 +967,50 @@ def export(results, out, runs):
                             "yes" if all(m[st] < lim for st, lim in limits) else "no"),
                 })
 
+        restarts = round(scalar(cq(
+            f'sum(increase(kube_pod_container_status_restarts_total{{namespace="{NAMESPACE}",'
+            f'pod!~"{EXCLUDE}"}}[{win}]))')))
+        jwks = tuple(json.loads(read(f"{results}/{run}.jwks-{w}.json", "null")) for w in ("start", "end"))
+        prep = json.loads(read(f"{results}/{run}.prep.json", "null"))
+        data_diff = differences(reference, before) if reference and before else []
+        reasons = validity(leaders, restarts, {rps: v["dropped_ratio"] for rps, v in run_levels.items()},
+                           jwks, prep, data_diff)
+        tables["validity"].append({"Run": run, "Architecture": s["ARCHITECTURE"],
+                                   "Valid": "no" if reasons else "yes", "Reasons": "; ".join(reasons),
+                                   "Start data checked": "yes" if reference and before else "no",
+                                   "Keys checked": "yes" if None not in jwks else "no"})
+        if not reasons:
+            for rps, v in run_levels.items():
+                pooled.setdefault((s["ARCHITECTURE"], rps), []).append(v)
+
         timeseries(out, run, start, end, t0, sel)
+
+    for (arch, rps), runs in sorted(pooled.items()):
+        p = pool(runs, budgets)
+        key = {"Architecture": arch, "Level (req/s)": f"{rps:g}", "Runs": len(runs),
+               "Run IDs": " ".join(r["run"] for r in runs)}
+        tables["pooled_levels"].append({
+            **key, "Requests": p["requests"], "Failed (%)": f'{100 * p["failed_ratio"]:.3f}',
+            "Dropped (%)": f'{100 * p["dropped_ratio"]:.3f}',
+            "Budgets met": "yes" if p["ok"] else "no", "Budgets missed": "; ".join(p["missed"]),
+            **{f"{label} {q}": f"{v:.{digits}f}"
+               for k, label, digits in (("achieved", "Achieved (req/s)", 1), ("cost", "Cost (USD/h)", 4),
+                                        ("cpu_used", "CPU used (cores)", 2),
+                                        ("cpu_requested", "CPU requested (cores)", 2))
+               for q, v in zip(("Q1", "median", "Q3"), p[k])},
+        })
+        for name in sorted(p["endpoints"]):
+            m, limits = p["endpoints"][name], budgets.get(name, [])
+            row = {**key, "Endpoint": name, "Requests": m["count"], "p50 (ms)": ms(m["med"]),
+                   "p95 (ms)": ms(m["p(95)"]), "p99 (ms)": ms(m["p(99)"]),
+                   "Budget": ", ".join(f"{st}<{lim:g}" for st, lim in limits),
+                   "Met": ("" if not limits or m["count"] < MIN_SAMPLES else
+                           "yes" if all(m[st] < lim for st, lim in limits) else "no")}
+            for st in ("p(95)", "p(99)"):
+                q1, med, q3 = spread([t[st] for t in p["per_run"][name]])
+                row.update({f"Run {st} Q1 (ms)": ms(q1), f"Run {st} median (ms)": ms(med),
+                            f"Run {st} Q3 (ms)": ms(q3)})
+            tables["pooled_endpoints"].append(row)
 
     for name, rows in tables.items():
         write(f"{out}/{name}.csv", rows)
