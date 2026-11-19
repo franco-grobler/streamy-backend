@@ -7,6 +7,7 @@ import (
 	"crypto/x509"
 	"encoding/pem"
 	"testing"
+	"time"
 
 	"github.com/spf13/afero"
 	"github.com/stretchr/testify/assert"
@@ -88,4 +89,25 @@ func TestRemoveOldKeysWithFewerKeysThanKept(t *testing.T) {
 	keys, err := GetPrivateKeys(fileSystem, keyDir)
 	require.NoError(t, err)
 	assert.Len(t, *keys, 1, "the only key must survive")
+}
+
+func TestNewestKeyWrittenWithoutKeys(t *testing.T) {
+	fileSystem := newMemoryFS(t)
+
+	_, ok := NewestKeyWritten(fileSystem, keyDir)
+	assert.False(t, ok)
+}
+
+func TestGetKeysCarriesWriteTimes(t *testing.T) {
+	fileSystem := newMemoryFS(t)
+	require.NoError(t, WritePrivateKey(fileSystem, keyDir))
+
+	keys, err := GetKeys(fileSystem, keyDir)
+	require.NoError(t, err)
+	require.Len(t, keys, 1)
+
+	written, ok := NewestKeyWritten(fileSystem, keyDir)
+	require.True(t, ok)
+	assert.Equal(t, written, keys[0].Written)
+	assert.WithinDuration(t, time.Now(), written, time.Minute)
 }

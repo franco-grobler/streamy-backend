@@ -18,6 +18,20 @@ import (
 
 const interval = 12 * time.Hour
 
+// retryInterval is how soon a failed rotation is tried again.
+const retryInterval = time.Minute
+
+// untilDue returns how long until the newest key in keyPath is interval old,
+// and zero when it already is or there is no key.
+func untilDue(fileSystem fs.FileSystem, keyPath string, now time.Time) time.Duration {
+	written, ok := keyreplacer.NewestKeyWritten(fileSystem, keyPath)
+	if !ok {
+		return 0
+	}
+
+	return max(written.Add(interval).Sub(now), 0)
+}
+
 // runPeriodicTask creates a new private key, reporting whether it did.
 func runPeriodicTask(fileSystem fs.FileSystem) error {
 	config := auth.GetConfig()
@@ -27,12 +41,11 @@ func runPeriodicTask(fileSystem fs.FileSystem) error {
 	if err != nil {
 		auth.Logger.Error("Failed to write key pair", "error", err)
 		return err
-	} else {
-		auth.Logger.Info(
-			"Key pair written successfully",
-			"directory", keyPath,
-		)
 	}
+	auth.Logger.Info(
+		"Key pair written successfully",
+		"directory", keyPath,
+	)
 
 	keep := 3
 	if err := keyreplacer.RemoveOldKeys(
@@ -87,17 +100,23 @@ func main() {
 	srvErr := make(chan error, 1)
 
 	go func() {
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop() // Ensure the ticker is stopped when the goroutine exits
+		keyPath := auth.GetConfig().Jwt.Secrets.Directory
 
-		// Write a key immediately, so a fresh deployment is not left without
-		// one until the first tick.
-		_ = runPeriodicTask(fileSystem) // Logged; the next cycle retries.
+		// Rotate when the newest key is due, not whenever the replacer starts:
+		// a restart, such as on every upgrade, would otherwise push out a key
+		// that the API's processes have not loaded yet. A fresh deployment
+		// has no key, so it writes one at once.
+		timer := time.NewTimer(untilDue(fileSystem, keyPath, time.Now()))
+		defer timer.Stop()
 
 		for {
 			select {
-			case <-ticker.C:
-				_ = runPeriodicTask(fileSystem) // Logged; the next cycle retries.
+			case <-timer.C:
+				if err := runPeriodicTask(fileSystem); err != nil {
+					timer.Reset(retryInterval) // Logged; retried soon.
+					continue
+				}
+				timer.Reset(untilDue(fileSystem, keyPath, time.Now()))
 			case <-ctx.Done(): // Listen for the context cancellation signal
 				return
 			}

@@ -95,7 +95,13 @@ The chart answers that with **one shared volume and one writer**:
   replacer is its only writer: a single-replica Deployment with the `Recreate`
   strategy, so even an upgrade never runs two of them.
 - Every monolith replica mounts it read-only, and re-reads it periodically, so a
-  rotated key reaches every replica without a restart.
+  rotated key reaches every replica without a restart. A new key only signs
+  once it is an hour old, by when every replica (and, through the JWKS, every
+  service) has loaded it; a replica that signed with it sooner would make tokens
+  the others reject.
+- The replacer rotates when the newest key is twelve hours old, not whenever it
+  starts, so restarting it (on an upgrade, or a switch between the builds) adds
+  no key.
 - Each monolith pod has a `wait-for-signing-key` init container that blocks
   until a key exists (up to `auth.keys.waitTimeoutSeconds`). On a fresh install
   the replacer writes the first key within seconds of starting, so this only

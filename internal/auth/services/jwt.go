@@ -16,6 +16,12 @@ var (
 	_ jwt.ClientJwtService = (*JwtService)(nil)
 )
 
+// signingDelay is how long a new key waits before it signs. Every holder of
+// the key set learns of a new key within the auth module's reload interval
+// (30 minutes), plus a JWKS refresh (5 minutes) for a micro-service; a key
+// that signed sooner would make tokens that some of them reject.
+const signingDelay = time.Hour
+
 // JwtService signs and verifies tokens using the ECDSA keys maintained by the
 // key replacer. Keys are held in memory and can be reloaded while running, so
 // a rotation does not require a restart.
@@ -31,6 +37,7 @@ type JwtService struct {
 
 	// mutex guards the fields below, which Reload replaces wholesale.
 	mutex       sync.RWMutex
+	keyring     []keyreplacer.Key
 	privateKeys *[]ecdsa.PrivateKey
 	keyFunc     jwt.Keyfunc
 }
@@ -57,19 +64,25 @@ func NewJwtService() (*JwtService, error) {
 // Reload re-reads the signing keys from disk, picking up any rotation
 // performed by the key replacer.
 func (j *JwtService) Reload() error {
-	privateKeys, err := keyreplacer.GetPrivateKeys(j.fileSystem, j.keyPath)
+	keys, err := keyreplacer.GetKeys(j.fileSystem, j.keyPath)
 	if err != nil {
 		return err
 	}
 
-	keyFunc, err := jwt.NewKeyfunc(privateKeys)
+	privateKeys := make([]ecdsa.PrivateKey, len(keys))
+	for i, key := range keys {
+		privateKeys[i] = key.PrivateKey
+	}
+
+	keyFunc, err := jwt.NewKeyfunc(&privateKeys)
 	if err != nil {
 		return err
 	}
 
 	j.mutex.Lock()
 	defer j.mutex.Unlock()
-	j.privateKeys = privateKeys
+	j.keyring = keys
+	j.privateKeys = &privateKeys
 	j.keyFunc = keyFunc
 
 	return nil
@@ -83,14 +96,31 @@ func (j *JwtService) keys() (*[]ecdsa.PrivateKey, jwt.Keyfunc) {
 	return j.privateKeys, j.keyFunc
 }
 
-// signingKey returns the key new tokens are signed with. GetPrivateKeys orders
-// keys newest first, so the freshest key always signs.
+// signingKey returns the key new tokens are signed with.
 func (j *JwtService) signingKey() (*ecdsa.PrivateKey, error) {
-	privateKeys, _ := j.keys()
-	if privateKeys == nil || len(*privateKeys) == 0 {
+	j.mutex.RLock()
+	keys := j.keyring
+	j.mutex.RUnlock()
+
+	return pickSigningKey(keys, time.Now())
+}
+
+// pickSigningKey chooses the newest key that is at least signingDelay old, so
+// that every process verifying tokens holds it by now. GetKeys orders keys
+// newest first. When every key is younger, as on a fresh deployment, the
+// oldest signs: it is the one most likely to be known everywhere.
+func pickSigningKey(keys []keyreplacer.Key, now time.Time) (*ecdsa.PrivateKey, error) {
+	if len(keys) == 0 {
 		return nil, jwt.ErrNoKeys
 	}
-	return &(*privateKeys)[0], nil
+
+	for i := range keys {
+		if now.Sub(keys[i].Written) >= signingDelay {
+			return &keys[i].PrivateKey, nil
+		}
+	}
+
+	return &keys[len(keys)-1].PrivateKey, nil
 }
 
 // KeySet implements jwt.ClientJwtService.

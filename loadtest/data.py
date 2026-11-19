@@ -69,7 +69,7 @@ KEEP_QUALIFIED = {"video.categories"}
 # reported but not compared.
 BOOKKEEPING = re.compile(r"(^|_)(outbox|processed_events|jobs|index_state|credential_cleanups|"
                          r"object_deletions|deleted_videos|erased_accounts)$")
-# The pods holding no data of their own, restarted after a reset so that no
+# The pods holding no data of their own, replaced after a reset so that no
 # cache outlives the data it was built from.
 STATELESS = re.compile(rf"{RELEASE}-(monolith|gateway|auth|users|video|transcode|playback|engagement|"
                        r"comments|playlists|search|feed|notifications|analytics|recommendations)$")
@@ -231,7 +231,7 @@ def reset():
         doomed = [t for t in tables(db) if not kept(t)]
         if doomed:
             quoted = ", ".join(".".join(f'"{p}"' for p in t.split(".", 1)) for t in doomed)
-            psql(db, f"truncate {quoted} restart identity cascade;")
+            truncate(db, quoted)
         print(f"{db}: emptied {len(doomed)} tables", file=sys.stderr)
 
     fresh_garage()
@@ -254,18 +254,63 @@ def reset():
 
     deployments = [d.split("/", 1)[1] for d in kubectl("get", "deploy", "-o", "name").split()]
     restart = [d for d in deployments if STATELESS.fullmatch(d)]
-    for d in restart:
-        kubectl("rollout", "restart", f"deploy/{d}")
-    for d in restart:
-        kubectl("rollout", "status", f"deploy/{d}", "--timeout=600s")
-    print(f"restarted {', '.join(restart)}", file=sys.stderr)
+    replace_pods(restart)
+    print(f"replaced the pods of {', '.join(restart)}", file=sys.stderr)
 
-    # A rollout is done once the new pods are ready, but the Gateway still
-    # sends to the old ones until it sees them go: the seed's first
-    # registration, a second after a reset, reached one and failed, and the
-    # seed came out an account short.
+    # The new pods are ready, but the Gateway still sends to the old ones
+    # until it sees them go: the seed's first registration, a second after a
+    # reset, reached one and failed, and the seed came out an account short.
     print(f"waiting {DRAIN_SECONDS}s for the old pods to leave the Gateway", file=sys.stderr)
     time.sleep(DRAIN_SECONDS)
+
+
+def truncate(db, quoted, attempts=5):
+    """Empties the tables, retrying: the API is still running, and a
+    truncate waiting on its locks once failed a reset midway."""
+    for attempt in range(1, attempts + 1):
+        try:
+            psql(db, f"set lock_timeout = '10s'; truncate {quoted} restart identity cascade;")
+            return
+        except subprocess.CalledProcessError as e:
+            if attempt == attempts:
+                sys.exit(f"{db}: truncate failed {attempts} times: {e.stderr.strip()}")
+            print(f"{db}: truncate failed, retrying: {e.stderr.strip()}", file=sys.stderr)
+            time.sleep(5)
+
+
+def pods(deployment):
+    """The deployment's pods, as (name, ready) pairs."""
+    selector = json.loads(kubectl("get", "deploy", deployment, "-o", "jsonpath={.spec.selector.matchLabels}"))
+    items = json.loads(kubectl("get", "pod", "-l", ",".join(f"{k}={v}" for k, v in selector.items()),
+                               "-o", "json"))["items"]
+    return [(p["metadata"]["name"],
+             any(c["type"] == "Ready" and c["status"] == "True" for c in p["status"].get("conditions", [])))
+            for p in items if not p["metadata"].get("deletionTimestamp")]
+
+
+def replace_pods(deployments, timeout=600):
+    """Deletes every pod of the deployments, and waits until each has as many
+    ready pods as it wants, none of them the old ones.
+
+    Not with kubectl rollout restart: the annotation it puts on the pod
+    template is drift to Argo CD, whose self-heal takes it off again, and the
+    restart's ReplicaSet was back to no pods within a minute and a half, so
+    the old pods, and whatever they held in memory, lived on."""
+    old = {d: {name for name, _ in pods(d)} for d in deployments}
+    for d, names in old.items():
+        if names:
+            kubectl("delete", "pod", "--wait=false", *sorted(names))
+    deadline = time.time() + timeout
+    for d in deployments:
+        want = int(kubectl("get", "deploy", d, "-o", "jsonpath={.spec.replicas}") or 1)
+        while True:
+            now = pods(d)
+            if sum(ready for name, ready in now if name not in old[d]) >= want and \
+                    not any(name in old[d] for name, _ in now):
+                break
+            if time.time() > deadline:
+                sys.exit(f"{d}: new pods not ready within {timeout}s")
+            time.sleep(2)
 
 
 def wait_for_new(ref, old, timeout=600):

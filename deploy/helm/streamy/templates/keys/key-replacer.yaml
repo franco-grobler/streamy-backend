@@ -33,8 +33,9 @@ spec:
         - name: key-replacer
           image: {{ include "streamy.image" (dict "root" . "image" $kr.image) }}
           imagePullPolicy: {{ $kr.image.pullPolicy }}
-          # Writes a key at start-up, then rotates on its own schedule, keeping
-          # the newest three so tokens signed by a retired key stay verifiable.
+          # Writes a key at start-up when there is none or the newest is due,
+          # then rotates on its own schedule, keeping the newest three so tokens
+          # signed by a retired key stay verifiable.
           env:
             - name: POD_NAME
               valueFrom:

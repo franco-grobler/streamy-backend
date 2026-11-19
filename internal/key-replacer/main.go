@@ -75,11 +75,15 @@ func WritePrivateKey(fileSystem fs.FileSystem, keyPath string) error {
 	return nil
 }
 
-// GetPrivateKeys parses all pem files in the key path as ECDSA private keys.
-func GetPrivateKeys(
-	fileSystem fs.FileSystem,
-	keyPath string,
-) (*[]ecdsa.PrivateKey, error) {
+// Key is a private key and the time the replacer wrote it.
+type Key struct {
+	PrivateKey ecdsa.PrivateKey
+	Written    time.Time
+}
+
+// GetKeys parses all pem files in the key path as ECDSA private keys, newest
+// first, each with the time it was written.
+func GetKeys(fileSystem fs.FileSystem, keyPath string) ([]Key, error) {
 	files, err := listKeyFiles(fileSystem, keyPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list key files: %w", err)
@@ -88,7 +92,7 @@ func GetPrivateKeys(
 		return nil, fmt.Errorf("no key files found in directory: %s", keyPath)
 	}
 
-	privateKeys := make([]ecdsa.PrivateKey, 0, len(files))
+	keys := make([]Key, 0, len(files))
 	var readErrs error
 	for _, file := range files {
 		privateKey, err := readPrivateKeyFromFile(
@@ -101,14 +105,44 @@ func GetPrivateKeys(
 			readErrs = errors.Join(readErrs, err)
 			continue
 		}
-		privateKeys = append(privateKeys, privateKey)
+		keys = append(keys, Key{PrivateKey: privateKey, Written: file.ModTime()})
 	}
 
-	if len(privateKeys) == 0 {
+	if len(keys) == 0 {
 		return nil, fmt.Errorf("no readable key files in directory %s: %w", keyPath, readErrs)
 	}
 
+	return keys, nil
+}
+
+// GetPrivateKeys parses all pem files in the key path as ECDSA private keys,
+// newest first.
+func GetPrivateKeys(
+	fileSystem fs.FileSystem,
+	keyPath string,
+) (*[]ecdsa.PrivateKey, error) {
+	keys, err := GetKeys(fileSystem, keyPath)
+	if err != nil {
+		return nil, err
+	}
+
+	privateKeys := make([]ecdsa.PrivateKey, len(keys))
+	for i, key := range keys {
+		privateKeys[i] = key.PrivateKey
+	}
+
 	return &privateKeys, nil
+}
+
+// NewestKeyWritten returns when the newest key in the key path was written,
+// and false when there is none.
+func NewestKeyWritten(fileSystem fs.FileSystem, keyPath string) (time.Time, bool) {
+	files, err := listKeyFiles(fileSystem, keyPath)
+	if err != nil || len(files) == 0 {
+		return time.Time{}, false
+	}
+
+	return files[0].ModTime(), true
 }
 
 // RemoveOldKeys removes old key files, keeping only the specified number of most recent keys.

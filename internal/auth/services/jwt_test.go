@@ -140,3 +140,44 @@ func TestJwtServiceReloadFailsWithoutKeys(t *testing.T) {
 	}
 	assert.Error(t, service.Reload())
 }
+
+// A new key must not sign until every process verifying tokens has had time
+// to load it, or tokens it signs are rejected wherever it is still unknown.
+func TestPickSigningKeyWaitsForNewKeys(t *testing.T) {
+	now := time.Now()
+	key := func(age time.Duration) keyreplacer.Key {
+		privateKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		require.NoError(t, err)
+		return keyreplacer.Key{PrivateKey: *privateKey, Written: now.Add(-age)}
+	}
+
+	fresh, settled, old := key(time.Minute), key(13*time.Hour), key(25*time.Hour)
+
+	tests := []struct {
+		name string
+		keys []keyreplacer.Key
+		want *keyreplacer.Key
+	}{
+		{"the newest settled key signs", []keyreplacer.Key{fresh, settled, old}, &settled},
+		{"a settled newest key signs", []keyreplacer.Key{settled, old}, &settled},
+		{
+			"with every key fresh, the oldest signs",
+			[]keyreplacer.Key{fresh, key(2 * time.Minute)},
+			nil,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := pickSigningKey(tt.keys, now)
+			require.NoError(t, err)
+			want := tt.want
+			if want == nil {
+				want = &tt.keys[len(tt.keys)-1]
+			}
+			assert.True(t, got.Equal(&want.PrivateKey))
+		})
+	}
+
+	_, err := pickSigningKey(nil, now)
+	assert.ErrorIs(t, err, jwt.ErrNoKeys)
+}
