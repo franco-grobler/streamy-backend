@@ -278,12 +278,19 @@ encoded when k6 stops, and a backlog built at the top levels takes longer.
 `data.py settle` waits until no transcode job is unfinished, and the end
 snapshot records when each was queued and finished. From it, `runs.csv`
 gives the jobs unfinished when the run ended, how long after the end the
-last one finished (`Transcode drain (s)`), and what that time cost: the
-system under test's requests at Fargate's prices (`Drain cost at requests
-(USD)`) and the CPU transcoding used (`Transcoding CPU in drain
+last one finished (`Transcode drain (s)`), what that time cost (`Transcode
+drain cost (USD)`: the bill below, for the system under test as it ran
+then, with no load) and the CPU transcoding used (`Transcoding CPU in drain
 (core-s)`). `levels.csv` gives each level's transcode time, queued to
 completed, at p50 and p95: how far behind transcoding fell at that rate.
-The drain is not in any level's bill.
+
+The drain's cost is in the levels' bills: a level is not served until its
+uploads are transcoded. It is shared out by the jobs each level left
+unfinished at the run's end (`Transcodes left at end`; a job queued in a
+ramp belongs to the level it ramps to), and each share is spread over its
+level's steady window, as `Transcode drain (USD/h)` in `Cost (USD/h)`.
+`Transcode drain share (USD)` is the share itself, so the cost without it
+can be had back.
 Observability, the frontend and one-off jobs are not the system under test
 (`SUT_EXCLUDE`).
 
@@ -303,6 +310,7 @@ reporting):
 | Load balancer      | ALB                   | An hour, plus LCUs: the larger of new connections/25 and GB processed an hour, from k6's bytes and the requests that had to connect |
 | Internet egress    | Data transfer out     | What k6 received                                                     |
 | Control plane      | EKS                   | An hour                                                              |
+| Transcode drain    | All of the above      | The level's share of the bill while transcoding finished after the run (above) |
 
 Three zones, one per worker, as the pods are spread here, with no
 zone-aware routing: two bytes in three between pods cross a zone. Traffic is

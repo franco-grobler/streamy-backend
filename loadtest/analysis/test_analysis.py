@@ -426,6 +426,22 @@ class TranscodeDrain(unittest.TestCase):
     def test_turnaround_of_completed_jobs_queued_in_the_window(self):
         self.assertEqual(sorted(ex.turnaround(self.jobs, 100, 200)), [40, 70])
 
+    def test_drain_shared_by_the_jobs_each_level_left(self):
+        # Steady windows end at 140 (level 40) and 180 (level 80); the run
+        # ends at 200.
+        jobs = [
+            [50, None, "queued"],       # before the run: no level's
+            [120, 150, "completed"],    # finished within the run
+            [130, 210, "completed"],    # level 40's
+            [150, 220, "completed"],    # in the ramp to level 80: level 80's
+            [190, None, "queued"],      # after every window: the last level's
+            [195, 230, "failed"],       # likewise
+        ]
+        self.assertEqual(ex.drain_shares(jobs, 100, 200, {40: 140, 80: 180}), {40: 1, 80: 3})
+
+    def test_no_levels_no_shares(self):
+        self.assertEqual(ex.drain_shares(self.jobs, 100, 200, {}), {})
+
 
 class Pooling(unittest.TestCase):
     budgets = {"GET /x": [("p(95)", 100.0)]}

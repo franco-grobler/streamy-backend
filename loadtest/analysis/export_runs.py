@@ -26,14 +26,15 @@ Writes to OUT_DIR:
 
   runs.csv            one row per run, with how long transcoding went on
                       after it ended (from the end snapshot's transcode
-                      jobs), and what the system under test requested and
-                      transcoding used meanwhile
+                      jobs), what that cost, and what transcoding used
+                      meanwhile
   endpoints.csv       latency per endpoint, over the whole run
   live_store.csv      the live session store's share of playback requests
   resources.csv       CPU and memory used per component, over the whole run
   noise.csv           the lab's noise checks (docs: streamy-load-tests runbook)
   levels.csv          PROFILE=levels: per level, its steady state and its
-                      bill, in total and by kind of charge
+                      bill, in total and by kind of charge; the bill
+                      includes the level's share of the transcode drain
   components.csv      PROFILE=levels: the bill per level and component
   data.csv            what the system under test held before and after the
                       run, from data.py's snapshots
@@ -380,6 +381,22 @@ def transcode_drain(jobs, t0, t1):
             "unfinished_at_end": sum(1 for j in run if j[1] is None or j[1] > t1),
             "never_finished": sum(1 for j in run if j[1] is None),
             "drain_s": max(late) - t1 if late else 0.0}
+
+
+def drain_shares(jobs, t0, t1, ends):
+    """Which level left each job unfinished when the run ended: the level
+    whose steady window ends next after the job was queued (a ramp's jobs
+    go to the level it ramps to), or the last level for jobs queued after
+    every window. ends maps each level to its steady window's end. Returns
+    each level's count; the drain's cost is shared out by them."""
+    order = sorted(ends.items(), key=lambda kv: kv[1])
+    shares = dict.fromkeys(ends, 0)
+    for q, done, _ in jobs:
+        if not order or not t0 <= q <= t1 or (done is not None and done <= t1):
+            continue
+        level = next((rps for rps, end in order if q <= end), order[-1][0])
+        shares[level] += 1
+    return shares
 
 
 def turnaround(jobs, start, end):
@@ -833,29 +850,37 @@ def export(results, out, runs):
         })
 
         # Transcoding left over when the run ended, finished during the
-        # settle before the end snapshot: how long it went on, and what the
-        # system under test requested and transcoding used meanwhile.
+        # settle before the end snapshot: how long it went on, what it cost
+        # (the bill, as a level's, for the system under test as it ran then,
+        # with no load on it), and what transcoding used meanwhile. The
+        # levels share the cost out below.
         jobs = (after or {}).get("transcode_jobs")
+        drain_usd = 0.0
         if jobs is not None:
             d = transcode_drain(jobs, t0.timestamp(), t1.timestamp())
             drain = {"Transcode jobs": d["jobs"], "Transcodes unfinished at end": d["unfinished_at_end"],
                      "Transcodes never finished": d["never_finished"],
                      "Transcode drain (s)": f'{d["drain_s"]:.0f}',
-                     "Drain cost at requests (USD)": "0", "Transcoding CPU in drain (core-s)": "0"}
-            secs_d = int(d["drain_s"])
-            if secs_d >= 30:
-                drain_end = iso(t1.timestamp() + secs_d)
-                r = sut_resources(drain_end, secs_d)
+                     "Transcode drain cost (USD)": "0", "Transcoding CPU in drain (core-s)": "0"}
+            secs_d = d["drain_s"]
+            if secs_d > 0:
+                # Measured over at least a minute, Prometheus's resolution
+                # here, and billed for the drain's own length.
+                window = max(60, int(secs_d))
+                drain_end = iso(t1.timestamp() + window)
+                idle = {"sent": 0, "received": 0, "connections": 0}
+                _, _, totals, _ = bill(measure_level(drain_end, window, idle,
+                                                     stored_at(snaps, t1.timestamp())), window)
+                drain_usd = sum(totals.values()) * secs_d / 3600
                 comp = "monolith" if s["ARCHITECTURE"] == "monolith" else "transcode"
                 cpu_q = with_component(
                     f'rate(container_cpu_usage_seconds_total{{namespace="{NAMESPACE}",pod!~"{EXCLUDE}",'
                     f'container!="",container!="POD"}}[1m])')
                 busy = {x["metric"].get("component"): float(x["value"][1]) for x in prom_cluster(
-                    "/api/v1/query", {"query": f"avg_over_time((sum by (component) ({cpu_q}))[{secs_d}s:30s])",
+                    "/api/v1/query", {"query": f"avg_over_time((sum by (component) ({cpu_q}))[{window}s:30s])",
                                       "time": drain_end})}.get(comp, 0.0)
                 drain.update({
-                    "Drain cost at requests (USD)":
-                        f'{cost_per_hour(r["cpu_requested"], r["mem_requested"]) * secs_d / 3600:.4f}',
+                    "Transcode drain cost (USD)": f"{drain_usd:.4f}",
                     "Transcoding CPU in drain (core-s)": f"{busy * secs_d:.0f}"})
             tables["runs"][-1].update(drain)
 
@@ -926,10 +951,16 @@ def export(results, out, runs):
         # steady window, so they divide by its length from the schedule; the
         # span of their timestamps runs on by the last iterations' length.
         steady = duration_s(s["LEVEL_HOLD"]) - min(duration_s(s["WARMUP"]), duration_s(s["LEVEL_HOLD"]))
+        span = max(1, int(steady))
+        # The drain's cost, shared out by the transcodes each level left
+        # unfinished, and spread over the level's steady window: what it adds
+        # an hour to serve that rate, its work finished.
+        shares = drain_shares(jobs or [], t0.timestamp(), t1.timestamp(),
+                              {rps: lv["first"] + span for rps, lv in levels.items()})
+        left = sum(shares.values())
         run_levels = {}
         for rps in sorted(levels):
             lv = levels[rps]
-            span = max(1, int(steady))
             achieved = lv["requests"] / span
             failed_ratio = lv["failed"] / lv["requests"] if lv["requests"] else 0.0
             endpoints = {name: m for (metric, name), m in lv["trends"].items()
@@ -959,6 +990,8 @@ def export(results, out, runs):
                                   "Steady to (UTC)": end_iso, "Requests": lv["requests"],
                                   "Sent (bytes)": f'{lv["sent"]:.0f}', "Received (bytes)": f'{lv["received"]:.0f}',
                                   "New connections": lv["connections"], "Object store (bytes)": f"{stored:.0f}"})
+            drain_share = drain_usd * shares[rps] / left if left else 0.0
+            totals["Transcode drain"] = drain_share * 3600 / span
             cost = sum(totals.values())
             run_levels[rps] = {"run": run, "lv": lv, "cost": cost, "cpu_used": r["cpu_used"],
                                "cpu_requested": r["cpu_requested"], "achieved": achieved,
@@ -975,6 +1008,8 @@ def export(results, out, runs):
                 "Transcodes": len(waits),
                 "Transcode p50 (s)": f"{quantile(waits, 0.5):.1f}" if waits else "",
                 "Transcode p95 (s)": f"{quantile(waits, 0.95):.1f}" if waits else "",
+                "Transcodes left at end": shares[rps],
+                "Transcode drain share (USD)": f"{drain_share:.4f}",
                 "Budgets met": "yes" if ok else "no", "Budgets missed": "; ".join(missed),
                 "Pods": f'{r["pods"]:.1f}',
                 "CPU requested (cores)": f'{r["cpu_requested"]:.2f}',
