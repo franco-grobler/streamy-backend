@@ -107,7 +107,10 @@ through the same fixed request rates and costed at each. `PROFILE=levels`:
 
 - **Offers the same load to both builds.** Every scenario runs at an arrival
   rate (`ramping-arrival-rate`), so a slow build is not offered fewer
-  requests, as it would be with VUs that wait for answers. A level is a total
+  requests, as it would be with VUs that wait for answers. That holds only
+  while k6 has a VU free to start each iteration; one it cannot start is
+  dropped, and a level that drops 1% or more of its iterations is judged as
+  missing its budgets (`MAX_VUS_FACTOR` sets the VUs' headroom). A level is a total
   request rate, split over the scenarios by `REQUEST_MIX` and turned into
   iterations with `REQUESTS_PER_ITERATION` (`lib/levels.js`, both measured
   from the `load` profile's blend; they belong to the scripts, not the
@@ -179,6 +182,7 @@ in-cluster chart).
 | `LEVELS`                    | `40,80,120,160,200,240`  | Total requests per second at each level (levels)                    |
 | `LEVEL_RAMP`, `LEVEL_HOLD`  | `3m`, `15m`              | Ramp to and hold of each level                                      |
 | `WARMUP`                    | `5m`                     | Start of each hold that analysis leaves out                         |
+| `MAX_VUS_FACTOR`            | 20                       | Times its at-rest length an iteration may take before k6 drops one  |
 | `WATCH_SECONDS`             | 12 (smoke), 120          | How long a `watch` viewer watches                                   |
 | `HEARTBEAT_INTERVAL`        | server's suggestion      | Seconds between a viewer's heartbeats                               |
 | `THINK_TIME`                | 0.2 (smoke), 1           | Mean pause between actions; 0 for raw throughput                    |

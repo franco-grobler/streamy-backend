@@ -106,6 +106,11 @@ class Judging(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("failed", missed[0])
 
+    def test_the_drop_budget(self):
+        ok, missed = ex.judge({}, self.budgets, 0.0, ex.DROP_BUDGET)
+        self.assertFalse(ok)
+        self.assertIn("dropped", missed[0])
+
     def test_cost_per_hour(self):
         self.assertAlmostEqual(ex.cost_per_hour(2, 4),
                                2 * ex.PRICE_VCPU_HOUR + 4 * ex.PRICE_GIB_HOUR)
@@ -146,6 +151,22 @@ class RawOutput(unittest.TestCase):
         self.assertEqual((lv["requests"], lv["failed"], lv["dropped"]), (2, 1, 2))
         self.assertEqual(lv["trends"][("http_req_duration", "GET /x")]["max"], 20)
         self.assertEqual((lv["sent"], lv["received"], lv["connections"]), (300, 900, 1))
+
+    def test_untagged_drops_count_against_the_steady_window_they_fall_in(self):
+        # k6 counts dropped iterations against the scenario, without the
+        # level tags a VU sets.
+        steady = "level=40&phase=steady"
+        path = self.write([
+            raw_row("http_reqs", 110, 1, "GET /x", "true", steady),
+            raw_row("iterations", 110, 1, tags=steady),
+            raw_row("dropped_iterations", 115, 3),
+            raw_row("http_reqs", 120, 1, "GET /x", "true", steady),
+            raw_row("iterations", 120, 1, tags=steady),
+            raw_row("dropped_iterations", 105, 5),
+            raw_row("dropped_iterations", 125, 7),
+        ])
+        _, levels = ex.read_raw(path)
+        self.assertEqual((levels[40.0]["iterations"], levels[40.0]["dropped"]), (2, 3))
 
     def test_no_levels_without_tags(self):
         path = self.write([raw_row("http_req_duration", 1, 3, "GET /x")])

@@ -4,7 +4,7 @@
 // builds are offered exactly the same requests per second, and a level's
 // cost can be compared between them.
 import exec from 'k6/execution';
-import { LEVEL_HOLD, LEVEL_RAMP, LEVELS, PROFILE, WARMUP } from './config.js';
+import { LEVEL_HOLD, LEVEL_RAMP, LEVELS, MAX_VUS_FACTOR, PROFILE, WARMUP } from './config.js';
 
 // Each scenario's share of all requests, the blend of the load profile as
 // measured in run monolith-load-3 (2026-11-16): heartbeats dominate, as they
@@ -77,10 +77,11 @@ export function levelsExecutor(name) {
     executor: 'ramping-arrival-rate',
     startRate: 0,
     timeUnit: '1m',
-    // Room for iterations to take four times as long as they did at rest
-    // before k6 has to drop any (dropped_iterations).
+    // Room for iterations to take MAX_VUS_FACTOR times as long as they did
+    // at rest before k6 has to drop any (dropped_iterations). Only the
+    // preallocated VUs start with the test; k6 adds the rest as needed.
     preAllocatedVUs: Math.ceil(inFlight * 1.5) + 2,
-    maxVUs: Math.ceil(inFlight * 4) + 10,
+    maxVUs: Math.ceil(inFlight * MAX_VUS_FACTOR) + 10,
     stages,
   };
 }

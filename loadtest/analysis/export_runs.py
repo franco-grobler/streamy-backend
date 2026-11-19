@@ -134,6 +134,9 @@ HEARTBEAT = "POST /playback/sessions/{id}/heartbeat"
 # Fewer requests than this at a level say nothing about its p99.
 MIN_SAMPLES = 20
 ERROR_BUDGET = 0.01
+# A level is offered its rate only if k6 started its iterations: more
+# dropped than this (out of those scheduled) and it was offered less.
+DROP_BUDGET = 0.01
 
 
 # Statistics ----------------------------------------------------------------
@@ -194,9 +197,14 @@ def parse_tags(extra):
 
 def read_raw(path):
     """One pass over k6's csv output: trends per (metric, endpoint) for the
-    whole run, and per level the steady state's samples and time span."""
+    whole run, and per level the steady state's samples and time span.
+
+    k6 counts a dropped iteration against the scenario, not a VU, so it
+    carries none of the level tags a VU sets (lib/levels.js tagLevel). Those
+    count against the level whose steady window holds their timestamp."""
     whole = {}
     levels = {}
+    untagged_drops = []
     with gzip.open(path, "rt", newline="") as f:
         rows = csv.reader(f)
         col = {name: i for i, name in enumerate(next(rows))}
@@ -209,8 +217,8 @@ def read_raw(path):
             if steady:
                 lv = levels.setdefault(float(tags["level"]), {
                     "first": None, "last": None, "requests": 0, "failed": 0,
-                    "dropped": 0, "sent": 0.0, "received": 0.0, "connections": 0,
-                    "trends": {}})
+                    "iterations": 0, "dropped": 0, "sent": 0.0, "received": 0.0,
+                    "connections": 0, "trends": {}})
                 if metric == "http_reqs":
                     # The steady window is the span of its requests, not of
                     # every data point: an iteration's later metrics carry
@@ -221,6 +229,8 @@ def read_raw(path):
                     lv["requests"] += 1
                     if row[e_i] == "false":
                         lv["failed"] += 1
+                elif metric == "iterations":
+                    lv["iterations"] += float(row[v_i])
                 elif metric == "dropped_iterations":
                     lv["dropped"] += float(row[v_i])
                 # What the load balancer would carry, and the connections
@@ -231,19 +241,27 @@ def read_raw(path):
                     lv["received"] += float(row[v_i])
                 elif metric == "http_req_connecting" and float(row[v_i]) > 0:
                     lv["connections"] += 1
+            elif metric == "dropped_iterations" and "level" not in tags:
+                untagged_drops.append((int(row[t_i]), float(row[v_i])))
             if metric in TREND_METRICS and name:
                 value = float(row[v_i])
                 whole.setdefault((metric, name), []).append(value)
                 if steady:
                     lv["trends"].setdefault((metric, name), []).append(value)
+    for t, n in untagged_drops:
+        for lv in levels.values():
+            if lv["first"] is not None and lv["first"] <= t <= lv["last"]:
+                lv["dropped"] += n
+                break
     return ({k: trend(v) for k, v in whole.items()},
             {rps: dict(lv, trends={k: trend(v) for k, v in lv["trends"].items()})
              for rps, lv in levels.items()})
 
 
-def judge(endpoints, budgets, failed_ratio):
-    """Whether a level met every latency budget and the error budget, and
-    which it missed. Endpoints with too few samples are not judged."""
+def judge(endpoints, budgets, failed_ratio, dropped_ratio=0.0):
+    """Whether a level met every latency budget, the error budget and the
+    drop budget, and which it missed. Endpoints with too few samples are not
+    judged."""
     missed = []
     for name, limits in budgets.items():
         m = endpoints.get(name)
@@ -254,6 +272,8 @@ def judge(endpoints, budgets, failed_ratio):
                 missed.append(f"{name} {stat} {m[stat]:.0f}>={limit:.0f}")
     if failed_ratio >= ERROR_BUDGET:
         missed.append(f"failed {100 * failed_ratio:.2f}%>={100 * ERROR_BUDGET:.0f}%")
+    if dropped_ratio >= DROP_BUDGET:
+        missed.append(f"dropped {100 * dropped_ratio:.2f}%>={100 * DROP_BUDGET:.0f}%")
     return not missed, missed
 
 
@@ -768,7 +788,9 @@ def export(results, out, runs):
             failed_ratio = lv["failed"] / lv["requests"] if lv["requests"] else 0.0
             endpoints = {name: m for (metric, name), m in lv["trends"].items()
                          if metric == "http_req_duration"}
-            ok, missed = judge(endpoints, budgets, failed_ratio)
+            scheduled = lv["iterations"] + lv["dropped"]
+            dropped_ratio = lv["dropped"] / scheduled if scheduled else 0.0
+            ok, missed = judge(endpoints, budgets, failed_ratio, dropped_ratio)
             end_iso = iso(lv["first"] + span)
             r = sut_resources(end_iso, span)
             requested_cost = cost_per_hour(r["cpu_requested"], r["mem_requested"])
@@ -797,6 +819,7 @@ def export(results, out, runs):
                 "Run": run, "Architecture": s["ARCHITECTURE"], "Level (req/s)": f"{rps:g}",
                 "Achieved (req/s)": f"{achieved:.1f}", "Failed (%)": f"{100 * failed_ratio:.3f}",
                 "Dropped iterations": int(lv["dropped"]),
+                "Dropped (%)": f"{100 * dropped_ratio:.3f}",
                 "Heartbeat p95 (ms)": ms(hb["p(95)"]) if hb else "",
                 "Heartbeat p99 (ms)": ms(hb["p(99)"]) if hb else "",
                 "Budgets met": "yes" if ok else "no", "Budgets missed": "; ".join(missed),

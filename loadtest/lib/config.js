@@ -50,6 +50,11 @@ export const LEVELS = (__ENV.LEVELS || '40,80,120,160,200,240').split(',').map((
 export const LEVEL_RAMP = __ENV.LEVEL_RAMP || '3m';
 export const LEVEL_HOLD = __ENV.LEVEL_HOLD || '15m';
 export const WARMUP = __ENV.WARMUP || '5m';
+// How many times its at-rest length an iteration may take before k6 runs out
+// of VUs to start the next and drops it, offering the level less than its
+// rate. Near the lab's ceiling, four was not enough (levels-6). k6 only
+// starts the VUs it needs, so a high cap costs nothing while latency is low.
+export const MAX_VUS_FACTOR = int('MAX_VUS_FACTOR', 20);
 
 // Watching: how long a viewer watches, and how often it reports. The server
 // suggests an interval when it opens the session; that wins unless

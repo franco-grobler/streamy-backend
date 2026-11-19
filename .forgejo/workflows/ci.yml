@@ -457,9 +457,9 @@ jobs:
         if: needs.changes.outputs.k6 != 'true'
         run: echo "Nothing this job checks has changed."
       - uses: https://data.forgejo.org/actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
-        if: needs.changes.outputs.helm == 'true'
+        if: needs.changes.outputs.k6 == 'true'
       - name: Install k6
-        if: needs.changes.outputs.helm == 'true'
+        if: needs.changes.outputs.k6 == 'true'
         run: |
           cd "$(mktemp -d)"
           curl -fsSLo k6.tar.gz "https://github.com/grafana/k6/releases/download/v${K6_VERSION}/k6-v${K6_VERSION}-linux-amd64.tar.gz"
@@ -471,7 +471,7 @@ jobs:
       # options, without running a scenario: a syntax error, a broken import
       # or a bad profile fails here rather than at the start of a load run.
       - name: k6 inspect
-        if: needs.changes.outputs.helm == 'true'
+        if: needs.changes.outputs.k6 == 'true'
         run: |
           for profile in smoke load stress; do
             echo "--- main.js, $profile"
