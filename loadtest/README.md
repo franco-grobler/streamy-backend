@@ -272,6 +272,18 @@ which were not), the pods, CPU and memory the system under test requested
 and used, and what it would cost an hour on AWS, in total (`Cost (USD/h)`)
 and by kind of charge. `components.csv` breaks the same bill down by
 component: the monolith, or each service and the gateway, and the stores.
+
+Transcoding outlives the run: an upload in the last minutes is still being
+encoded when k6 stops, and a backlog built at the top levels takes longer.
+`data.py settle` waits until no transcode job is unfinished, and the end
+snapshot records when each was queued and finished. From it, `runs.csv`
+gives the jobs unfinished when the run ended, how long after the end the
+last one finished (`Transcode drain (s)`), and what that time cost: the
+system under test's requests at Fargate's prices (`Drain cost at requests
+(USD)`) and the CPU transcoding used (`Transcoding CPU in drain
+(core-s)`). `levels.csv` gives each level's transcode time, queued to
+completed, at p50 and p95: how far behind transcoding fell at that rate.
+The drain is not in any level's bill.
 Observability, the frontend and one-off jobs are not the system under test
 (`SUT_EXCLUDE`).
 

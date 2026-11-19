@@ -7,10 +7,13 @@ from the same data and their end states can be compared.
                                  NATS, replace Garage's volume with an empty
                                  one, then restart the API's pods
   data.py settle                 wait until the data stops changing (events
-                                 still in flight, transcodes)
+                                 still in flight, transcodes) and no
+                                 transcode job is unfinished; SETTLE_TIMEOUT
+                                 seconds at most (3600)
   data.py snapshot OUT.json      rows per table, bytes per database, objects
                                  and bytes per bucket, Valkey's keys and
-                                 NATS's messages
+                                 NATS's messages, and when each transcode
+                                 job was queued and finished
   data.py compare REF.json NEW.json
                                  exit 1 if NEW holds other data than REF:
                                  rows per table outside the bookkeeping, or
@@ -399,6 +402,16 @@ def active_databases():
     return "microservices", [d for d in dbs if d.startswith(prefix) and d != f"{prefix}monolith"]
 
 
+def transcode_jobs(db):
+    """Every transcode job as [queued, finished, state], times in Unix
+    seconds and finished null while it is not, so that the analysis can tell
+    how long transcoding went on after a run (export_runs.py)."""
+    rows = psql(db, """
+        select extract(epoch from queued_at), extract(epoch from completed_at), state
+        from transcode.jobs order by queued_at;""")
+    return [[float(q), float(c) if c else None, st] for q, c, st in rows]
+
+
 def snapshot():
     build, dbs = active_databases()
     snap = {"taken": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -411,6 +424,8 @@ def snapshot():
         for table, n in psql(db, counts + ";") if names else []:
             snap["tables"][table] = snap["tables"].get(table, 0) + int(n)
         snap["databases"][db] = int(psql(db, f"select pg_database_size('{db}');")[0][0])
+        if "transcode.jobs" in names:
+            snap["transcode_jobs"] = transcode_jobs(db)
     with Garage() as s3:
         for bucket in BUCKETS:
             objects = list(s3.objects(bucket))
@@ -421,12 +436,15 @@ def snapshot():
     return snap
 
 
-def settle(quiet=60, timeout=1800, step=15):
+def settle(quiet=60, timeout=int(ENV("SETTLE_TIMEOUT", "3600")), step=15):
     """Waits until no row count outside the bookkeeping tables, and no
-    bucket's object count, has changed for `quiet` seconds."""
+    bucket's object count, has changed for `quiet` seconds, and no transcode
+    job is left unfinished: a backlog behind a stalled worker changes
+    nothing, but is not settled."""
     def state():
         snap = snapshot()
-        return domain_rows(snap), {b: v["objects"] for b, v in snap["buckets"].items()}
+        pending = sum(1 for j in snap.get("transcode_jobs", []) if j[2] not in ("completed", "failed"))
+        return domain_rows(snap), {b: v["objects"] for b, v in snap["buckets"].items()}, pending
     deadline = time.time() + timeout
     last, since = state(), time.time()
     while time.time() < deadline:
@@ -434,7 +452,7 @@ def settle(quiet=60, timeout=1800, step=15):
         now = state()
         if now != last:
             last, since = now, time.time()
-        elif time.time() - since >= quiet:
+        elif now[2] == 0 and time.time() - since >= quiet:
             print(f"settled: unchanged for {quiet}s", file=sys.stderr)
             return
     sys.exit(f"still changing after {timeout}s")

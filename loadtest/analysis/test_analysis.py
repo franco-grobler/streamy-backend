@@ -405,6 +405,28 @@ class Validity(unittest.TestCase):
         self.assertEqual(len(data.differences(ref, other)), 2)
 
 
+class TranscodeDrain(unittest.TestCase):
+    # [queued, finished, state]; the run is 100 to 200.
+    jobs = [
+        [50, 60, "completed"],      # before the run: not counted
+        [110, 150, "completed"],    # finished within the run
+        [190, 260, "completed"],    # finished 60 s after the end
+        [195, 230, "failed"],       # failed after the end
+        [199, None, "queued"],      # never finished
+    ]
+
+    def test_drain_after_the_run(self):
+        d = ex.transcode_drain(self.jobs, 100, 200)
+        self.assertEqual(d, {"jobs": 4, "unfinished_at_end": 3, "never_finished": 1, "drain_s": 60})
+
+    def test_no_drain_when_everything_finished_in_time(self):
+        d = ex.transcode_drain([[110, 150, "completed"]], 100, 200)
+        self.assertEqual((d["unfinished_at_end"], d["drain_s"]), (0, 0.0))
+
+    def test_turnaround_of_completed_jobs_queued_in_the_window(self):
+        self.assertEqual(sorted(ex.turnaround(self.jobs, 100, 200)), [40, 70])
+
+
 class Pooling(unittest.TestCase):
     budgets = {"GET /x": [("p(95)", 100.0)]}
 

@@ -24,7 +24,10 @@ and queries two Prometheus servers: the release's own, which k6 writes to
 
 Writes to OUT_DIR:
 
-  runs.csv            one row per run
+  runs.csv            one row per run, with how long transcoding went on
+                      after it ended (from the end snapshot's transcode
+                      jobs), and what the system under test requested and
+                      transcoding used meanwhile
   endpoints.csv       latency per endpoint, over the whole run
   live_store.csv      the live session store's share of playback requests
   resources.csv       CPU and memory used per component, over the whole run
@@ -363,6 +366,27 @@ def pool(runs, budgets):
     return {"ok": ok, "missed": missed, "requests": requests, "failed_ratio": failed_ratio,
             "dropped_ratio": dropped_ratio, "endpoints": endpoints, "per_run": per_run,
             **{k: spread([r[k] for r in runs]) for k in ("cost", "cpu_used", "cpu_requested", "achieved")}}
+
+
+def transcode_drain(jobs, t0, t1):
+    """How transcoding went on after a run, from data.py's end snapshot:
+    jobs as [queued, finished, state] in Unix seconds, t0 and t1 the run's
+    start and end. Of the jobs queued during the run: how many, how many were
+    unfinished when it ended, how many never finished (by the snapshot), and
+    how long after its end the last one finished (0 when none was left)."""
+    run = [j for j in jobs if t0 <= j[0] <= t1]
+    late = [j[1] for j in run if j[1] is not None and j[1] > t1]
+    return {"jobs": len(run),
+            "unfinished_at_end": sum(1 for j in run if j[1] is None or j[1] > t1),
+            "never_finished": sum(1 for j in run if j[1] is None),
+            "drain_s": max(late) - t1 if late else 0.0}
+
+
+def turnaround(jobs, start, end):
+    """Queued to completed, in seconds, of the jobs queued between start and
+    end that completed: a level's transcoding latency, which a backlog
+    stretches. Failed and unfinished jobs are left out."""
+    return [j[1] - j[0] for j in jobs if start <= j[0] <= end and j[2] == "completed" and j[1] is not None]
 
 
 def cost_per_hour(cpu_cores, mem_gib):
@@ -808,6 +832,33 @@ def export(results, out, runs):
             "Generator": GENERATOR, "Image": IMAGE,
         })
 
+        # Transcoding left over when the run ended, finished during the
+        # settle before the end snapshot: how long it went on, and what the
+        # system under test requested and transcoding used meanwhile.
+        jobs = (after or {}).get("transcode_jobs")
+        if jobs is not None:
+            d = transcode_drain(jobs, t0.timestamp(), t1.timestamp())
+            drain = {"Transcode jobs": d["jobs"], "Transcodes unfinished at end": d["unfinished_at_end"],
+                     "Transcodes never finished": d["never_finished"],
+                     "Transcode drain (s)": f'{d["drain_s"]:.0f}',
+                     "Drain cost at requests (USD)": "0", "Transcoding CPU in drain (core-s)": "0"}
+            secs_d = int(d["drain_s"])
+            if secs_d >= 30:
+                drain_end = iso(t1.timestamp() + secs_d)
+                r = sut_resources(drain_end, secs_d)
+                comp = "monolith" if s["ARCHITECTURE"] == "monolith" else "transcode"
+                cpu_q = with_component(
+                    f'rate(container_cpu_usage_seconds_total{{namespace="{NAMESPACE}",pod!~"{EXCLUDE}",'
+                    f'container!="",container!="POD"}}[1m])')
+                busy = {x["metric"].get("component"): float(x["value"][1]) for x in prom_cluster(
+                    "/api/v1/query", {"query": f"avg_over_time((sum by (component) ({cpu_q}))[{secs_d}s:30s])",
+                                      "time": drain_end})}.get(comp, 0.0)
+                drain.update({
+                    "Drain cost at requests (USD)":
+                        f'{cost_per_hour(r["cpu_requested"], r["mem_requested"]) * secs_d / 3600:.4f}',
+                    "Transcoding CPU in drain (core-s)": f"{busy * secs_d:.0f}"})
+            tables["runs"][-1].update(drain)
+
         # Every endpoint from the raw output, or only those with a threshold
         # from the summary, which keeps percentiles for no others.
         endpoint_stats = {name: m for (metric, name), m in whole.items()
@@ -913,6 +964,7 @@ def export(results, out, runs):
                                "cpu_requested": r["cpu_requested"], "achieved": achieved,
                                "dropped_ratio": dropped_ratio}
             hb = endpoints.get(HEARTBEAT)
+            waits = sorted(turnaround((after or {}).get("transcode_jobs") or [], lv["first"], lv["first"] + span))
             tables["levels"].append({
                 "Run": run, "Architecture": s["ARCHITECTURE"], "Level (req/s)": f"{rps:g}",
                 "Achieved (req/s)": f"{achieved:.1f}", "Failed (%)": f"{100 * failed_ratio:.3f}",
@@ -920,6 +972,9 @@ def export(results, out, runs):
                 "Dropped (%)": f"{100 * dropped_ratio:.3f}",
                 "Heartbeat p95 (ms)": ms(hb["p(95)"]) if hb else "",
                 "Heartbeat p99 (ms)": ms(hb["p(99)"]) if hb else "",
+                "Transcodes": len(waits),
+                "Transcode p50 (s)": f"{quantile(waits, 0.5):.1f}" if waits else "",
+                "Transcode p95 (s)": f"{quantile(waits, 0.95):.1f}" if waits else "",
                 "Budgets met": "yes" if ok else "no", "Budgets missed": "; ".join(missed),
                 "Pods": f'{r["pods"]:.1f}',
                 "CPU requested (cores)": f'{r["cpu_requested"]:.2f}',
