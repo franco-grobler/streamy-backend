@@ -404,6 +404,17 @@ class Validity(unittest.TestCase):
         self.assertEqual(data.differences(ref, same), [], "bookkeeping tables are not compared")
         self.assertEqual(len(data.differences(ref, other)), 2)
 
+    def test_start_data_across_builds(self):
+        # The monolith's one schema of migrations against a database per
+        # service, and affinities before and after a decay job: neither is a
+        # difference in the data.
+        import data
+        monolith = {"tables": {"video.videos": 1000, "monolith.schema_migrations": 1,
+                               "recommendation.affinities": 2921}, "buckets": {}}
+        services = {"tables": {"video.videos": 1000, "public.schema_migrations": 14,
+                               "recommendation.affinities": 2652}, "buckets": {}}
+        self.assertEqual(data.differences(monolith, services), [])
+
 
 class TranscodeDrain(unittest.TestCase):
     # [queued, finished, state]; the run is 100 to 200.

@@ -71,11 +71,20 @@ PG_USER = ENV("PG_USER", "streamy")
 KEEP = {"schema_migrations"}
 KEEP_QUALIFIED = {"video.categories"}
 # Tables that record the machinery rather than the data: queues, dedup
-# records, job leases. They differ between the builds by design (the
-# micro-services build relays every event through NATS), so they are
-# reported but not compared.
+# records, job leases, applied migrations. They differ between the builds by
+# design (the micro-services build relays every event through NATS, and
+# keeps a database, and its migrations, per service), so they are reported
+# but not compared.
 BOOKKEEPING = re.compile(r"(^|_)(outbox|processed_events|jobs|index_state|credential_cleanups|"
-                         r"object_deletions|deleted_videos|erased_accounts)$")
+                         r"object_deletions|deleted_videos|erased_accounts|schema_migrations)$")
+# Projections whose row counts depend on when a scheduled job last ran,
+# not on the data: recommendations' decay job, which each of its pods (or
+# the monolith's) queues when it starts and then every hour, deletes the
+# affinities below MinWeight, a dislike's among them. Whether one ran
+# between the seed and the snapshot is chance: a scale-up during the seed
+# starts a pod. They are reported, and waited for by settle, but not
+# compared, so that the check stops a series only on the data itself.
+UNSTABLE = {"recommendation.affinities"}
 # The pods holding no data of their own, replaced after a reset so that no
 # cache outlives the data it was built from.
 STATELESS = re.compile(rf"{RELEASE}-(monolith|gateway|auth|users|video|transcode|playback|engagement|"
@@ -375,11 +384,12 @@ def domain_rows(snap):
 
 def differences(ref, snap):
     """How snap's data differs from ref's: rows per table outside the
-    bookkeeping, and objects per bucket. Sizes in bytes are left out; a
-    database's size depends on its history, not only its rows."""
+    bookkeeping and the unstable projections, and objects per
+    bucket. Sizes in bytes are left out; a database's size depends on its
+    history, not only its rows."""
     out = []
     a, b = domain_rows(ref), domain_rows(snap)
-    for t in sorted(set(a) | set(b)):
+    for t in sorted((set(a) | set(b)) - UNSTABLE):
         if a.get(t) != b.get(t):
             out.append(f"{t}: {a.get(t)} rows, now {b.get(t)}")
     ba, bb = ref.get("buckets", {}), snap.get("buckets", {})

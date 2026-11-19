@@ -180,6 +180,16 @@ compares it with the series' reference (`data.py compare`), runs the levels
 profile, and snapshots again. It stops at the first failure; `FROM` resumes
 it at a later run.
 
+The comparison is across the builds: the reference is the first run's,
+whichever build that is. It counts the rows of each domain table and the
+objects in each bucket. It leaves out the bookkeeping, which differs by
+design (outboxes, applied migrations: one schema in the monolith, one per
+service database), and each viewer's affinities, whose row count depends
+on whether recommendations' decay job has run since the seed. Every new
+pod runs it, and then every hour; it forgets the interests below
+`MinWeight`, a dislike's among them. Both are still in the snapshots, and
+in `data.csv`.
+
 ```sh
 BASE_URL=https://streamy.example/api ./series.sh thesis-1 -e LEVELS=40,80,120,160,200,240,280,320
 ```
