@@ -71,12 +71,14 @@ PG_USER = ENV("PG_USER", "streamy")
 KEEP = {"schema_migrations"}
 KEEP_QUALIFIED = {"video.categories"}
 # Tables that record the machinery rather than the data: queues, dedup
-# records, job leases, applied migrations. They differ between the builds by
-# design (the micro-services build relays every event through NATS, and
-# keeps a database, and its migrations, per service), so they are reported
-# but not compared.
+# records, job leases, applied migrations, the analytics rollup's windows.
+# They differ between the builds by design (the micro-services build relays
+# every event through NATS, and keeps a database, and its migrations, per
+# service), or with the clock (a seed that crosses an hour has a rollup
+# window more), so they are reported but not compared.
 BOOKKEEPING = re.compile(r"(^|_)(outbox|processed_events|jobs|index_state|credential_cleanups|"
-                         r"object_deletions|deleted_videos|erased_accounts|schema_migrations)$")
+                         r"object_deletions|deleted_videos|erased_accounts|schema_migrations|"
+                         r"rollup_windows)$")
 # Projections whose row counts depend on when a scheduled job last ran,
 # not on the data: recommendations' decay job, which each of its pods (or
 # the monolith's) queues when it starts and then every hour, deletes the

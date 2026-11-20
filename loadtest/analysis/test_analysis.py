@@ -415,6 +415,13 @@ class Validity(unittest.TestCase):
                                "recommendation.affinities": 2652}, "buckets": {}}
         self.assertEqual(data.differences(monolith, services), [])
 
+    def test_rollup_windows_follow_the_clock(self):
+        # A seed that crosses an hour touches one rollup window more.
+        import data
+        ref = {"tables": {"analytics.rollup_windows": 2}, "buckets": {}}
+        later = {"tables": {"analytics.rollup_windows": 3}, "buckets": {}}
+        self.assertEqual(data.differences(ref, later), [])
+
 
 class TranscodeDrain(unittest.TestCase):
     # [queued, finished, state]; the run is 100 to 200.
