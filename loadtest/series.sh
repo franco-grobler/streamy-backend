@@ -99,7 +99,9 @@ wait_ready() {
 }
 
 # Switches the Application's mode and waits until Argo CD has synced it,
-# the other build's pods are gone and every pod is ready.
+# the other build's pods are gone and every pod is ready. Finished pods do
+# not count: the other build's migration hook keeps its Job, and so its
+# pod, until that build is synced again (BeforeHookCreation).
 switch_to() {
   local want=$1 other
   other=$([ "$want" = monolith ] && echo gateway || echo monolith)
@@ -121,7 +123,8 @@ print(s.get("sync", {}).get("status"), s.get("health", {}).get("status"),
       s.get("operationState", {}).get("phase"), params[0]["value"] if params else "")')
     if [ "$state" = "Synced Healthy Succeeded $want" ] &&
       [ "$(deployed)" = "$want" ] &&
-      ! $KUBECTL -n "$NS" get pods -o name | grep -q "^pod/$APP-$other-" &&
+      ! $KUBECTL -n "$NS" get pods -o name --field-selector=status.phase!=Succeeded,status.phase!=Failed |
+        grep -q "^pod/$APP-$other-" &&
       all_ready >/dev/null; then
       break
     fi
@@ -205,7 +208,7 @@ for i in "${!order[@]}"; do
   # Exported now, while the cluster's Prometheus still holds the run. A
   # failed export does not stop the series: the run is recorded, and can be
   # exported again within Prometheus's retention.
-  python3 analysis/export_runs.py results "out/$series/$id" "$id" ||
+  REFERENCE_SNAPSHOT=$REFERENCE python3 analysis/export_runs.py results "out/$series/$id" "$id" ||
     say "WARNING: exporting $id failed; export it again by hand"
   say "$id done (k6 exit $status)"
 done

@@ -365,9 +365,10 @@ python3 analysis/crossover.py out out/monolith/levels.csv out/services/levels.cs
 python3 -m unittest discover -s analysis    # the analysis's own tests
 ```
 
-For a series (A series, above), export every run of both builds at once.
-Each gets a verdict in `validity.csv`; an invalid run is run again, not
-left out. Over each build's valid runs, `pooled_levels.csv` judges every
+For a series (A series, above), export every run of both builds at once,
+with the series' reference (`REFERENCE_SNAPSHOT`), without which no run's
+start data is checked. Each gets a verdict in `validity.csv`; an invalid
+run is run again, not left out. Over each build's valid runs, `pooled_levels.csv` judges every
 level on all their steady requests pooled, and gives the median and
 quartiles across runs of cost, CPU and the rate achieved;
 `pooled_endpoints.csv` does the same per endpoint. `crossover.py --pooled`
@@ -376,6 +377,7 @@ that met every budget pooled, and bootstraps whole runs for a 95% interval
 on the crossover:
 
 ```sh
-python3 analysis/export_runs.py results out/thesis-1 $(cd results && ls thesis-1-*.args | sed 's/\.args$//')
+REFERENCE_SNAPSHOT=results/thesis-1.reference.json \
+  python3 analysis/export_runs.py results out/thesis-1 $(cd results && ls thesis-1-*.args | sed 's/\.args$//')
 python3 analysis/crossover.py out/thesis-1 out/thesis-1/levels.csv --pooled out/thesis-1/pooled_levels.csv
 ```
