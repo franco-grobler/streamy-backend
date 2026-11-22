@@ -7,6 +7,7 @@ import { api, expectStatus, json } from '../lib/http.js';
 import { maybeToken } from '../lib/auth.js';
 import { getPresigned } from '../lib/storage.js';
 import { HEARTBEAT_INTERVAL, WATCH_SECONDS } from '../lib/config.js';
+import { pickVideo } from '../lib/catalog.js';
 import { pick, uuid } from '../lib/util.js';
 
 const QUALITIES = ['240p', '360p', '480p', '720p'];
@@ -42,7 +43,7 @@ export function heartbeat(sessionId, token, position, quality) {
 
 export function watch(catalog) {
   if (!catalog.videos.length) return;
-  const video = pick(catalog.videos);
+  const video = pickVideo(catalog.videos);
   const token = maybeToken(0.5);
   const clientId = uuid();
 

@@ -111,10 +111,10 @@ through the same fixed request rates and costed at each. `PROFILE=levels`:
   while k6 has a VU free to start each iteration; one it cannot start is
   dropped, and a level that drops 1% or more of its iterations is judged as
   missing its budgets (`MAX_VUS_FACTOR` sets the VUs' headroom). A level is a total
-  request rate, split over the scenarios by `REQUEST_MIX` and turned into
-  iterations with `REQUESTS_PER_ITERATION` (`lib/levels.js`, both measured
-  from the `load` profile's blend; they belong to the scripts, not the
-  server).
+  request rate, split over the scenarios by the mix (`MIX`, Mixes below)
+  and turned into iterations with `REQUESTS_PER_ITERATION` (`lib/levels.js`,
+  measured from the `load` profile's blend; they belong to the scripts, not
+  the server).
 - **Holds each level long enough to settle.** Six levels, each ramped over 3
   minutes and held for 15, about two hours in all. Every request is tagged
   with its `level` and `phase` (`ramp`, `warmup`, `steady`, `rampdown`); the
@@ -198,6 +198,57 @@ The analysis judges the series as a whole (Analysis, below): each run is
 valid or not, by rules set before the data exists, and the levels are
 judged over the valid runs together.
 
+### Mixes
+
+A level is a total request rate; `MIX` decides what it is made of
+(`lib/levels.js`). Every mix is a fixed share of requests per scenario,
+the same for both builds and at every level.
+
+- **`measured`** (the default, every series up to thesis-2): the blend of
+  the load profile as measured in `monolith-load-3`. That blend follows the
+  load profile's own hand-set weights, not any record of real use, and it is
+  heavy on writes: for every video view (a `watch` iteration, or a
+  `heartbeats` session of 60 heartbeats) about a third of an upload,
+  three-quarters of a rating, a comment and a subscription, and nearly
+  two-thirds of a sign-up.
+- **`youtube`**: per video view, how often viewers do everything else, from
+  public YouTube figures where there are any (`YOUTUBE_PER_VIEW`). An
+  upload per 3,000 views (YouTube reported 4 billion views and 60 hours
+  uploaded a day in 2012, at a few minutes a video); ratings, comments and
+  subscriptions per view from public video statistics (provisional until
+  set from the Kaggle trending videos); and sign-ups per view, an
+  assumption with no public source. How much a viewer watches and browses
+  per view has no public source either, so heartbeats, `watch` and `browse`
+  keep the measured mix's proportions to each other. It picks videos by
+  popularity (`POPULARITY=zipf`, below). Uploads and sign-ups are then too
+  rare to start one a minute, so their rates are set per hour.
+- **`hot`**: one scenario, `HOT`, made the obvious hot path with `HOT_SHARE`
+  of all requests, the others sharing the rest in the measured mix's
+  proportions. `HOT=heartbeats` (the default) puts it on playback: in the
+  micro-services build one service, in the monolith every replica.
+
+`POPULARITY` decides which videos `watch`, `heartbeats` and `engage` pick:
+`uniform`, every video alike, or `zipf`, the video at popularity rank k with
+weight 1/k^`ZIPF_EXPONENT`, as views on YouTube fall off with rank (Cha et
+al., IMC 2007). The ranks are a seeded shuffle of the catalogue, so the
+same videos are popular in both builds. Over the seeded 1,000 videos at
+0.8, the top 10 take about 23% of views and the top 100 about 53%.
+`browse` picks from what the feeds and listings return, as before.
+
+The series for each (the thesis's test plan: `Report.nosync`,
+`test-plan-mixes.md`):
+
+```sh
+# The youtube mix, the same levels and order as thesis-2.
+BASE_URL=https://streamy.example/api ./series.sh thesis-3 \
+  -e LEVELS=40,80,120,160,200,240,280,320 -e MIX=youtube
+
+# A hot path: three runs per build at 200 req/s, 5 minutes of warm-up and
+# 10 measured.
+BASE_URL=https://streamy.example/api ORDER="m s s m m s" ./series.sh hot-1 \
+  -e LEVELS=200 -e LEVEL_HOLD=15m -e MIX=hot -e HOT=heartbeats
+```
+
 ## Settings
 
 All are environment variables (`k6 run -e NAME=value`, or `env:` in the
@@ -215,6 +266,10 @@ in-cluster chart).
 | `LEVEL_RAMP`, `LEVEL_HOLD`  | `3m`, `15m`              | Ramp to and hold of each level                                      |
 | `WARMUP`                    | `5m`                     | Start of each hold that analysis leaves out                         |
 | `MAX_VUS_FACTOR`            | 20                       | Times its at-rest length an iteration may take before k6 drops one  |
+| `MIX`                       | `measured`               | What a level's requests are made of: `measured`, `youtube`, `hot` (Mixes) |
+| `HOT`, `HOT_SHARE`          | `heartbeats`, 0.9        | `MIX=hot`: the scenario made the hot path, and its share of all requests |
+| `POPULARITY`                | `uniform` (`zipf` with `MIX=youtube`) | How viewers pick videos to watch, rate and comment on (Mixes) |
+| `ZIPF_EXPONENT`             | 0.8                      | `POPULARITY=zipf`: how steeply views fall off with a video's rank   |
 | `LOG_FAILURES`              | unset                    | Set to 1 to log every failed check with its status and body (series.sh does for seeds) |
 | `WATCH_SECONDS`             | 12 (smoke), 120          | How long a `watch` viewer watches                                   |
 | `HEARTBEAT_INTERVAL`        | server's suggestion      | Seconds between a viewer's heartbeats                               |

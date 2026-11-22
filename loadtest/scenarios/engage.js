@@ -4,6 +4,8 @@
 import { group } from 'k6';
 import { api, expectStatus, json } from '../lib/http.js';
 import { accessToken } from '../lib/auth.js';
+import { pickVideo } from '../lib/catalog.js';
+import { COMMENT_CHANCE, SUBSCRIBE_CHANCE } from '../lib/levels.js';
 import { pick, randomHex, think } from '../lib/util.js';
 
 const PHRASES = ['Great video!', 'Thanks for sharing.', 'First!', 'Very helpful, subscribed.', 'Loved the ending.'];
@@ -11,7 +13,7 @@ const PHRASES = ['Great video!', 'Thanks for sharing.', 'First!', 'Very helpful,
 export function engage(catalog) {
   if (!catalog.videos.length) return;
   const token = accessToken();
-  const video = pick(catalog.videos);
+  const video = pickVideo(catalog.videos);
 
   group('rate', () => {
     const res = api('PUT', `/videos/${video.id}/rating`, {
@@ -27,7 +29,10 @@ export function engage(catalog) {
   });
   think();
 
-  group('comment', () => {
+  // In the youtube mix few ratings come with a comment or a subscription,
+  // each drawn on its own (lib/levels.js); otherwise every one does.
+  const commenting = Math.random() < COMMENT_CHANCE;
+  if (commenting) group('comment', () => {
     const created = api('POST', `/videos/${video.id}/comments`, {
       name: 'POST /videos/{id}/comments',
       token,
@@ -48,9 +53,9 @@ export function engage(catalog) {
       expectStatus(liked, 200, 'rate comment');
     }
   });
-  think();
+  if (commenting) think();
 
-  if (!video.channelId) return;
+  if (!video.channelId || Math.random() >= SUBSCRIBE_CHANCE) return;
   group('subscribe', () => {
     const sub = api('PUT', `/channels/${video.channelId}/subscription`, { name: 'PUT /channels/{id}/subscription', token });
     expectStatus(sub, 200, 'subscribe');

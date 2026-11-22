@@ -50,6 +50,21 @@ export const LEVELS = (__ENV.LEVELS || '40,80,120,160,200,240').split(',').map((
 export const LEVEL_RAMP = __ENV.LEVEL_RAMP || '3m';
 export const LEVEL_HOLD = __ENV.LEVEL_HOLD || '15m';
 export const WARMUP = __ENV.WARMUP || '5m';
+// What the levels' requests are made of (lib/levels.js, README "Mixes"):
+// measured (the load profile's blend), youtube (public YouTube figures where
+// they exist) or hot (HOT made the hot path, with HOT_SHARE of all requests).
+export const MIX = __ENV.MIX || 'measured';
+export const HOT = __ENV.HOT || 'heartbeats';
+export const HOT_SHARE = parseFloat(__ENV.HOT_SHARE || '0.9');
+if (!(HOT_SHARE > 0 && HOT_SHARE < 1)) throw new Error(`HOT_SHARE must be between 0 and 1, got ${__ENV.HOT_SHARE}`);
+
+// Which videos viewers watch, rate and comment on (lib/catalog.js): uniform,
+// every video alike, or zipf, a few taking most views, as on YouTube. zipf
+// by default with MIX=youtube.
+export const POPULARITY = __ENV.POPULARITY || (MIX === 'youtube' ? 'zipf' : 'uniform');
+if (!['uniform', 'zipf'].includes(POPULARITY)) throw new Error(`POPULARITY must be uniform or zipf, got ${POPULARITY}`);
+export const ZIPF_EXPONENT = parseFloat(__ENV.ZIPF_EXPONENT || '0.8');
+
 // How many times its at-rest length an iteration may take before k6 runs out
 // of VUs to start the next and drops it, offering the level less than its
 // rate. Near the lab's ceiling, four was not enough (levels-6). k6 only

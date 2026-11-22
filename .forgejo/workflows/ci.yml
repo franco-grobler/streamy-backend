@@ -477,6 +477,10 @@ jobs:
             echo "--- main.js, $profile"
             k6 inspect -e PROFILE="$profile" loadtest/main.js >/dev/null
           done
+          for mix in measured youtube hot; do
+            echo "--- main.js, levels, $mix mix"
+            k6 inspect -e PROFILE=levels -e MIX="$mix" loadtest/main.js >/dev/null
+          done
           echo "--- seed.js"
           k6 inspect loadtest/seed.js >/dev/null
 

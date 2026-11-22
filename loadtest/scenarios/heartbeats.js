@@ -7,9 +7,10 @@
 // Each VU holds one open session and reports on it repeatedly, opening a new
 // one every SESSION_LENGTH heartbeats, as a population of viewers would.
 import { openSession, heartbeat } from './watch.js';
+import { pickVideo } from '../lib/catalog.js';
 import { pick, uuid } from '../lib/util.js';
 
-const SESSION_LENGTH = 60;
+export const SESSION_LENGTH = 60;
 
 const viewer = { session: null, position: 0, count: 0, clientId: null, quality: null };
 
@@ -18,7 +19,7 @@ export function heartbeats(catalog) {
 
   if (!viewer.session || viewer.count >= SESSION_LENGTH) {
     viewer.clientId = uuid();
-    viewer.session = openSession(pick(catalog.videos).id, null, viewer.clientId);
+    viewer.session = openSession(pickVideo(catalog.videos).id, null, viewer.clientId);
     viewer.position = 0;
     viewer.count = 0;
     viewer.quality = pick(['360p', '480p', '720p']);

@@ -1,7 +1,10 @@
 // What there is to browse and watch. Discovered once, in setup(), and handed
 // to every VU, so that load is spread across real ids rather than invented
 // ones that would only exercise the 404 path.
+import { POPULARITY, ZIPF_EXPONENT } from './config.js';
 import { api, json } from './http.js';
+import { seeded, seedOf } from './random.js';
+import { pick } from './util.js';
 
 // The most the listing gives per page.
 const PAGE = 50;
@@ -37,4 +40,33 @@ export function discover(maxPages = 100) {
     console.warn('catalog: no videos found; browse, watch and engage will skip id-based requests (run seed.js)');
   }
   return { videos: items, channels };
+}
+
+// The catalogue in popularity order, and each rank's cumulative weight;
+// built once per VU.
+let ranked = null;
+
+// A video to watch, rate or comment on. POPULARITY=uniform: any, alike.
+// zipf: the video at popularity rank k with weight 1 / k^ZIPF_EXPONENT, as
+// views on YouTube fall off with rank (Cha et al., IMC 2007). The ranks are
+// a seeded shuffle of the catalogue, so the same videos are popular in both
+// builds, and popularity does not follow the title order (and so the
+// account).
+export function pickVideo(videos) {
+  if (POPULARITY === 'uniform') return pick(videos);
+  if (!ranked || ranked.videos.length !== videos.length) {
+    const order = seeded(seedOf('popularity')).sample(videos, videos.length);
+    let total = 0;
+    const cumulative = order.map((_, k) => (total += 1 / Math.pow(k + 1, ZIPF_EXPONENT)));
+    ranked = { videos: order, cumulative, total };
+  }
+  const x = Math.random() * ranked.total;
+  let lo = 0;
+  let hi = ranked.cumulative.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (ranked.cumulative[mid] < x) lo = mid + 1;
+    else hi = mid;
+  }
+  return ranked.videos[lo];
 }
