@@ -40,10 +40,12 @@ export const YOUTUBE_PER_VIEW = {
   // About 3,000 views per upload: 4 billion views and 60 hours uploaded a
   // day (YouTube, 2012), at a few minutes a video.
   upload: 1 / 3000,
-  // Ratings, comments and subscriptions per view. PROVISIONAL: to be set
-  // from the Kaggle trending videos' likes and comments per view.
+  // Likes and dislikes, and comments, over all views of the 6,348 videos in
+  // Kaggle's "Trending YouTube Video Statistics" (US, Nov 2017 to Jun 2018):
+  // 0.0302 and 0.0034.
   rating: 0.03,
-  comment: 0.004,
+  comment: 0.0034,
+  // Subscriptions per view: no public source; an assumption.
   subscription: 0.002,
   // Sign-ups per view: no public source; an assumption.
   auth: 0.001,

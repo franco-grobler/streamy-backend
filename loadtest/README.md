@@ -214,12 +214,13 @@ the same for both builds and at every level.
 - **`youtube`**: per video view, how often viewers do everything else, from
   public YouTube figures where there are any (`YOUTUBE_PER_VIEW`). An
   upload per 3,000 views (YouTube reported 4 billion views and 60 hours
-  uploaded a day in 2012, at a few minutes a video); ratings, comments and
-  subscriptions per view from public video statistics (provisional until
-  set from the Kaggle trending videos); and sign-ups per view, an
-  assumption with no public source. How much a viewer watches and browses
-  per view has no public source either, so heartbeats, `watch` and `browse`
-  keep the measured mix's proportions to each other. It picks videos by
+  uploaded a day in 2012, at a few minutes a video); 0.03 ratings and
+  0.0034 comments per view (likes and dislikes, and comments, over all
+  views of the 6,348 videos in Kaggle's "Trending YouTube Video
+  Statistics", US, Nov 2017 to Jun 2018); and subscriptions and sign-ups
+  per view, assumptions with no public source. How much a viewer watches
+  and browses per view has no public source either, so heartbeats, `watch`
+  and `browse` keep the measured mix's proportions to each other. It picks videos by
   popularity (`POPULARITY=zipf`, below). Uploads and sign-ups are then too
   rare to start one a minute, so their rates are set per hour.
 - **`hot`**: one scenario, `HOT`, made the obvious hot path with `HOT_SHARE`
@@ -230,8 +231,13 @@ the same for both builds and at every level.
 `POPULARITY` decides which videos `watch`, `heartbeats` and `engage` pick:
 `uniform`, every video alike, or `zipf`, the video at popularity rank k with
 weight 1/k^`ZIPF_EXPONENT`, as views on YouTube fall off with rank (Cha et
-al., IMC 2007). The ranks are a seeded shuffle of the catalogue, so the
-same videos are popular in both builds. Over the seeded 1,000 videos at
+al., IMC 2007). The default, 0.8, lies within what YouTube studies report:
+0.56 for the requests on one campus (Gill, "YouTube Workload
+Characterization", MSc thesis, Calgary, 2008), about 0.84 for the Kaggle
+trending videos ranked 10 to 1,000, 1.0 in Cha et al.'s own simulation, and
+0.67 to 2 from the view-count exponents they fitted (1.5 to 2.5). The ranks
+are a seeded shuffle of the catalogue, so the same videos are popular in both
+builds. Over the seeded 1,000 videos at
 0.8, the top 10 take about 23% of views and the top 100 about 53%.
 `browse` picks from what the feeds and listings return, as before.
 

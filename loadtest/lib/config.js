@@ -60,7 +60,8 @@ if (!(HOT_SHARE > 0 && HOT_SHARE < 1)) throw new Error(`HOT_SHARE must be betwee
 
 // Which videos viewers watch, rate and comment on (lib/catalog.js): uniform,
 // every video alike, or zipf, a few taking most views, as on YouTube. zipf
-// by default with MIX=youtube.
+// by default with MIX=youtube. ZIPF_EXPONENT is the s in 1/k^s; YouTube
+// studies put it between about 0.56 and 1 (README, "Mixes").
 export const POPULARITY = __ENV.POPULARITY || (MIX === 'youtube' ? 'zipf' : 'uniform');
 if (!['uniform', 'zipf'].includes(POPULARITY)) throw new Error(`POPULARITY must be uniform or zipf, got ${POPULARITY}`);
 export const ZIPF_EXPONENT = parseFloat(__ENV.ZIPF_EXPONENT || '0.8');
