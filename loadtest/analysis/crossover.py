@@ -3,7 +3,7 @@
 
 Reads levels.csv files (export_runs.py, PROFILE=levels runs of each build)
 and, per architecture, fits cost per hour against the request rate served,
-over the levels that met every budget:
+over the levels at which every architecture met every budget:
 
     cost(rps) = fixed + marginal * rps
 
@@ -18,6 +18,12 @@ with the smaller marginal cost. The autoscaler adds whole pods, so real cost
 is a staircase around the line; compare.csv sets the measured levels side by
 side, without the fit.
 
+Every build is fitted over the same levels, the shared range. Fitted over its
+own levels instead, a build that met its budgets at more levels would have its
+line shaped by load the other was never measured at (an autoscaler step at the
+top, say), and the two lines' slopes, and so the crossover, would compare
+different ranges. A build's own highest level within budget is still given.
+
 Writes to OUT_DIR:
 
   fits.csv       per architecture: fixed and marginal cost, fit quality,
@@ -29,7 +35,7 @@ Writes to OUT_DIR:
                  one's cost, and the cheaper
 
 With several runs of each build (--pooled, export_runs.py's
-pooled_levels.csv), the levels fitted are those that met every budget on the
+pooled_levels.csv), a level meets the budgets when it met every budget on the
 runs' requests pooled, and only the valid runs it lists count. The line goes
 through each level's median cost and rate across runs, and the crossover gets
 an interval: whole runs are resampled with replacement, each build's on its
@@ -79,6 +85,17 @@ def crossing(a, b):
     return (b[0] - a[0]) / (a[1] - b[1])
 
 
+def shared_levels(met):
+    """The levels at which every architecture met every budget, from
+    {arch: set of levels that met them}."""
+    return set.intersection(*met.values()) if met else set()
+
+
+def too_few(shared):
+    print(f"{len(shared)} level(s) met every budget in every build; need two for a line",
+          file=sys.stderr)
+
+
 def load(paths):
     rows = []
     for path in paths:
@@ -92,21 +109,24 @@ def analyse(rows):
     for r in rows:
         by_arch.setdefault(r["Architecture"], []).append(r)
 
+    met = {arch: {float(r["Level (req/s)"]) for r in levels if r["Budgets met"] == "yes"}
+           for arch, levels in by_arch.items()}
+    shared = shared_levels(met)
     fits = {}
-    for arch, levels in sorted(by_arch.items()):
-        good = [(float(r[RATE]), float(r[COST])) for r in levels if r["Budgets met"] == "yes"]
-        if len(good) < 2:
-            print(f"{arch}: {len(good)} level(s) met every budget; need two for a line",
-                  file=sys.stderr)
-            continue
-        intercept, slope, r2 = fit(good)
-        fits[arch] = {
-            "Architecture": arch, "Fixed (USD/h)": intercept,
-            "Marginal (USD/h per req/s)": slope, "R squared": r2,
-            "Levels fitted": len(good),
-            "From (req/s)": min(x for x, _ in good), "To (req/s)": max(x for x, _ in good),
-            "Highest level meeting budgets (req/s)": max(x for x, _ in good),
-        }
+    if len(shared) < 2:
+        too_few(shared)
+    else:
+        for arch, levels in sorted(by_arch.items()):
+            good = [(float(r[RATE]), float(r[COST])) for r in levels
+                    if float(r["Level (req/s)"]) in shared]
+            intercept, slope, r2 = fit(good)
+            fits[arch] = {
+                "Architecture": arch, "Fixed (USD/h)": intercept,
+                "Marginal (USD/h per req/s)": slope, "R squared": r2,
+                "Levels fitted": len(good),
+                "From (req/s)": min(x for x, _ in good), "To (req/s)": max(x for x, _ in good),
+                "Highest level meeting budgets (req/s)": max(met[arch]),
+            }
 
     crossovers = []
     for a, b in itertools.combinations(sorted(fits), 2):
@@ -149,19 +169,27 @@ def analyse(rows):
     return list(fits.values()), crossovers, compare
 
 
-def series_points(rows, pooled):
-    """Per architecture, its valid runs and, for each level that met every
-    budget pooled, each run's (rate, cost): {arch: {run: {level: (x, y)}}}."""
-    met, valid = {}, {}
+def series_met(pooled):
+    """Per architecture, the levels that met every budget pooled."""
+    met = {}
     for p in pooled:
-        arch = p["Architecture"]
-        valid.setdefault(arch, set()).update(p["Run IDs"].split())
+        lv = met.setdefault(p["Architecture"], set())
         if p["Budgets met"] == "yes":
-            met.setdefault(arch, set()).add(float(p["Level (req/s)"]))
+            lv.add(float(p["Level (req/s)"]))
+    return met
+
+
+def series_points(rows, pooled):
+    """Per architecture, its valid runs and, for each level of the shared
+    range, each run's (rate, cost): {arch: {run: {level: (x, y)}}}."""
+    valid = {}
+    for p in pooled:
+        valid.setdefault(p["Architecture"], set()).update(p["Run IDs"].split())
+    shared = shared_levels(series_met(pooled))
     points = {}
     for r in rows:
         arch, level = r["Architecture"], float(r["Level (req/s)"])
-        if r["Run"] in valid.get(arch, ()) and level in met.get(arch, ()):
+        if r["Run"] in valid.get(arch, ()) and level in shared:
             points.setdefault(arch, {}).setdefault(r["Run"], {})[level] = (float(r[RATE]), float(r[COST]))
     return points
 
@@ -201,13 +229,12 @@ def bootstrap(points, draws, seed):
 
 
 def analyse_series(rows, pooled, draws=10000, seed=1):
+    met = series_met(pooled)
     points = series_points(rows, pooled)
     fits = {}
     for arch in sorted(points):
         line = median_line(points[arch].values())
         if line is None:
-            print(f"{arch}: fewer than two levels met every budget pooled; need two for a line",
-                  file=sys.stderr)
             continue
         xs = [x for levels in points[arch].values() for x, _ in levels.values()]
         fits[arch] = {
@@ -216,7 +243,10 @@ def analyse_series(rows, pooled, draws=10000, seed=1):
             "Levels fitted": len({lv for levels in points[arch].values() for lv in levels}),
             "Runs": len(points[arch]),
             "From (req/s)": min(xs), "To (req/s)": max(xs),
+            "Highest level meeting budgets (req/s)": max(met[arch]) if met[arch] else "",
         }
+    if not fits:
+        too_few(shared_levels(met))
     boot = bootstrap({a: points[a] for a in fits}, draws, seed)
     crossovers = []
     for (a, b), (xs, none) in boot.items():
@@ -291,7 +321,9 @@ def main(out, paths, pooled=None, draws=10000, seed=1):
               f'{f["Marginal (USD/h per req/s)"]} USD/h per req/s '
               f'(R squared {f["R squared"]}, {f["From (req/s)"]}-{f["To (req/s)"]} req/s)')
     for c in fmt(crossovers):
+        crossed = 100 - float(c.get("Draws without a crossing (%)", 0))
         interval = (f', 95% interval {c["95% interval from (req/s)"]}-{c["95% interval to (req/s)"]}'
+                    f' over the {crossed:g}% of draws that crossed'
                     if "95% interval from (req/s)" in c else "")
         print(f'{c["Architectures"]}: {c["Crossover (req/s)"] or "no"} req/s '
               f'({c["Crossover is"]}{interval}); {c["Cheaper below"]} below, {c["Cheaper above"]} above')

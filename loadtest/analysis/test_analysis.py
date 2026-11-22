@@ -346,6 +346,21 @@ class Crossover(unittest.TestCase):
         _, crossovers, _ = crossover.analyse(rows)
         self.assertEqual(crossovers[0]["Cheaper below"], "a")
 
+    def test_every_build_fitted_over_the_shared_range(self):
+        # The monolith meets its budgets up to 160 but steepens above 80;
+        # micro-services meets them only up to 80.
+        rows = []
+        for x in (40, 80, 120, 160):
+            rows.append(level_row("monolith", x, x, 1 + 0.01 * x + (0.05 * (x - 80) if x > 80 else 0)))
+            rows.append(level_row("microservices", x, x, 1.5 + 0.005 * x, "yes" if x <= 80 else "no"))
+        fits, _, _ = crossover.analyse(rows)
+        by = {f["Architecture"]: f for f in fits}
+        self.assertAlmostEqual(by["monolith"]["Marginal (USD/h per req/s)"], 0.01)
+        self.assertEqual({(f["From (req/s)"], f["To (req/s)"], f["Levels fitted"]) for f in fits},
+                         {(40.0, 80.0, 2)})
+        self.assertEqual(by["monolith"]["Highest level meeting budgets (req/s)"], 160)
+        self.assertEqual(by["microservices"]["Highest level meeting budgets (req/s)"], 80)
+
     def test_levels_missing_budgets_are_left_out(self):
         rows = [level_row("monolith", 40, 40, 1), level_row("monolith", 80, 80, 9, met="no")]
         err = io.StringIO()
@@ -538,6 +553,19 @@ class Series(unittest.TestCase):
         points = crossover.series_points(rows, pooled)
         self.assertEqual(set(points["monolith"]), {"good"})
         self.assertEqual(set(points["monolith"]["good"]), {40.0, 80.0})
+
+    def test_series_fitted_over_the_shared_range(self):
+        rows, pooled = self.series(noise=0.0)
+        pooled = [dict(p, **{"Budgets met": "no"})
+                  if p["Architecture"] == "microservices" and float(p["Level (req/s)"]) > 80 else p
+                  for p in pooled]
+        points = crossover.series_points(rows, pooled)
+        self.assertEqual({lv for runs in points.values() for levels in runs.values() for lv in levels},
+                         {40.0, 80.0})
+        fits, _, _ = crossover.analyse_series(rows, pooled, draws=50)
+        by = {f["Architecture"]: f for f in fits}
+        self.assertEqual({f["To (req/s)"] for f in fits}, {80.0})
+        self.assertEqual(by["monolith"]["Highest level meeting budgets (req/s)"], 160)
 
     def test_arguments(self):
         paths, opts = crossover.parse_args(["out", "a.csv", "--pooled", "p.csv", "--draws", "50"])
