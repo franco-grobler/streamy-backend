@@ -402,8 +402,12 @@ vCPU and GiB at Fargate's prices, no rounding and nothing else), to compare
 with runs exported before the bill.
 
 `analysis/crossover.py` reads the levels tables of both builds and, per
-build, fits `cost = fixed + marginal x rate` over the levels that met every
-budget. The builds cost the same at
+build, fits `cost = fixed + marginal x rate` over the shared range: the
+levels at which every build met every budget. Fitted over its own levels
+instead, a build that holds its budgets further would have its line bent by
+levels the other never reached, and the lines could cross where nothing was
+compared. `fits.csv` still gives each build's highest level meeting its
+budgets. The builds cost the same at
 
     rate* = (fixed_b - fixed_a) / (marginal_a - marginal_b)
 
@@ -434,8 +438,8 @@ level on all their steady requests pooled, and gives the median and
 quartiles across runs of cost, CPU and the rate achieved;
 `pooled_endpoints.csv` does the same per endpoint. `crossover.py --pooled`
 then fits each build's line through its levels' medians, over the levels
-that met every budget pooled, and bootstraps whole runs for a 95% interval
-on the crossover:
+at which every build met every budget pooled, and bootstraps whole runs for
+a 95% interval on the crossover:
 
 ```sh
 REFERENCE_SNAPSHOT=results/thesis-1.reference.json \
