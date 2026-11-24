@@ -82,11 +82,30 @@ BOOKKEEPING = re.compile(r"(^|_)(outbox|processed_events|jobs|index_state|creden
 # Projections whose row counts depend on when a scheduled job last ran,
 # not on the data: recommendations' decay job, which each of its pods (or
 # the monolith's) queues when it starts and then every hour, deletes the
-# affinities below MinWeight, a dislike's among them. Whether one ran
-# between the seed and the snapshot is chance: a scale-up during the seed
-# starts a pod. They are reported, and waited for by settle, but not
-# compared, so that the check stops a series only on the data itself.
-UNSTABLE = {"recommendation.affinities"}
+# affinities below MinWeight, a dislike's among them; its trending job
+# (every 5 minutes) and co-visitation job (every 15) rebuild their tables
+# from the views; analytics' rollup builds the hourly and daily tables
+# from the raw events, and its maintenance prunes the realtime window.
+# Whether one ran between the seed and the snapshot is chance: a scale-up
+# during the seed starts a pod, and settle can return before a job's next
+# tick (cal-1: trending 200 rows in the reference, 0 at a run's start).
+# They are reported, and waited for by settle, but not compared, so that
+# the check stops a series only on the data itself: the views, ratings and
+# raw events they are built from are compared.
+UNSTABLE = {
+    "recommendation.affinities",
+    "recommendation.trending",
+    "recommendation.trending_snapshots",
+    "recommendation.covisitation",
+    "analytics.channel_hourly",
+    "analytics.channel_daily",
+    "analytics.video_hourly",
+    "analytics.video_daily",
+    "analytics.demographic_daily",
+    "analytics.retention_daily",
+    "analytics.traffic_daily",
+    "analytics.realtime_views",
+}
 # The pods holding no data of their own, replaced after a reset so that no
 # cache outlives the data it was built from.
 STATELESS = re.compile(rf"{RELEASE}-(monolith|gateway|auth|users|video|transcode|playback|engagement|"

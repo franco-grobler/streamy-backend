@@ -465,6 +465,18 @@ class Validity(unittest.TestCase):
         later = {"tables": {"analytics.rollup_windows": 3}, "buckets": {}}
         self.assertEqual(data.differences(ref, later), [])
 
+    def test_scheduled_projections_follow_their_jobs(self):
+        # cal-1: trending rebuilt in the reference, not yet at a run's start,
+        # and the analytics rollup the other way round; the sources agree.
+        import data
+        ref = {"tables": {"recommendation.trending": 200, "analytics.channel_daily": 0,
+                          "analytics.video_daily": 0, "recommendation.views": 50}, "buckets": {}}
+        now = {"tables": {"recommendation.trending": 0, "analytics.channel_daily": 198,
+                          "analytics.video_daily": 948, "recommendation.views": 50}, "buckets": {}}
+        self.assertEqual(data.differences(ref, now), [])
+        now["tables"]["recommendation.views"] = 49
+        self.assertEqual(data.differences(ref, now), ["recommendation.views: 50 rows, now 49"])
+
 
 class TranscodeDrain(unittest.TestCase):
     # [queued, finished, state]; the run is 100 to 200.

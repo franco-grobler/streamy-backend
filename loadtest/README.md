@@ -188,11 +188,14 @@ The comparison is across the builds: the reference is the first run's,
 whichever build that is. It counts the rows of each domain table and the
 objects in each bucket. It leaves out the bookkeeping, which differs by
 design (outboxes, applied migrations: one schema in the monolith, one per
-service database), and each viewer's affinities, whose row count depends
-on whether recommendations' decay job has run since the seed. Every new
-pod runs it, and then every hour; it forgets the interests below
-`MinWeight`, a dislike's among them. Both are still in the snapshots, and
-in `data.csv`.
+service database), and the projections scheduled jobs rebuild, whose row
+counts depend on whether the job has run since the seed: each viewer's
+affinities (recommendations' decay job, which every new pod runs and then
+every hour, forgets the interests below `MinWeight`, a dislike's among
+them), trending (every 5 minutes) and co-visitation (every 15), and
+analytics' hourly and daily rollups and realtime window. The views,
+ratings and raw events they are built from are compared. All are still in
+the snapshots, and in `data.csv`.
 
 ```sh
 BASE_URL=https://streamy.example/api ./series.sh thesis-1 -e LEVELS=40,80,120,160,200,240,280,320
