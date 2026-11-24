@@ -56,12 +56,18 @@ Writes to OUT_DIR:
   pooled_endpoints.csv
                       the same per endpoint: pooled percentiles, and the
                       median and quartiles of each run's p95 and p99
+  level_services.csv  PROFILE=levels: each level's steady requests by the
+                      service the gateway routes them to
+                      (internal/gateway/routes.gen.go), and its share
+  pooled_services.csv the same over each architecture's valid runs, with
+                      the pooled p95 and p99 of each service's routes
 
 Validity: a run is invalid, to be run again rather than left out quietly,
 when etcd changed leader, a container of the system under test restarted
 (an OOM kill among them), a level dropped DROP_BUDGET or more of its
-iterations, the signing keys rotated during it, its preparation failed, or
-its start data differs from the reference.
+iterations, the signing keys rotated during it, its preparation failed,
+its start data differs from the reference, or (MIX=service) its hot service
+took less than MIN_HOT_SHARE of a level's requests.
 
 Usage: export_runs.py RESULTS_DIR OUT_DIR RUN_ID [RUN_ID ...]
 
@@ -76,6 +82,8 @@ Settings, from the environment (defaults are the homelab's):
   PRICE_*             the bill's prices (USD; see "The bill" below)
   ZONES               availability zones the pods are spread over (3)
   GENERATOR, IMAGE    recorded with every run
+  MIN_HOT_SHARE       MIX=service: the least share of a level's requests the
+                      hot service must take (0.85)
 """
 
 import csv
@@ -139,11 +147,14 @@ IMAGE = ENV("IMAGE", "")
 
 PROFILES_JS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "profiles.js")
 WORKERS = "10.10.50.2[0-2]:9100"
+# The hosts node_exporter names by host name: the noise table's.
+HOST_NAMES = "mike|norm|cliff|sam"
 # lib/config.js's defaults, for settings a run did not pass.
 DEFAULTS = {"PROFILE": "smoke", "VUS": "50", "HEARTBEAT_RATE": "200",
             "DURATION": "10m", "RAMP": "2m", "LEVELS": "40,80,120,160,200,240",
             "LEVEL_RAMP": "3m", "LEVEL_HOLD": "15m", "WARMUP": "5m",
-            "SCENARIOS": "all", "ARCHITECTURE": "monolith"}
+            "SCENARIOS": "all", "ARCHITECTURE": "monolith", "MIX": "measured",
+            "HOT": ""}
 RELEASE = ENV("RELEASE", "streamy")
 # A pod's component from its name: a Deployment's pods end in the
 # ReplicaSet's hash and five characters, a StatefulSet's in an ordinal.
@@ -166,6 +177,11 @@ ERROR_BUDGET = 0.01
 # A level is offered its rate only if k6 started its iterations: more
 # dropped than this (out of those scheduled) and it was offered less.
 DROP_BUDGET = 0.01
+# MIX=service plans HOT_SHARE (0.9) of requests on the hot service; less than
+# this at a level and the run did not load the service it was meant to.
+MIN_HOT_SHARE = float(ENV("MIN_HOT_SHARE", "0.85"))
+ROUTES_GO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
+                         "internal", "gateway", "routes.gen.go")
 
 
 # Statistics ----------------------------------------------------------------
@@ -188,16 +204,41 @@ def trend(values):
 
 # Inputs --------------------------------------------------------------------
 
-def parse_budgets(text):
-    """{endpoint: [(stat, limit_ms)]} from the LATENCY table in profiles.js."""
-    block = re.search(r"const LATENCY = \{(.*?)\n\};", text, re.S)
+def parse_budgets(text, table="LATENCY"):
+    """{endpoint: [(stat, limit_ms)]} from a table in profiles.js: LATENCY, or
+    SERVICE_LATENCY, which MIX=service adds."""
+    block = re.search(rf"const {table} = \{{(.*?)\n\}};", text, re.S)
     if not block:
-        raise ValueError("no LATENCY table in profiles.js")
+        raise ValueError(f"no {table} table in profiles.js")
     budgets = {}
     for name, limits in re.findall(r"'([^']+)':\s*\[([^\]]*)\]", block.group(1)):
         budgets[name] = [(stat, float(limit)) for stat, limit in
                          re.findall(r"'(p\(\d+\))<(\d+(?:\.\d+)?)'", limits)]
     return budgets
+
+
+def parse_routes(text):
+    """{route template: service} from the gateway's generated table."""
+    return dict(re.findall(r'Pattern: "([^"]+)", Module: "([^"]+)"', text))
+
+
+def service_of(name, routes):
+    """The service a request's name tag is routed to: its route template,
+    less the query some names carry (GET /videos?channelId). Requests to the
+    object store's presigned URLs never reach a service."""
+    route = name.split("?", 1)[0]
+    if route in routes:
+        return routes[route]
+    return "object store" if " /" not in route else "unrouted"
+
+
+def service_shares(names, routes):
+    """{service: requests} from {name: requests}."""
+    out = {}
+    for name, n in names.items():
+        svc = service_of(name, routes)
+        out[svc] = out.get(svc, 0) + n
+    return out
 
 
 def parse_settings(raw):
@@ -247,7 +288,7 @@ def read_raw(path):
                 lv = levels.setdefault(float(tags["level"]), {
                     "first": None, "last": None, "requests": 0, "failed": 0,
                     "iterations": 0, "dropped": 0, "sent": 0.0, "received": 0.0,
-                    "connections": 0, "trends": {}})
+                    "connections": 0, "names": {}, "trends": {}})
                 if metric == "http_reqs":
                     # The steady window is the span of its requests, not of
                     # every data point: an iteration's later metrics carry
@@ -256,6 +297,7 @@ def read_raw(path):
                     lv["first"] = t if lv["first"] is None else min(lv["first"], t)
                     lv["last"] = t if lv["last"] is None else max(lv["last"], t)
                     lv["requests"] += 1
+                    lv["names"][name] = lv["names"].get(name, 0) + 1
                     if row[e_i] == "false":
                         lv["failed"] += 1
                 elif metric == "iterations":
@@ -312,11 +354,13 @@ def key_ids(jwks):
     return sorted(k.get("kid", "") for k in (jwks or {}).get("keys", []))
 
 
-def validity(leader_changes, restarts, dropped, jwks=(None, None), prep=None, data_diff=()):
+def validity(leader_changes, restarts, dropped, jwks=(None, None), prep=None, data_diff=(),
+             hot=None):
     """Why a run is invalid, or nothing when it is valid. dropped is each
     level's share of iterations dropped; jwks the key sets before and after
     the run; prep what series.sh's preparation found; data_diff how its
-    start data differs from the reference."""
+    start data differs from the reference; hot, for MIX=service, the hot
+    service and each level's share of requests it took."""
     reasons = []
     if leader_changes:
         reasons.append(f"etcd changed leader {leader_changes} time(s)")
@@ -333,6 +377,12 @@ def validity(leader_changes, restarts, dropped, jwks=(None, None), prep=None, da
     if data_diff:
         reasons.append(f"start data differs from the reference ({len(data_diff)}): "
                        + "; ".join(data_diff[:3]))
+    if hot:
+        service, shares = hot
+        for rps in sorted(shares):
+            if shares[rps] < MIN_HOT_SHARE:
+                reasons.append(f"level {rps:g}: {service} took {100 * shares[rps]:.1f}% of requests, "
+                               f"under {100 * MIN_HOT_SHARE:.0f}%")
     return reasons
 
 
@@ -342,11 +392,12 @@ def spread(values):
     return quantile(v, 0.25), quantile(v, 0.5), quantile(v, 0.75)
 
 
-def pool(runs, budgets):
+def pool(runs, budgets, routes=None):
     """One architecture's level over its valid runs. runs holds, per run,
-    read_raw's level plus the run's cost, CPU and achieved rate. Budgets are
-    judged on every run's steady requests pooled: one verdict per level, far
-    steadier near a budget than any single run's."""
+    read_raw's level plus the run's cost, CPU, pods and achieved rate.
+    Budgets are judged on every run's steady requests pooled: one verdict per
+    level, far steadier near a budget than any single run's. With routes,
+    the requests and latency of each service's routes too."""
     requests = sum(r["lv"]["requests"] for r in runs)
     failed = sum(r["lv"]["failed"] for r in runs)
     iterations = sum(r["lv"]["iterations"] for r in runs)
@@ -364,9 +415,23 @@ def pool(runs, budgets):
     failed_ratio = failed / requests if requests else 0.0
     dropped_ratio = dropped / (iterations + dropped) if iterations + dropped else 0.0
     ok, missed = judge(endpoints, budgets, failed_ratio, dropped_ratio)
+    services = {}
+    if routes is not None:
+        names = {}
+        for r in runs:
+            for name, n in r["lv"]["names"].items():
+                names[name] = names.get(name, 0) + n
+        by_service = {}
+        for name, values in samples.items():
+            by_service.setdefault(service_of(name, routes), []).extend(values)
+        services = {svc: {"requests": n, "share": n / requests if requests else 0.0,
+                          "latency": trend(by_service[svc]) if by_service.get(svc) else None}
+                    for svc, n in service_shares(names, routes).items()}
     return {"ok": ok, "missed": missed, "requests": requests, "failed_ratio": failed_ratio,
             "dropped_ratio": dropped_ratio, "endpoints": endpoints, "per_run": per_run,
-            **{k: spread([r[k] for r in runs]) for k in ("cost", "cpu_used", "cpu_requested", "achieved")}}
+            "services": services,
+            **{k: spread([r[k] for r in runs])
+               for k in ("cost", "cpu_used", "cpu_requested", "pods", "achieved")}}
 
 
 def transcode_drain(jobs, t0, t1):
@@ -609,6 +674,30 @@ def sut_resources(end, secs):
     }
 
 
+def component_cpu_used(end, secs):
+    """Mean CPU used per component of the system under test over the secs
+    before end."""
+    used = f'namespace="{NAMESPACE}",pod!~"{EXCLUDE}",container!="",container!="POD"'
+    cpu = with_component(f"rate(container_cpu_usage_seconds_total{{{used}}}[1m])")
+    q = f"avg_over_time((sum by (component) ({cpu}))[{secs}s:30s])"
+    return {r["metric"].get("component", ""): float(r["value"][1])
+            for r in prom_cluster("/api/v1/query", {"query": q, "time": end})}
+
+
+def level_hosts(end, secs):
+    """The busiest host and its peak CPU, and the workers' peak steal, over
+    the secs before end: whether a level found the lab's ceiling rather
+    than the build's."""
+    busy = (f"max_over_time((1 - avg by (instance) (rate(node_cpu_seconds_total"
+            f'{{instance=~"{HOST_NAMES}",mode="idle"}}[1m])))[{secs}s:30s])')
+    peaks = {r["metric"].get("instance", ""): float(r["value"][1])
+             for r in prom_cluster("/api/v1/query", {"query": busy, "time": end})}
+    busiest = max(peaks, key=peaks.get) if peaks else ""
+    steal = at(end, f'max(max_over_time((avg by (instance) (rate(node_cpu_seconds_total'
+                    f'{{mode="steal",instance=~"{WORKERS}"}}[1m])))[{secs}s:30s]))')
+    return {"busiest": busiest, "cpu_max": 100 * peaks.get(busiest, 0.0), "steal_max": 100 * steal}
+
+
 # Components that read from the object store, whichever the build deploys:
 # what they download is free within a region, so it is not cross-zone
 # traffic. Transcode fetches each upload's source; in the monolith, the
@@ -792,10 +881,14 @@ def write(path, rows):
 
 
 def export(results, out, runs):
-    budgets = parse_budgets(read(PROFILES_JS))
+    profiles = read(PROFILES_JS)
+    base_budgets = parse_budgets(profiles)
+    service_budgets = {**base_budgets, **parse_budgets(profiles, "SERVICE_LATENCY")}
+    routes = parse_routes(read(ROUTES_GO))
     tables = {k: [] for k in ("runs", "endpoints", "live_store", "resources", "noise",
                               "levels", "level_endpoints", "components", "data", "validity",
-                              "pooled_levels", "pooled_endpoints")}
+                              "pooled_levels", "pooled_endpoints", "level_services",
+                              "pooled_services")}
     # Each architecture's levels, from its valid runs only.
     pooled = {}
     reference = read(ENV("REFERENCE_SNAPSHOT", f"{results}/reference.data-start.json"), None)
@@ -811,6 +904,8 @@ def export(results, out, runs):
         secs = int((t1 - t0).total_seconds())
         win = f"{secs}s"
         s = parse_settings(read(f"{results}/{run}.args", ""))
+        hot = s["HOT"] if s["MIX"] == "service" else ""
+        budgets = service_budgets if hot else base_budgets
         sel = f'run_id="{run}"'
         raw_path = f"{results}/{run}.csv.gz"
         before, after = (json.loads(read(f"{results}/{run}.data-{w}.json", "null"))
@@ -959,8 +1054,15 @@ def export(results, out, runs):
                               {rps: lv["first"] + span for rps, lv in levels.items()})
         left = sum(shares.values())
         run_levels = {}
+        hot_shares = {}
         for rps in sorted(levels):
             lv = levels[rps]
+            # A run STOP_AT ended (services.sh CALIBRATE=1) stops partway
+            # through its last level: that level's window is what it ran.
+            span = max(1, int(steady))
+            partial = lv["last"] - lv["first"] + 1 < 0.9 * span
+            if partial:
+                span = max(1, lv["last"] - lv["first"] + 1)
             achieved = lv["requests"] / span
             failed_ratio = lv["failed"] / lv["requests"] if lv["requests"] else 0.0
             endpoints = {name: m for (metric, name), m in lv["trends"].items()
@@ -994,8 +1096,22 @@ def export(results, out, runs):
             totals["Transcode drain"] = drain_share * 3600 / span
             cost = sum(totals.values())
             run_levels[rps] = {"run": run, "lv": lv, "cost": cost, "cpu_used": r["cpu_used"],
-                               "cpu_requested": r["cpu_requested"], "achieved": achieved,
-                               "dropped_ratio": dropped_ratio}
+                               "cpu_requested": r["cpu_requested"], "pods": r["pods"],
+                               "achieved": achieved, "dropped_ratio": dropped_ratio,
+                               "budgets": budgets, "hot": hot}
+            by_service = service_shares(lv["names"], routes)
+            for svc in sorted(by_service, key=lambda k: -by_service[k]):
+                tables["level_services"].append({
+                    "Run": run, "Architecture": s["ARCHITECTURE"], "Level (req/s)": f"{rps:g}",
+                    "Service": svc, "Requests": by_service[svc],
+                    "Share (%)": f'{100 * by_service[svc] / lv["requests"]:.2f}' if lv["requests"] else ""})
+            hot_latency = None
+            if hot:
+                hot_shares[rps] = by_service.get(hot, 0) / lv["requests"] if lv["requests"] else 0.0
+                hot_latency = trend([v for (metric, name), values in lv["samples"].items()
+                                     if metric == "http_req_duration" and service_of(name, routes) == hot
+                                     for v in values] or [0.0])
+            hosts = level_hosts(end_iso, span)
             hb = endpoints.get(HEARTBEAT)
             waits = sorted(turnaround((after or {}).get("transcode_jobs") or [], lv["first"], lv["first"] + span))
             tables["levels"].append({
@@ -1005,6 +1121,14 @@ def export(results, out, runs):
                 "Dropped (%)": f"{100 * dropped_ratio:.3f}",
                 "Heartbeat p95 (ms)": ms(hb["p(95)"]) if hb else "",
                 "Heartbeat p99 (ms)": ms(hb["p(99)"]) if hb else "",
+                "Hot service": hot,
+                "Hot share (%)": f"{100 * hot_shares[rps]:.2f}" if hot else "",
+                "Hot p95 (ms)": ms(hot_latency["p(95)"]) if hot_latency else "",
+                "Hot p99 (ms)": ms(hot_latency["p(99)"]) if hot_latency else "",
+                "Partial": "yes" if partial else "",
+                "Busiest host": hosts["busiest"],
+                "Busiest host CPU max (%)": f'{hosts["cpu_max"]:.0f}',
+                "Worker steal max (%)": f'{hosts["steal_max"]:.1f}',
                 "Transcodes": len(waits),
                 "Transcode p50 (s)": f"{quantile(waits, 0.5):.1f}" if waits else "",
                 "Transcode p95 (s)": f"{quantile(waits, 0.95):.1f}" if waits else "",
@@ -1027,12 +1151,14 @@ def export(results, out, runs):
                 "LCUs": f'{extra["lcus"]:.3f}',
                 "Steady from (UTC)": iso(lv["first"]), "Steady to (UTC)": iso(lv["first"] + span),
             })
+            used = component_cpu_used(end_iso, span)
             for comp in sorted(comps):
                 c = comps[comp]
                 tables["components"].append({
                     "Run": run, "Architecture": s["ARCHITECTURE"], "Level (req/s)": f"{rps:g}",
                     "Component": comp, "Pods": f'{c["pods"]:.1f}',
                     "CPU requested (cores)": f'{c["cpu"]:.2f}', "Memory requested (GiB)": f'{c["mem"]:.2f}',
+                    "CPU used (cores)": f'{used.get(comp, 0):.2f}',
                     "Fargate vCPU": f'{c["vcpu"]:.2f}', "Fargate GB": f'{c["gb"]:.2f}',
                     "Compute (USD/h)": f'{c["compute"]:.4f}',
                     "Storage (GB)": f'{c["volume_gb"]:.2f}', "Volumes (USD/h)": f'{c["volume"]:.5f}',
@@ -1064,7 +1190,7 @@ def export(results, out, runs):
         prep = json.loads(read(f"{results}/{run}.prep.json", "null"))
         data_diff = differences(reference, before) if reference and before else []
         reasons = validity(leaders, restarts, {rps: v["dropped_ratio"] for rps, v in run_levels.items()},
-                           jwks, prep, data_diff)
+                           jwks, prep, data_diff, (hot, hot_shares) if hot else None)
         tables["validity"].append({"Run": run, "Architecture": s["ARCHITECTURE"],
                                    "Valid": "no" if reasons else "yes", "Reasons": "; ".join(reasons),
                                    "Start data checked": "yes" if reference and before else "no",
@@ -1076,9 +1202,13 @@ def export(results, out, runs):
         timeseries(out, run, start, end, t0, sel)
 
     for (arch, rps), runs in sorted(pooled.items()):
-        p = pool(runs, budgets)
+        budgets = runs[0]["budgets"]
+        hot = runs[0]["hot"]
+        p = pool(runs, budgets, routes)
         key = {"Architecture": arch, "Level (req/s)": f"{rps:g}", "Runs": len(runs),
                "Run IDs": " ".join(r["run"] for r in runs)}
+        h = p["services"].get(hot) if hot else None
+        hl = h["latency"] if h else None
         tables["pooled_levels"].append({
             **key, "Requests": p["requests"], "Failed (%)": f'{100 * p["failed_ratio"]:.3f}',
             "Dropped (%)": f'{100 * p["dropped_ratio"]:.3f}',
@@ -1086,9 +1216,21 @@ def export(results, out, runs):
             **{f"{label} {q}": f"{v:.{digits}f}"
                for k, label, digits in (("achieved", "Achieved (req/s)", 1), ("cost", "Cost (USD/h)", 4),
                                         ("cpu_used", "CPU used (cores)", 2),
-                                        ("cpu_requested", "CPU requested (cores)", 2))
+                                        ("cpu_requested", "CPU requested (cores)", 2),
+                                        ("pods", "Pods", 1))
                for q, v in zip(("Q1", "median", "Q3"), p[k])},
+            "Hot service": hot,
+            "Hot share (%)": f'{100 * h["share"]:.2f}' if h else "",
+            "Hot p95 (ms)": ms(hl["p(95)"]) if hl else "",
+            "Hot p99 (ms)": ms(hl["p(99)"]) if hl else "",
         })
+        for svc in sorted(p["services"], key=lambda k: -p["services"][k]["requests"]):
+            v = p["services"][svc]
+            lat = v["latency"]
+            tables["pooled_services"].append({
+                **key, "Service": svc, "Requests": v["requests"], "Share (%)": f'{100 * v["share"]:.2f}',
+                "p50 (ms)": ms(lat["med"]) if lat else "", "p95 (ms)": ms(lat["p(95)"]) if lat else "",
+                "p99 (ms)": ms(lat["p(99)"]) if lat else ""})
         for name in sorted(p["endpoints"]):
             m, limits = p["endpoints"][name], budgets.get(name, [])
             row = {**key, "Endpoint": name, "Requests": m["count"], "p50 (ms)": ms(m["med"]),

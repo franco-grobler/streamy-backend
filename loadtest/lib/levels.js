@@ -4,8 +4,20 @@
 // builds are offered exactly the same requests per second, and a level's
 // cost can be compared between them.
 import exec from 'k6/execution';
-import { HOT, HOT_SHARE, LEVEL_HOLD, LEVEL_RAMP, LEVELS, MAX_VUS_FACTOR, MIX, PROFILE, WARMUP } from './config.js';
+import {
+  HOT,
+  HOT_SHARE,
+  LEVEL_HOLD,
+  LEVEL_RAMP,
+  LEVELS,
+  MAX_VUS_FACTOR,
+  MIX,
+  PROFILE,
+  SCENARIOS,
+  WARMUP,
+} from './config.js';
 import { SESSION_LENGTH } from '../scenarios/heartbeats.js';
+import { SERVICE_REQUESTS } from '../scenarios/service.js';
 
 // MIX=measured: each scenario's share of all requests, the blend of the load
 // profile as measured in run monolith-load-3 (2026-11-16). That blend follows
@@ -51,11 +63,14 @@ export const YOUTUBE_PER_VIEW = {
   auth: 0.001,
 };
 
+// The youtube mix, alone or as the service mix's background.
+const YOUTUBE = MIX === 'youtube' || MIX === 'service';
+
 // Of the engage iterations (one rating each), the share that go on to
 // comment and to subscribe (scenarios/engage.js): every one in the measured
-// and hot mixes, YOUTUBE_PER_VIEW's ratios in the youtube mix.
-export const COMMENT_CHANCE = MIX === 'youtube' ? YOUTUBE_PER_VIEW.comment / YOUTUBE_PER_VIEW.rating : 1;
-export const SUBSCRIBE_CHANCE = MIX === 'youtube' ? YOUTUBE_PER_VIEW.subscription / YOUTUBE_PER_VIEW.rating : 1;
+// and hot mixes, YOUTUBE_PER_VIEW's ratios in the youtube and service mixes.
+export const COMMENT_CHANCE = YOUTUBE ? YOUTUBE_PER_VIEW.comment / YOUTUBE_PER_VIEW.rating : 1;
+export const SUBSCRIBE_CHANCE = YOUTUBE ? YOUTUBE_PER_VIEW.subscription / YOUTUBE_PER_VIEW.rating : 1;
 
 // An engage iteration's requests: a rating and a tenth undone; a comment, the
 // list and a third liked; a subscription, the list and a fifth undone.
@@ -92,9 +107,25 @@ function hotMix() {
   );
 }
 
-export const REQUESTS_PER_ITERATION = { ...MEASURED_REQUESTS, ...(MIX === 'youtube' ? { engage: ENGAGE_REQUESTS } : {}) };
+// MIX=service: the service HOT takes HOT_SHARE of all requests, through the
+// service scenario; the rest is the youtube mix, as background.
+function serviceMix() {
+  const services = Object.keys(SERVICE_REQUESTS);
+  if (!services.includes(HOT)) throw new Error(`HOT must be one of ${services.join(', ')}, got ${HOT}`);
+  const background = youtubeMix();
+  return {
+    ...Object.fromEntries(Object.entries(background).map(([n, share]) => [n, share * (1 - HOT_SHARE)])),
+    service: HOT_SHARE,
+  };
+}
 
-const MIXES = { measured: () => MEASURED_MIX, youtube: youtubeMix, hot: hotMix };
+export const REQUESTS_PER_ITERATION = {
+  ...MEASURED_REQUESTS,
+  ...(YOUTUBE ? { engage: ENGAGE_REQUESTS } : {}),
+  ...(MIX === 'service' ? { service: SERVICE_REQUESTS[HOT] } : {}),
+};
+
+const MIXES = { measured: () => MEASURED_MIX, youtube: youtubeMix, hot: hotMix, service: serviceMix };
 if (!MIXES[MIX]) throw new Error(`MIX must be one of ${Object.keys(MIXES).join(', ')}, got ${MIX}`);
 
 // Each scenario's share of all requests.
@@ -107,6 +138,9 @@ const ITERATION_SECONDS = {
   auth: 2.3,
   watch: 12.1,
   upload: 3.4,
+  // Not measured: a service iteration's few requests, back to back, with
+  // room for a login's Argon2id.
+  service: 1.0,
 };
 
 // k6 duration strings (1h30m, 15m, 90s, 500ms) in milliseconds.
@@ -139,6 +173,12 @@ export function unitSeconds(name) {
 // Iterations per time unit for a scenario at a total request rate.
 export function iterationsPerUnit(name, requestsPerSecond) {
   return Math.max(1, Math.round(perSecond(name, requestsPerSecond) * unitSeconds(name)));
+}
+
+// Iterations a second over every scenario that runs, at a total request
+// rate.
+export function iterationsPerSecond(requestsPerSecond) {
+  return SCENARIOS.reduce((sum, name) => sum + iterationsPerUnit(name, requestsPerSecond) / unitSeconds(name), 0);
 }
 
 // The ramping-arrival-rate executor for a scenario: ramp to each level, hold

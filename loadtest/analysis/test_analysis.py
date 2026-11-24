@@ -13,6 +13,8 @@ from contextlib import redirect_stderr, redirect_stdout
 
 import crossover
 import export_runs as ex
+import calibration
+import hot_services
 
 HEADER = ["metric_name", "timestamp", "metric_value", "check", "error", "error_code",
           "expected_response", "group", "method", "name", "proto", "scenario", "service",
@@ -53,6 +55,27 @@ class Parsing(unittest.TestCase):
     def test_budgets_need_the_table(self):
         with self.assertRaises(ValueError):
             ex.parse_budgets("const OTHER = {};")
+
+    def test_service_budgets_are_a_table_of_their_own(self):
+        text = ex.read(ex.PROFILES_JS)
+        service = ex.parse_budgets(text, "SERVICE_LATENCY")
+        self.assertEqual(service["GET /notifications"], [("p(95)", 300.0)])
+        self.assertNotIn("GET /notifications", ex.parse_budgets(text))
+
+    def test_routes_from_the_gateway(self):
+        routes = ex.parse_routes(ex.read(ex.ROUTES_GO))
+        self.assertEqual(routes["POST /playback/sessions/{id}/heartbeat"], "playback")
+        self.assertEqual(routes["GET /feed/home"], "feed")
+
+    def test_service_of_a_name(self):
+        routes = {"GET /videos": "video", "GET /videos/{id}/stats": "engagement"}
+        self.assertEqual(ex.service_of("GET /videos/{id}/stats", routes), "engagement")
+        self.assertEqual(ex.service_of("GET /videos?channelId", routes), "video")
+        self.assertEqual(ex.service_of("GET hls manifest", routes), "object store")
+        self.assertEqual(ex.service_of("GET /nowhere", routes), "unrouted")
+        self.assertEqual(ex.service_shares({"GET /videos": 3, "GET /videos?channelId": 2,
+                                            "GET /videos/{id}/stats": 5}, routes),
+                         {"video": 5, "engagement": 5})
 
     def test_settings_over_defaults(self):
         s = ex.parse_settings("-e PROFILE=levels -e LEVELS=40,80")
@@ -407,6 +430,11 @@ class Validity(unittest.TestCase):
         self.assertEqual(len(reasons), 6)
         self.assertIn("level 320 dropped", reasons[2])
 
+    def test_a_hot_service_under_its_share(self):
+        self.assertEqual(ex.validity(0, 0, {}, hot=("auth", {200.0: 0.9})), [])
+        reasons = ex.validity(0, 0, {}, hot=("auth", {200.0: 0.5}))
+        self.assertEqual(reasons, ["level 200: auth took 50.0% of requests, under 85%"])
+
     def test_key_sets_in_another_order_are_the_same(self):
         jwks = ({"keys": [{"kid": "a"}, {"kid": "b"}]}, {"keys": [{"kid": "b"}, {"kid": "a"}]})
         self.assertEqual(ex.validity(0, 0, {}, jwks), [])
@@ -481,9 +509,11 @@ class Pooling(unittest.TestCase):
 
     def run_level(self, durations, cost, failed=0, dropped=0):
         lv = {"requests": len(durations), "failed": failed, "iterations": len(durations),
-              "dropped": dropped, "samples": {("http_req_duration", "GET /x"): durations},
+              "dropped": dropped, "names": {"GET /x": len(durations)},
+              "samples": {("http_req_duration", "GET /x"): durations},
               "trends": {("http_req_duration", "GET /x"): ex.trend(durations)}}
-        return {"lv": lv, "cost": cost, "cpu_used": 1.0, "cpu_requested": 2.0, "achieved": 40.0}
+        return {"lv": lv, "cost": cost, "cpu_used": 1.0, "cpu_requested": 2.0, "pods": 7.0,
+                "achieved": 40.0}
 
     def test_budgets_are_judged_on_pooled_requests(self):
         # One run alone misses p95 < 100 ms; pooled with four clean runs, the
@@ -502,6 +532,15 @@ class Pooling(unittest.TestCase):
         self.assertTrue(p["ok"], "1 of 200 scheduled is under 1%")
         p = ex.pool([self.run_level([10.0] * 198, 1.0, dropped=2)], self.budgets)
         self.assertFalse(p["ok"])
+
+    def test_services_pooled(self):
+        runs = [self.run_level([10.0] * 50, 1.0), self.run_level([30.0] * 50, 1.0)]
+        p = ex.pool(runs, self.budgets, {"GET /x": "auth"})
+        self.assertEqual(p["services"]["auth"]["requests"], 100)
+        self.assertEqual(p["services"]["auth"]["share"], 1.0)
+        self.assertEqual(p["services"]["auth"]["latency"]["count"], 100)
+        self.assertEqual(p["pods"], (7.0, 7.0, 7.0))
+        self.assertEqual(ex.pool(runs, self.budgets)["services"], {})
 
     def test_spread(self):
         self.assertEqual(ex.spread([1, 2, 3, 4, 5]), (2, 3, 4))
@@ -573,5 +612,87 @@ class Series(unittest.TestCase):
         self.assertEqual((opts["pooled"], opts["draws"], opts["seed"]), ("p.csv", 50, 1))
 
 
+
+class Calibration(unittest.TestCase):
+    @staticmethod
+    def level(arch, rps, met="yes", partial="", busy="50"):
+        run = f"cal-auth-{arch}-1"
+        return {"Run": run, "Architecture": arch, "Level (req/s)": rps, "Partial": partial,
+                "Achieved (req/s)": rps, "Failed (%)": "0", "Dropped (%)": "0",
+                "Hot share (%)": "90", "Hot p95 (ms)": "100", "Hot p99 (ms)": "200",
+                "Budgets met": met, "Budgets missed": "", "Pods": "7",
+                "CPU used (cores)": "1", "CPU requested (cores)": "4", "Cost (USD/h)": "0.5",
+                "Busiest host": "mike", "Busiest host CPU max (%)": busy, "Worker steal max (%)": "5"}
+
+    @staticmethod
+    def comp(arch, rps, comp, pods):
+        return {"Run": f"cal-auth-{arch}-1", "Level (req/s)": rps, "Component": comp,
+                "Pods": pods, "CPU used (cores)": "0.4", "CPU requested (cores)": "0.5"}
+
+    def test_the_hot_component_is_the_service_or_the_monolith(self):
+        rows = calibration.rows_for("auth", [self.level("monolith", "200"), self.level("microservices", "200")],
+                                    [self.comp("monolith", "200", "monolith", "3.0"),
+                                     self.comp("microservices", "200", "auth", "1.0"),
+                                     self.comp("microservices", "200", "gateway", "2.0")])
+        by_arch = {r["Architecture"]: r for r in rows}
+        self.assertEqual(by_arch["monolith"]["Hot pods"], "3.0")
+        self.assertEqual(by_arch["microservices"]["Hot component"], "auth")
+        self.assertEqual(by_arch["microservices"]["Gateway pods"], "2.0")
+
+    def test_scale_out_budgets_and_the_lab(self):
+        levels = [self.level("monolith", "200"), self.level("monolith", "300"),
+                  self.level("monolith", "400", busy="95"),
+                  self.level("monolith", "500", met="no", partial="yes", busy="99")]
+        comps = [self.comp("monolith", "200", "monolith", "3.0"), self.comp("monolith", "300", "monolith", "3.0"),
+                 self.comp("monolith", "400", "monolith", "4.5"), self.comp("monolith", "500", "monolith", "6.0")]
+        [v] = calibration.verdicts(calibration.rows_for("auth", levels, comps))
+        self.assertEqual(v["Scaled out at (req/s)"], "400")
+        self.assertEqual(v["Highest level within budgets (req/s)"], "400")
+        self.assertEqual(v["Top level reached (req/s)"], "500")
+        self.assertEqual(v["Lab saturated at (req/s)"], "400")
+
+    def test_a_partial_level_is_not_within_budgets(self):
+        rows = calibration.rows_for("auth", [self.level("monolith", "200"),
+                                             self.level("monolith", "300", partial="yes")], [])
+        [v] = calibration.verdicts(rows)
+        self.assertEqual(v["Highest level within budgets (req/s)"], "200")
+
+    def test_a_campaign_directory(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(f"{d}/auth")
+            ex.write(f"{d}/auth/levels.csv", [self.level("monolith", "200")])
+            ex.write(f"{d}/auth/components.csv", [self.comp("monolith", "200", "monolith", "3.0")])
+            with redirect_stdout(io.StringIO()):
+                calibration.main(d)
+            self.assertTrue(os.path.exists(f"{d}/calibration.csv"))
+            self.assertTrue(os.path.exists(f"{d}/calibration_summary.csv"))
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+class HotServices(unittest.TestCase):
+    @staticmethod
+    def row(arch, cost):
+        return {"Architecture": arch, "Level (req/s)": "200", "Runs": "3",
+                "Cost (USD/h) median": cost, "Cost (USD/h) Q1": cost, "Cost (USD/h) Q3": cost,
+                "CPU requested (cores) median": "4", "CPU used (cores) median": "1",
+                "Pods median": "7", "Hot share (%)": "90.1", "Hot p95 (ms)": "9",
+                "Hot p99 (ms)": "20", "Failed (%)": "0", "Dropped (%)": "0",
+                "Budgets met": "yes", "Budgets missed": ""}
+
+    def test_each_service_against_the_monolith(self):
+        rows = hot_services.summarise({"auth": [self.row("microservices", "0.6"),
+                                                self.row("monolith", "0.5")]})
+        self.assertEqual([r["Architecture"] for r in rows], ["monolith", "microservices"])
+        self.assertEqual(rows[1]["Micro-services cost / monolith"], "1.200")
+
+    def test_a_campaign_directory(self):
+        with tempfile.TemporaryDirectory() as d:
+            os.makedirs(f"{d}/auth")
+            ex.write(f"{d}/auth/pooled_levels.csv", [self.row("monolith", "0.5")])
+            with redirect_stdout(io.StringIO()):
+                hot_services.main(d)
+            with open(f"{d}/services.csv") as f:
+                self.assertEqual(next(csv.DictReader(f))["Service"], "auth")

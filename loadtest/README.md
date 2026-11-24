@@ -178,7 +178,11 @@ until the switch is synced and every pod is ready, resets, checks that every
 pod publishes the same signing keys, seeds, snapshots the start data and
 compares it with the series' reference (`data.py compare`), runs the levels
 profile, and snapshots again. It stops at the first failure; `FROM` resumes
-it at a later run.
+it at a later run. The auth service rotates its signing keys every 12
+hours, and a run they rotate during is invalid; with `KEY_ROTATIONS` set to
+the rotations' times of day (UTC), a run due to cross one waits, seeded,
+until it has passed (`RUN_MINUTES`, 150 by default, is how long a run
+takes).
 
 The comparison is across the builds: the reference is the first run's,
 whichever build that is. It counts the rows of each domain table and the
@@ -220,13 +224,36 @@ the same for both builds and at every level.
   Statistics", US, Nov 2017 to Jun 2018); and subscriptions and sign-ups
   per view, assumptions with no public source. How much a viewer watches
   and browses per view has no public source either, so heartbeats, `watch`
-  and `browse` keep the measured mix's proportions to each other. It picks videos by
-  popularity (`POPULARITY=zipf`, below). Uploads and sign-ups are then too
+  and `browse` keep the measured mix's proportions to each other. It picks
+  videos by popularity (`POPULARITY=zipf`, below). Uploads and sign-ups are then too
   rare to start one a minute, so their rates are set per hour.
 - **`hot`**: one scenario, `HOT`, made the obvious hot path with `HOT_SHARE`
   of all requests, the others sharing the rest in the measured mix's
   proportions. `HOT=heartbeats` (the default) puts it on playback: in the
-  micro-services build one service, in the monolith every replica.
+  micro-services build one service, in the monolith every replica. hot-1
+  ran this, the playback-heartbeat case only.
+- **`service`**: one service, `HOT`, made the hot path with `HOT_SHARE` of
+  all requests, through the `service` scenario (`scenarios/service.js`),
+  the rest the `youtube` mix as background. Each service's iteration is a
+  fixed set of requests to the routes the gateway sends to it
+  (`internal/gateway/routes.gen.go`), as a client of that part of the site
+  makes them: logins (Argon2id), refreshes and the key set for `auth`;
+  profiles, channel pages and handles for `users`; lists, video pages,
+  thumbnails and captions for `video`; a whole playback session for
+  `playback`; posting, reading and liking for `comments`; ratings, counts
+  and subscriptions for `engagement`; the four feeds for `feed`;
+  suggestions and searches for `search`; a playlist, Watch Later and liked
+  videos for `playlists`; the inbox, its badge and bells for
+  `notifications`; beacons and a creator's own figures for `analytics`.
+  Three have no hot path of their own: `recommendations` serves viewers
+  only through `feed`, `transcode` only through uploads (at 200 req/s far
+  more transcodes than the lab can run), and every request crosses the
+  gateway. The routes that `LATENCY` (`profiles.js`) leaves without a
+  budget get one in this mix only (`SERVICE_LATENCY`), so each service is
+  judged on its own routes and the other mixes' verdicts stay as they were.
+  The analysis counts each level's requests by the service they are routed
+  to (`level_services.csv`), and a run whose hot service took less than 85%
+  of a level is invalid.
 
 `POPULARITY` decides which videos `watch`, `heartbeats` and `engage` pick:
 `uniform`, every video alike, or `zipf`, the video at popularity rank k with
@@ -253,7 +280,46 @@ BASE_URL=https://streamy.example/api ./series.sh thesis-3 \
 # 10 measured.
 BASE_URL=https://streamy.example/api ORDER="m s s m m s" ./series.sh hot-1 \
   -e LEVELS=200 -e LEVEL_HOLD=15m -e MIX=hot -e HOT=heartbeats
+
+# First, calibration: per service, one run per build climbing 200 to 600
+# req/s, 2 minutes of warm-up and 4 measured a level, each run ended once a
+# level fails or drops over 5%. Not thesis data: it shows where each build
+# scales out and where the lab runs out, to choose the campaign's level.
+BASE_URL=https://streamy.example/api KEY_ROTATIONS="06:27 18:27" CALIBRATE=1 \
+  REFERENCE=results/thesis-2.reference.json ./services.sh cal-1
+python3 analysis/calibration.py out/cal-1
+
+# Every service made the hot path in turn: per service, three runs per
+# build at 200 req/s, 5 minutes of warm-up and 20 measured, waiting out the
+# signing keys' rotations; then the campaign in one table.
+BASE_URL=https://streamy.example/api KEY_ROTATIONS="06:27 18:27" ./services.sh hot-2
+python3 analysis/hot_services.py out/hot-2
 ```
+
+`services.sh` runs one series per service (`hot-2-auth`, runs
+`hot-2-auth-monolith-1` and so on), all from one reference start data,
+and exports each to `out/hot-2/SERVICE` when it ends. `SERVICES` sets which
+and in what order, and `REFERENCE` an earlier campaign's start data to
+check against (`results/thesis-2.reference.json`, as hot-1 and thesis-3
+did). A run takes about 55 minutes with its preparation, so the eleven
+services' 66 runs take about 60 hours. A rerun added to a service later is
+exported by hand, with `export_runs.py` and every run ID of that service.
+`LEVELS` takes several rates, each ramped to over `RAMP` and held for
+`HOLD`, so the campaign can run at the level calibration chose, or at more
+than one.
+
+Calibration (`CALIBRATE=1`) changes the defaults to `ORDER="m s"`,
+`LEVELS=200,300,400,500,600`, `RAMP=2m`, `HOLD=6m`, `WARMUP=2m` and
+`STOP_AT=0.05`. A run takes about 70 minutes with its preparation, less
+when it stops early, so the eleven services' 22 runs take up to about 26
+hours. `calibration.py` writes `calibration.csv`, per service, build and
+level: the rate achieved, failures, drops, the hot service's p95 and p99
+and budgets; the hot component's pods and CPU used against requested (the
+monolith, or the service), the gateway's pods, the cost, and the busiest
+host and the workers' steal. `calibration_summary.csv` gives, per service
+and build, the level the hot component scaled out at, the highest level
+within every budget, and where the lab saturated (a host at 90% CPU or
+more).
 
 ## Settings
 
@@ -271,10 +337,11 @@ in-cluster chart).
 | `LEVELS`                    | `40,80,120,160,200,240`  | Total requests per second at each level (levels)                    |
 | `LEVEL_RAMP`, `LEVEL_HOLD`  | `3m`, `15m`              | Ramp to and hold of each level                                      |
 | `WARMUP`                    | `5m`                     | Start of each hold that analysis leaves out                         |
+| `STOP_AT`                   | `0`                      | End a levels run once a level fails, or the run drops, this share of a hold's load (0: never) |
 | `MAX_VUS_FACTOR`            | 20                       | Times its at-rest length an iteration may take before k6 drops one  |
-| `MIX`                       | `measured`               | What a level's requests are made of: `measured`, `youtube`, `hot` (Mixes) |
-| `HOT`, `HOT_SHARE`          | `heartbeats`, 0.9        | `MIX=hot`: the scenario made the hot path, and its share of all requests |
-| `POPULARITY`                | `uniform` (`zipf` with `MIX=youtube`) | How viewers pick videos to watch, rate and comment on (Mixes) |
+| `MIX`                       | `measured`               | What a level's requests are made of: `measured`, `youtube`, `hot`, `service` (Mixes) |
+| `HOT`, `HOT_SHARE`          | `heartbeats` (`MIX=hot`), 0.9 | The scenario (`MIX=hot`) or service (`MIX=service`) made the hot path, and its share of all requests |
+| `POPULARITY`                | `uniform` (`zipf` with `MIX=youtube` or `service`) | How viewers pick videos to watch, rate and comment on (Mixes) |
 | `ZIPF_EXPONENT`             | 0.8                      | `POPULARITY=zipf`: how steeply views fall off with a video's rank   |
 | `LOG_FAILURES`              | unset                    | Set to 1 to log every failed check with its status and body (series.sh does for seeds) |
 | `WATCH_SECONDS`             | 12 (smoke), 120          | How long a `watch` viewer watches                                   |

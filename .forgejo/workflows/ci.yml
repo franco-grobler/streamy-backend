@@ -481,6 +481,13 @@ jobs:
             echo "--- main.js, levels, $mix mix"
             k6 inspect -e PROFILE=levels -e MIX="$mix" loadtest/main.js >/dev/null
           done
+          for hot in auth users video playback comments engagement feed search playlists notifications analytics; do
+            echo "--- main.js, levels, service mix, $hot"
+            k6 inspect -e PROFILE=levels -e MIX=service -e HOT="$hot" loadtest/main.js >/dev/null
+          done
+          echo "--- main.js, levels, service mix, calibration"
+          k6 inspect -e PROFILE=levels -e MIX=service -e HOT=auth -e LEVELS=200,300,400,500,600 \
+            -e LEVEL_RAMP=2m -e LEVEL_HOLD=6m -e WARMUP=2m -e STOP_AT=0.05 loadtest/main.js >/dev/null
           echo "--- seed.js"
           k6 inspect loadtest/seed.js >/dev/null
 

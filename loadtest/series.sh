@@ -26,6 +26,11 @@
 #   REFERENCE   the start data every run must hold (default
 #               results/SERIES_ID.reference.json); without one, the first
 #               run's start snapshot becomes it
+#   KEY_ROTATIONS  the times of day (UTC, HH:MM) the signing keys rotate,
+#               e.g. "06:27 18:27": a run started within RUN_MINUTES before
+#               one would be invalid (export_runs.py, validity), so the run
+#               waits, its data seeded, until the rotation has passed
+#   RUN_MINUTES how long run.sh takes, for KEY_ROTATIONS (default 150)
 #   APP, ARGOCD_NAMESPACE   the Argo CD Application (streamy, argocd)
 #   SUT_NAMESPACE, KUBECTL  as data.py
 #   K6_PROMETHEUS_RW_SERVER_URL  as run.sh
@@ -46,6 +51,8 @@ shift
 ORDER=${ORDER:-m s s m m s s m m s}
 FROM=${FROM:-1}
 REFERENCE=${REFERENCE:-results/$series.reference.json}
+KEY_ROTATIONS=${KEY_ROTATIONS:-}
+RUN_MINUTES=${RUN_MINUTES:-150}
 APP=${APP:-streamy}
 ARGOCD_NAMESPACE=${ARGOCD_NAMESPACE:-argocd}
 NS=${SUT_NAMESPACE:-streamy}
@@ -151,6 +158,26 @@ keys_agree() {
   done
 }
 
+# Seconds until the next KEY_ROTATIONS time if it falls within RUN_MINUTES
+# (and five minutes' margin) from now, plus two minutes for every pod to
+# load the new key; otherwise 0.
+rotation_wait() {
+  # shellcheck disable=SC2086 # the times are words
+  python3 - "$RUN_MINUTES" $KEY_ROTATIONS <<'PY'
+import datetime as dt, sys
+now = dt.datetime.now(dt.timezone.utc)
+window = dt.timedelta(minutes=int(sys.argv[1]) + 5)
+for hhmm in sys.argv[2:]:
+    h, m = map(int, hhmm.split(":"))
+    for day in (0, 1):
+        at = now.replace(hour=h, minute=m, second=0, microsecond=0) + dt.timedelta(days=day)
+        if now <= at <= now + window:
+            print(int((at - now).total_seconds()) + 120)
+            sys.exit()
+print(0)
+PY
+}
+
 # A seed must pass every check (seed.js's threshold), and logs any that
 # fails with its status and body, since a seed's few thousand requests are
 # not in Prometheus.
@@ -192,6 +219,13 @@ for i in "${!order[@]}"; do
     say "reference start data: $REFERENCE, from $id"
   fi
   echo '{"failed": ""}' >"results/$id.prep.json"
+
+  wait=$(rotation_wait)
+  if [ "$wait" -gt 0 ]; then
+    say "the signing keys rotate within the run: waiting $((wait / 60)) minutes"
+    sleep "$wait"
+    keys_agree || { say "the pods publish different key sets after the rotation"; false; }
+  fi
 
   jwks >"results/$id.jwks-start.json"
   # k6 exits 99 when a threshold is crossed, which a levels run's top levels

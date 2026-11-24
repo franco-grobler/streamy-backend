@@ -11,6 +11,12 @@ import { BASE_URL } from './config.js';
 // partially implemented build shows what is missing rather than only failing.
 export const unimplemented = new Counter('streamy_unimplemented_endpoints');
 
+// Requests that got a status they did not expect, as http_req_failed counts
+// them, but as a count: calibration's stop rule (profiles.js, STOP_AT)
+// needs a level's failures to add up to a share of a whole hold, which a
+// rate over a level's first few requests cannot say.
+export const failedRequests = new Counter('streamy_failed_requests');
+
 // The live session store's share of each playback request, from its
 // Server-Timing (`live;dur=<ms>`), and the rest of the request without it.
 // With the Valkey store that share is a network round trip paid the same in
@@ -65,6 +71,7 @@ export function api(method, path, { body, token, name, expected = [200], tags, q
     liveStore.add(live, t);
     excludingLive.add(Math.max(0, res.timings.duration - live), t);
   }
+  if (!expected.includes(res.status)) failedRequests.add(1, { name: label });
   if ((res.status === 404 || res.status === 405 || res.status === 501) && !expected.includes(res.status)) {
     // 404 is ambiguous: a missing route, or a missing resource. A bare
     // text/plain 404 is the mux's own, i.e. the route is not mounted.

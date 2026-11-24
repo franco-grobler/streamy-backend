@@ -21,7 +21,20 @@ export const BASE_URL = (__ENV.BASE_URL || 'http://localhost:8080').replace(/\/+
 // smoke, load, stress or levels; see profiles.js.
 export const PROFILE = __ENV.PROFILE || 'smoke';
 
-export const ALL_SCENARIOS = ['auth', 'browse', 'watch', 'heartbeats', 'engage', 'upload'];
+// What the levels' requests are made of (lib/levels.js, README "Mixes"):
+// measured (the load profile's blend), youtube (public YouTube figures where
+// they exist), hot (the scenario HOT made the hot path, with HOT_SHARE of all
+// requests) or service (the service HOT made the hot path, the rest in the
+// youtube mix; scenarios/service.js).
+export const MIX = __ENV.MIX || 'measured';
+export const HOT = __ENV.HOT || (MIX === 'hot' ? 'heartbeats' : '');
+export const HOT_SHARE = parseFloat(__ENV.HOT_SHARE || '0.9');
+if (!(HOT_SHARE > 0 && HOT_SHARE < 1)) throw new Error(`HOT_SHARE must be between 0 and 1, got ${__ENV.HOT_SHARE}`);
+
+// The service scenario carries MIX=service's hot path, and runs only in it.
+export const ALL_SCENARIOS = ['auth', 'browse', 'watch', 'heartbeats', 'engage', 'upload'].concat(
+  MIX === 'service' ? ['service'] : [],
+);
 
 // Comma separated subset of ALL_SCENARIOS.
 export const SCENARIOS = (__ENV.SCENARIOS || ALL_SCENARIOS.join(','))
@@ -50,19 +63,18 @@ export const LEVELS = (__ENV.LEVELS || '40,80,120,160,200,240').split(',').map((
 export const LEVEL_RAMP = __ENV.LEVEL_RAMP || '3m';
 export const LEVEL_HOLD = __ENV.LEVEL_HOLD || '15m';
 export const WARMUP = __ENV.WARMUP || '5m';
-// What the levels' requests are made of (lib/levels.js, README "Mixes"):
-// measured (the load profile's blend), youtube (public YouTube figures where
-// they exist) or hot (HOT made the hot path, with HOT_SHARE of all requests).
-export const MIX = __ENV.MIX || 'measured';
-export const HOT = __ENV.HOT || 'heartbeats';
-export const HOT_SHARE = parseFloat(__ENV.HOT_SHARE || '0.9');
-if (!(HOT_SHARE > 0 && HOT_SHARE < 1)) throw new Error(`HOT_SHARE must be between 0 and 1, got ${__ENV.HOT_SHARE}`);
-
+// Calibration (services.sh CALIBRATE=1): end a levels run once a level has
+// failed this share of the requests it schedules in a hold, or k6 has
+// dropped this share of a hold's iterations, rather than climb past the
+// lab's ceiling (profiles.js).
+// 0, the default, never ends a run early.
+export const STOP_AT = parseFloat(__ENV.STOP_AT || '0');
+if (!(STOP_AT >= 0 && STOP_AT < 1)) throw new Error(`STOP_AT must be between 0 and 1, got ${__ENV.STOP_AT}`);
 // Which videos viewers watch, rate and comment on (lib/catalog.js): uniform,
 // every video alike, or zipf, a few taking most views, as on YouTube. zipf
-// by default with MIX=youtube. ZIPF_EXPONENT is the s in 1/k^s; YouTube
-// studies put it between about 0.56 and 1 (README, "Mixes").
-export const POPULARITY = __ENV.POPULARITY || (MIX === 'youtube' ? 'zipf' : 'uniform');
+// by default with MIX=youtube and MIX=service. ZIPF_EXPONENT is the s in
+// 1/k^s; YouTube studies put it between about 0.56 and 1 (README, "Mixes").
+export const POPULARITY = __ENV.POPULARITY || (['youtube', 'service'].includes(MIX) ? 'zipf' : 'uniform');
 if (!['uniform', 'zipf'].includes(POPULARITY)) throw new Error(`POPULARITY must be uniform or zipf, got ${POPULARITY}`);
 export const ZIPF_EXPONENT = parseFloat(__ENV.ZIPF_EXPONENT || '0.8');
 

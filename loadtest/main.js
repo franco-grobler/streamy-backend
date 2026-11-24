@@ -5,7 +5,7 @@
 //   k6 run -e PROFILE=load -e VUS=200 -e HEARTBEAT_RATE=1000 loadtest/main.js
 //   k6 run -e PROFILE=levels -e LEVELS=40,80,120 loadtest/main.js
 import exec from 'k6/execution';
-import { ALL_SCENARIOS, BASE_URL, SCENARIOS, SEED_PASSWORD, SEED_USERS, USERNAME } from './lib/config.js';
+import { ALL_SCENARIOS, BASE_URL, HOT, SCENARIOS, SEED_PASSWORD, SEED_USERS, USERNAME } from './lib/config.js';
 import { login, seedUsername } from './lib/auth.js';
 import { discover } from './lib/catalog.js';
 import { tagLevel } from './lib/levels.js';
@@ -16,6 +16,7 @@ import { watch as watchScenario } from './scenarios/watch.js';
 import { heartbeats as heartbeatsScenario } from './scenarios/heartbeats.js';
 import { engage as engageScenario } from './scenarios/engage.js';
 import { upload as uploadScenario } from './scenarios/upload.js';
+import { service as serviceScenario } from './scenarios/service.js';
 
 for (const name of SCENARIOS) {
   if (!ALL_SCENARIOS.includes(name)) {
@@ -50,6 +51,10 @@ export function engage(data) {
 export function upload(data) {
   tagLevel();
   return uploadScenario(data);
+}
+export function service(data) {
+  tagLevel();
+  return serviceScenario(data, HOT);
 }
 
 // Runs once, before any VU: checks the seeded accounts exist, then finds the
