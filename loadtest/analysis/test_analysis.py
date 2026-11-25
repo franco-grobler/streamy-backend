@@ -10,6 +10,7 @@ import os
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from unittest import mock
 
 import crossover
 import export_runs as ex
@@ -134,6 +135,24 @@ class Judging(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("dropped", missed[0])
 
+    def test_collateral_damage_is_judged_apart_from_the_hot_service(self):
+        routes = {"GET /x": "auth", "GET /y": "playback"}
+        c = ex.collateral({"GET /x": self.endpoint(60), "GET /y": self.endpoint(15)}, self.budgets,
+                          routes, "auth", {"GET /x": 90, "GET /y": 10}, {"GET /x": 9, "GET /y": 1})
+        self.assertEqual(c["hot_missed"], ["GET /x p(95) 60>=50"])
+        self.assertEqual(c["cold_missed"], ["GET /y p(95) 15>=10"])
+        self.assertEqual(c["worst"], (1.5, "GET /y p(95)"))
+        self.assertAlmostEqual(c["cold_failed_ratio"], 0.1)
+
+    def test_collateral_columns(self):
+        c = ex.collateral({"GET /y": self.endpoint(5)}, self.budgets, {"GET /y": "playback"}, "auth",
+                          {"GET /y": 10})
+        cols = ex.collateral_columns(c, ex.HOST_BUSY)
+        self.assertEqual((cols["Cold misses"], cols["Worst cold / budget"], cols["Cold failed (%)"],
+                          cols["Lab saturated"]), (0, "0.50", "0.000", "yes"))
+        cols = ex.collateral_columns(None, 50.0)
+        self.assertEqual((cols["Cold misses"], cols["Lab saturated"]), ("", ""))
+
     def test_cost_per_hour(self):
         self.assertAlmostEqual(ex.cost_per_hour(2, 4),
                                2 * ex.PRICE_VCPU_HOUR + 4 * ex.PRICE_GIB_HOUR)
@@ -174,6 +193,7 @@ class RawOutput(unittest.TestCase):
         self.assertEqual((lv["requests"], lv["failed"], lv["dropped"]), (2, 1, 2))
         self.assertEqual(lv["trends"][("http_req_duration", "GET /x")]["max"], 20)
         self.assertEqual((lv["sent"], lv["received"], lv["connections"]), (300, 900, 1))
+        self.assertEqual(lv["failed_names"], {"GET /x": 1})
 
     def test_untagged_drops_count_against_the_steady_window_they_fall_in(self):
         # k6 counts dropped iterations against the scenario, without the
@@ -478,6 +498,28 @@ class Validity(unittest.TestCase):
         self.assertEqual(data.differences(ref, now), ["recommendation.views: 50 rows, now 49"])
 
 
+class ReplacePods(unittest.TestCase):
+    def test_the_hpa_scaling_down_meanwhile(self):
+        # The HPA took a pod away between listing and deleting, and the
+        # replicas it wants fell from 3 to 2 while the new pods came up.
+        import data
+        listings = iter([[("a", True), ("b", True), ("c", True)],
+                         [("d", True)],
+                         [("d", True), ("e", True)]])
+        replicas = iter(["3", "2"])
+        calls = []
+
+        def kubectl(*args, stdin=None):
+            calls.append(args)
+            return next(replicas) if args[:2] == ("get", "deploy") else ""
+
+        with mock.patch.object(data, "kubectl", kubectl), \
+                mock.patch.object(data, "pods", lambda d: next(listings)), \
+                mock.patch.object(data.time, "sleep", lambda s: None):
+            data.replace_pods(["users"])
+        self.assertIn(("delete", "pod", "--wait=false", "--ignore-not-found", "a", "b", "c"), calls)
+
+
 class TranscodeDrain(unittest.TestCase):
     # [queued, finished, state]; the run is 100 to 200.
     jobs = [
@@ -553,6 +595,12 @@ class Pooling(unittest.TestCase):
         self.assertEqual(p["services"]["auth"]["latency"]["count"], 100)
         self.assertEqual(p["pods"], (7.0, 7.0, 7.0))
         self.assertEqual(ex.pool(runs, self.budgets)["services"], {})
+
+    def test_failures_pooled_by_name(self):
+        runs = [self.run_level([10.0] * 50, 1.0, failed=2), self.run_level([10.0] * 50, 1.0)]
+        runs[0]["lv"]["failed_names"] = {"GET /x": 2}
+        p = ex.pool(runs, self.budgets)
+        self.assertEqual((p["names"], p["failed_names"]), ({"GET /x": 100}, {"GET /x": 2}))
 
     def test_spread(self):
         self.assertEqual(ex.spread([1, 2, 3, 4, 5]), (2, 3, 4))
@@ -650,6 +698,13 @@ class Calibration(unittest.TestCase):
         self.assertEqual(by_arch["monolith"]["Hot pods"], "3.0")
         self.assertEqual(by_arch["microservices"]["Hot component"], "auth")
         self.assertEqual(by_arch["microservices"]["Gateway pods"], "2.0")
+        self.assertEqual(by_arch["monolith"]["Cold misses"], "", "an export from before collateral")
+
+    def test_collateral_carried_over(self):
+        lv = dict(self.level("microservices", "200"), **{"Cold misses": "1",
+                                                         "Worst cold route": "GET /y p(95)"})
+        [r] = calibration.rows_for("auth", [lv], [])
+        self.assertEqual((r["Cold misses"], r["Worst cold route"]), ("1", "GET /y p(95)"))
 
     def test_scale_out_budgets_and_the_lab(self):
         levels = [self.level("monolith", "200"), self.level("monolith", "300"),
@@ -699,6 +754,22 @@ class HotServices(unittest.TestCase):
                                                 self.row("monolith", "0.5")]})
         self.assertEqual([r["Architecture"] for r in rows], ["monolith", "microservices"])
         self.assertEqual(rows[1]["Micro-services cost / monolith"], "1.200")
+
+    def test_collateral_carried_over(self):
+        row = dict(self.row("microservices", "0.6"), **{"Cold misses": "2", "Lab saturated": "yes"})
+        [r] = hot_services.summarise({"auth": [row]})
+        self.assertEqual((r["Cold misses"], r["Lab saturated"], r["Worst cold route"]), ("2", "yes", ""))
+
+    def test_each_level_against_its_own(self):
+        rows = hot_services.summarise({"feed": [
+            self.row("monolith", "0.5"), self.row("microservices", "0.6"),
+            dict(self.row("monolith", "0.4"), **{"Level (req/s)": "100"}),
+            dict(self.row("microservices", "0.6"), **{"Level (req/s)": "100"})]})
+        self.assertEqual([(r["Level (req/s)"], r["Architecture"]) for r in rows],
+                         [("100", "monolith"), ("100", "microservices"),
+                          ("200", "monolith"), ("200", "microservices")])
+        self.assertEqual([rows[1]["Micro-services cost / monolith"], rows[3]["Micro-services cost / monolith"]],
+                         ["1.500", "1.200"])
 
     def test_a_campaign_directory(self):
         with tempfile.TemporaryDirectory() as d:

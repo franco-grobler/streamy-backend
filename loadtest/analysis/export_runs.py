@@ -62,6 +62,12 @@ Writes to OUT_DIR:
   pooled_services.csv the same over each architecture's valid runs, with
                       the pooled p95 and p99 of each service's routes
 
+MIX=service adds to levels.csv and pooled_levels.csv the collateral damage:
+the budgets missed on the hot service's own routes and on the rest, the
+cold route nearest or furthest past its budget, the cold routes' failures,
+and whether the busiest host reached HOST_BUSY, the lab's ceiling rather
+than the build's.
+
 Validity: a run is invalid, to be run again rather than left out quietly,
 when etcd changed leader, a container of the system under test restarted
 (an OOM kill among them), a level dropped DROP_BUDGET or more of its
@@ -180,6 +186,9 @@ DROP_BUDGET = 0.01
 # MIX=service plans HOT_SHARE (0.9) of requests on the hot service; less than
 # this at a level and the run did not load the service it was meant to.
 MIN_HOT_SHARE = float(ENV("MIN_HOT_SHARE", "0.85"))
+# A host's CPU at this or more at a level, and the level found the lab's
+# ceiling as much as the build's.
+HOST_BUSY = 90.0
 ROUTES_GO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
                          "internal", "gateway", "routes.gen.go")
 
@@ -288,7 +297,7 @@ def read_raw(path):
                 lv = levels.setdefault(float(tags["level"]), {
                     "first": None, "last": None, "requests": 0, "failed": 0,
                     "iterations": 0, "dropped": 0, "sent": 0.0, "received": 0.0,
-                    "connections": 0, "names": {}, "trends": {}})
+                    "connections": 0, "names": {}, "failed_names": {}, "trends": {}})
                 if metric == "http_reqs":
                     # The steady window is the span of its requests, not of
                     # every data point: an iteration's later metrics carry
@@ -300,6 +309,7 @@ def read_raw(path):
                     lv["names"][name] = lv["names"].get(name, 0) + 1
                     if row[e_i] == "false":
                         lv["failed"] += 1
+                        lv["failed_names"][name] = lv["failed_names"].get(name, 0) + 1
                 elif metric == "iterations":
                     lv["iterations"] += float(row[v_i])
                 elif metric == "dropped_iterations":
@@ -347,6 +357,43 @@ def judge(endpoints, budgets, failed_ratio, dropped_ratio=0.0):
     if dropped_ratio >= DROP_BUDGET:
         missed.append(f"dropped {100 * dropped_ratio:.2f}%>={100 * DROP_BUDGET:.0f}%")
     return not missed, missed
+
+
+def collateral(endpoints, budgets, routes, hot, names=None, failed_names=None):
+    """For MIX=service, a level's latency budgets split by whose routes they
+    are: those missed on the hot service's own, and those missed on the
+    rest, the collateral damage; the cold route that came closest to its
+    budget, or went furthest past it, as (its stat over the budget, route
+    and stat); and the share of the cold routes' requests that failed. The
+    error and drop budgets cover the whole level, and stay with judge."""
+    hot_eps, cold_eps = {}, {}
+    for name, m in endpoints.items():
+        (hot_eps if service_of(name, routes) == hot else cold_eps)[name] = m
+    _, hot_missed = judge(hot_eps, budgets, 0.0)
+    _, cold_missed = judge(cold_eps, budgets, 0.0)
+    worst = max(((m[stat] / limit, f"{name} {stat}") for name, m in cold_eps.items()
+                 if m["count"] >= MIN_SAMPLES for stat, limit in budgets.get(name, [])),
+                default=None)
+    cold = [n for n in names or {} if service_of(n, routes) != hot]
+    requests = sum(names[n] for n in cold)
+    failed = sum((failed_names or {}).get(n, 0) for n in cold)
+    return {"hot_missed": hot_missed, "cold_missed": cold_missed, "worst": worst,
+            "cold_failed_ratio": failed / requests if requests else 0.0}
+
+
+def collateral_columns(c, host_cpu_max):
+    """levels.csv's and pooled_levels.csv's columns from collateral (None
+    outside MIX=service) and the busiest host's CPU."""
+    worst = c["worst"] if c else None
+    return {
+        "Hot budgets missed": "; ".join(c["hot_missed"]) if c else "",
+        "Cold misses": len(c["cold_missed"]) if c else "",
+        "Cold budgets missed": "; ".join(c["cold_missed"]) if c else "",
+        "Worst cold route": worst[1] if worst else "",
+        "Worst cold / budget": f"{worst[0]:.2f}" if worst else "",
+        "Cold failed (%)": f'{100 * c["cold_failed_ratio"]:.3f}' if c else "",
+        "Lab saturated": "yes" if host_cpu_max >= HOST_BUSY else "",
+    }
 
 
 def key_ids(jwks):
@@ -415,12 +462,14 @@ def pool(runs, budgets, routes=None):
     failed_ratio = failed / requests if requests else 0.0
     dropped_ratio = dropped / (iterations + dropped) if iterations + dropped else 0.0
     ok, missed = judge(endpoints, budgets, failed_ratio, dropped_ratio)
+    names, failed_names = {}, {}
+    for r in runs:
+        for name, n in r["lv"]["names"].items():
+            names[name] = names.get(name, 0) + n
+        for name, n in r["lv"].get("failed_names", {}).items():
+            failed_names[name] = failed_names.get(name, 0) + n
     services = {}
     if routes is not None:
-        names = {}
-        for r in runs:
-            for name, n in r["lv"]["names"].items():
-                names[name] = names.get(name, 0) + n
         by_service = {}
         for name, values in samples.items():
             by_service.setdefault(service_of(name, routes), []).extend(values)
@@ -429,7 +478,7 @@ def pool(runs, budgets, routes=None):
                     for svc, n in service_shares(names, routes).items()}
     return {"ok": ok, "missed": missed, "requests": requests, "failed_ratio": failed_ratio,
             "dropped_ratio": dropped_ratio, "endpoints": endpoints, "per_run": per_run,
-            "services": services,
+            "services": services, "names": names, "failed_names": failed_names,
             **{k: spread([r[k] for r in runs])
                for k in ("cost", "cpu_used", "cpu_requested", "pods", "achieved")}}
 
@@ -1112,6 +1161,8 @@ def export(results, out, runs):
                                      if metric == "http_req_duration" and service_of(name, routes) == hot
                                      for v in values] or [0.0])
             hosts = level_hosts(end_iso, span)
+            run_levels[rps]["host_cpu_max"] = hosts["cpu_max"]
+            coll = collateral(endpoints, budgets, routes, hot, lv["names"], lv["failed_names"]) if hot else None
             hb = endpoints.get(HEARTBEAT)
             waits = sorted(turnaround((after or {}).get("transcode_jobs") or [], lv["first"], lv["first"] + span))
             tables["levels"].append({
@@ -1135,6 +1186,7 @@ def export(results, out, runs):
                 "Transcodes left at end": shares[rps],
                 "Transcode drain share (USD)": f"{drain_share:.4f}",
                 "Budgets met": "yes" if ok else "no", "Budgets missed": "; ".join(missed),
+                **collateral_columns(coll, hosts["cpu_max"]),
                 "Pods": f'{r["pods"]:.1f}',
                 "CPU requested (cores)": f'{r["cpu_requested"]:.2f}',
                 "Memory requested (GiB)": f'{r["mem_requested"]:.2f}',
@@ -1209,6 +1261,8 @@ def export(results, out, runs):
                "Run IDs": " ".join(r["run"] for r in runs)}
         h = p["services"].get(hot) if hot else None
         hl = h["latency"] if h else None
+        host_cpu_max = max(r.get("host_cpu_max", 0.0) for r in runs)
+        coll = collateral(p["endpoints"], budgets, routes, hot, p["names"], p["failed_names"]) if hot else None
         tables["pooled_levels"].append({
             **key, "Requests": p["requests"], "Failed (%)": f'{100 * p["failed_ratio"]:.3f}',
             "Dropped (%)": f'{100 * p["dropped_ratio"]:.3f}',
@@ -1223,6 +1277,8 @@ def export(results, out, runs):
             "Hot share (%)": f'{100 * h["share"]:.2f}' if h else "",
             "Hot p95 (ms)": ms(hl["p(95)"]) if hl else "",
             "Hot p99 (ms)": ms(hl["p(99)"]) if hl else "",
+            "Busiest host CPU max (%)": f"{host_cpu_max:.0f}",
+            **collateral_columns(coll, host_cpu_max),
         })
         for svc in sorted(p["services"], key=lambda k: -p["services"][k]["requests"]):
             v = p["services"][svc]

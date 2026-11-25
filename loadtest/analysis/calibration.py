@@ -12,7 +12,9 @@ and level, the rate achieved, failures and drops, the hot service's p95
 and p99 and whether every budget was met; the hot component's pods and
 the CPU it used against what it requested (the monolith in the monolith,
 the service in micro-services), the gateway's pods, the whole build's
-pods and cost; and the busiest host and the workers' steal. Then, per
+pods and cost; the busiest host and the workers' steal; and the collateral
+damage, the budgets missed on other services' routes (export_runs.py
+collateral). Then, per
 service and build, the first level the hot component scaled out at and
 the last level that met every budget.
 
@@ -23,9 +25,13 @@ import csv
 import os
 import sys
 
+from export_runs import HOST_BUSY
+
 MONOLITH = "monolith"
-# Past this, a level found the lab's ceiling as much as the build's.
-HOST_BUSY = 90.0
+# export_runs.py's collateral damage, carried over: empty in an export
+# from before it.
+COLLATERAL = ("Hot budgets missed", "Cold misses", "Cold budgets missed", "Worst cold route",
+               "Worst cold / budget", "Cold failed (%)")
 
 
 def load(path):
@@ -57,6 +63,7 @@ def rows_for(service, levels, components):
             "Hot share (%)": lv.get("Hot share (%)", ""),
             "Hot p95 (ms)": lv.get("Hot p95 (ms)", ""), "Hot p99 (ms)": lv.get("Hot p99 (ms)", ""),
             "Budgets met": lv["Budgets met"], "Budgets missed": lv["Budgets missed"],
+            **{k: lv.get(k, "") for k in COLLATERAL},
             "Hot component": hot_component(arch, service),
             "Hot pods": hot.get("Pods", ""),
             "Hot CPU used (cores)": hot.get("CPU used (cores)", ""),
@@ -116,6 +123,7 @@ def main(campaign):
               f'hot {r["Hot pods"]:>4} pods {r["Hot CPU used (cores)"]:>5}/{r["Hot CPU requested (cores)"]:<5} cores  '
               f'p95/p99 {r["Hot p95 (ms)"]}/{r["Hot p99 (ms)"]} ms  budgets {r["Budgets met"]:<3}  '
               f'{r["Cost (USD/h)"]} USD/h  {r["Busiest host"]} {r["Busiest host CPU max (%)"]}%'
+              f'  cold misses {r["Cold misses"] or "-"}'
               f'{"  LAB" if r["Lab saturated"] else ""}')
     print()
     for v in verdicts(rows):

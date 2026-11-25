@@ -332,15 +332,20 @@ def replace_pods(deployments, timeout=600):
     Not with kubectl rollout restart: the annotation it puts on the pod
     template is drift to Argo CD, whose self-heal takes it off again, and the
     restart's ReplicaSet was back to no pods within a minute and a half, so
-    the old pods, and whatever they held in memory, lived on."""
+    the old pods, and whatever they held in memory, lived on.
+
+    The HPA scales down after a run, so a pod listed here may be gone by
+    the time it is deleted, and the replicas wanted may fall while waiting:
+    a missing pod is not an error, and the replicas are read again each
+    time."""
     old = {d: {name for name, _ in pods(d)} for d in deployments}
     for d, names in old.items():
         if names:
-            kubectl("delete", "pod", "--wait=false", *sorted(names))
+            kubectl("delete", "pod", "--wait=false", "--ignore-not-found", *sorted(names))
     deadline = time.time() + timeout
     for d in deployments:
-        want = int(kubectl("get", "deploy", d, "-o", "jsonpath={.spec.replicas}") or 1)
         while True:
+            want = int(kubectl("get", "deploy", d, "-o", "jsonpath={.spec.replicas}") or 1)
             now = pods(d)
             if sum(ready for name, ready in now if name not in old[d]) >= want and \
                     not any(name in old[d] for name, _ in now):

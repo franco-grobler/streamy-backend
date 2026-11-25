@@ -256,7 +256,12 @@ the same for both builds and at every level.
   judged on its own routes and the other mixes' verdicts stay as they were.
   The analysis counts each level's requests by the service they are routed
   to (`level_services.csv`), and a run whose hot service took less than 85%
-  of a level is invalid.
+  of a level is invalid. Each level also gets its collateral damage, to show
+  how well the other services are isolated from the hot one: the budgets
+  missed on other services' routes, kept apart from the hot service's own,
+  the other route nearest its budget or furthest past it, those routes'
+  failures, and whether the busiest host reached 90% CPU, where the lab
+  rather than the build ran out.
 
 `POPULARITY` decides which videos `watch`, `heartbeats` and `engage` pick:
 `uniform`, every video alike, or `zipf`, the video at popularity rank k with
@@ -318,11 +323,11 @@ when it stops early, so the eleven services' 22 runs take up to about 26
 hours. `calibration.py` writes `calibration.csv`, per service, build and
 level: the rate achieved, failures, drops, the hot service's p95 and p99
 and budgets; the hot component's pods and CPU used against requested (the
-monolith, or the service), the gateway's pods, the cost, and the busiest
-host and the workers' steal. `calibration_summary.csv` gives, per service
-and build, the level the hot component scaled out at, the highest level
-within every budget, and where the lab saturated (a host at 90% CPU or
-more).
+monolith, or the service), the gateway's pods, the cost, the busiest host
+and the workers' steal, and the collateral damage. `calibration_summary.csv`
+gives, per service and build, the level the hot component scaled out at,
+the highest level within every budget, and where the lab saturated (a host
+at 90% CPU or more).
 
 ## Settings
 
