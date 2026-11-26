@@ -12,11 +12,12 @@ and level, the rate achieved, failures and drops, the hot service's p95
 and p99 and whether every budget was met; the hot component's pods and
 the CPU it used against what it requested (the monolith in the monolith,
 the service in micro-services), the gateway's pods, the whole build's
-pods and cost; the busiest host and the workers' steal; and the collateral
-damage, the budgets missed on other services' routes (export_runs.py
-collateral). Then, per
-service and build, the first level the hot component scaled out at and
-the last level that met every budget.
+pods and cost, on the bill and without Fargate's sizes; how long the hot
+component ran at its HPA's most replicas; the busiest host and the
+workers' steal; and the collateral damage, the budgets missed on other
+services' routes (export_runs.py collateral). Then, per service and
+build, the first level the hot component scaled out at and the last level
+that met every budget.
 
 Usage: calibration.py CAMPAIGN_DIR
 """
@@ -68,11 +69,15 @@ def rows_for(service, levels, components):
             "Hot pods": hot.get("Pods", ""),
             "Hot CPU used (cores)": hot.get("CPU used (cores)", ""),
             "Hot CPU requested (cores)": hot.get("CPU requested (cores)", ""),
+            "Hot peak / max replicas": (f'{hot["Peak replicas"]}/{hot["Max replicas"]}'
+                                        if hot.get("Max replicas") else ""),
+            "Hot time at max replicas (%)": hot.get("Time at max replicas (%)", ""),
             "Gateway pods": gateway.get("Pods", ""),
             "Pods": lv["Pods"],
             "CPU used (cores)": lv["CPU used (cores)"],
             "CPU requested (cores)": lv["CPU requested (cores)"],
             "Cost (USD/h)": lv["Cost (USD/h)"],
+            "Cost without Fargate sizing (USD/h)": lv.get("Cost without Fargate sizing (USD/h)", ""),
             "Busiest host": lv.get("Busiest host", ""),
             "Busiest host CPU max (%)": lv.get("Busiest host CPU max (%)", ""),
             "Worker steal max (%)": lv.get("Worker steal max (%)", ""),

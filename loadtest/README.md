@@ -261,7 +261,12 @@ the same for both builds and at every level.
   missed on other services' routes, kept apart from the hot service's own,
   the other route nearest its budget or furthest past it, those routes'
   failures, and whether the busiest host reached 90% CPU, where the lab
-  rather than the build ran out.
+  rather than the build ran out. And how long the hot component (the
+  monolith, or the service) ran at its HPA's most replicas, where the
+  ceiling both builds share ran out (`components.csv` gives every
+  component's). The cluster's Prometheus keeps 15 days or 17 GB, so a
+  campaign exported again later can read these from a file saved while it
+  ran (`HPA_MAX_FILE`).
 
 `POPULARITY` decides which videos `watch`, `heartbeats` and `engage` pick:
 `uniform`, every video alike, or `zipf`, the video at popularity rank k with
@@ -475,6 +480,15 @@ recalculated from them.
 `Cost at requests (USD/h)` keeps the earlier, simpler measure (requested
 vCPU and GiB at Fargate's prices, no rounding and nothing else), to compare
 with runs exported before the bill.
+
+`Cost without Fargate sizing (USD/h)` is the whole bill with each pod's
+compute at what it requested, at the same prices, but without Fargate's
+256 MiB overhead, its smallest size (0.25 vCPU, 0.5 GB) and its rounding
+up. Those weigh most on many small pods, so the gap between the two bills
+is what the pricing model, rather than the architecture, costs a build.
+`components.csv` gives both per component, `pooled_levels.csv` both across
+runs, and `hot_services.py` the micro-services build's cost over the
+monolith's on each.
 
 `analysis/crossover.py` reads the levels tables of both builds and, per
 build, fits `cost = fixed + marginal x rate` over the shared range: the

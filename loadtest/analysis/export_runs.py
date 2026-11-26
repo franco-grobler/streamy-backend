@@ -66,7 +66,9 @@ MIX=service adds to levels.csv and pooled_levels.csv the collateral damage:
 the budgets missed on the hot service's own routes and on the rest, the
 cold route nearest or furthest past its budget, the cold routes' failures,
 and whether the busiest host reached HOST_BUSY, the lab's ceiling rather
-than the build's.
+than the build's; and how long the hot component (the monolith, or the
+service) ran at its HPA's most replicas, the ceiling's limit rather than
+the build's. components.csv gives every component's.
 
 Validity: a run is invalid, to be run again rather than left out quietly,
 when etcd changed leader, a container of the system under test restarted
@@ -90,6 +92,12 @@ Settings, from the environment (defaults are the homelab's):
   GENERATOR, IMAGE    recorded with every run
   MIN_HOT_SHARE       MIX=service: the least share of a level's requests the
                       hot service must take (0.85)
+  HPA_MAX_FILE        each HPA's time at its most replicas, per run, saved
+                      while the cluster's Prometheus still held the window
+                      (it keeps 15 days or 17 GB, whichever ends first): a
+                      CSV of Run, HPA, Steady from, Steady to, Fraction at
+                      max, Max replicas and Peak replicas. A level with no
+                      row there is read from Prometheus
 """
 
 import csv
@@ -162,6 +170,7 @@ DEFAULTS = {"PROFILE": "smoke", "VUS": "50", "HEARTBEAT_RATE": "200",
             "SCENARIOS": "all", "ARCHITECTURE": "monolith", "MIX": "measured",
             "HOT": ""}
 RELEASE = ENV("RELEASE", "streamy")
+HPA_MAX_FILE = ENV("HPA_MAX_FILE", "")
 # A pod's component from its name: a Deployment's pods end in the
 # ReplicaSet's hash and five characters, a StatefulSet's in an ordinal.
 POD_NAME = re.compile(rf"{RELEASE}-(.+?)-(?:[a-z0-9]{{6,10}}-[a-z0-9]{{5}}|[0-9]+)")
@@ -480,7 +489,7 @@ def pool(runs, budgets, routes=None):
             "dropped_ratio": dropped_ratio, "endpoints": endpoints, "per_run": per_run,
             "services": services, "names": names, "failed_names": failed_names,
             **{k: spread([r[k] for r in runs])
-               for k in ("cost", "cpu_used", "cpu_requested", "pods", "achieved")}}
+               for k in ("cost", "cost_unsized", "cpu_used", "cpu_requested", "pods", "achieved")}}
 
 
 def transcode_drain(jobs, t0, t1):
@@ -607,7 +616,8 @@ def bill(m, secs):
     def row(comp):
         return rows.setdefault(comp, {
             "pods": 0.0, "cpu": 0.0, "mem": 0.0, "vcpu": 0.0, "gb": 0.0, "compute": 0.0,
-            "volume_gb": 0.0, "volume": 0.0, "internal_gb_h": 0.0, "cross_zone": 0.0, "s3": 0.0})
+            "volume_gb": 0.0, "volume": 0.0, "internal_gb_h": 0.0, "cross_zone": 0.0, "s3": 0.0,
+            "compute_unsized": 0.0})
 
     for comp, samples in m["pods"].items():
         r = row(comp)
@@ -624,6 +634,7 @@ def bill(m, secs):
         for k in ("pods", "cpu", "mem", "vcpu", "gb"):
             r[k] /= len(samples)
         r["compute"] = r["vcpu"] * PRICE_VCPU_HOUR + r["gb"] * PRICE_GIB_HOUR
+        r["compute_unsized"] = cost_per_hour(r["cpu"], r["mem"])
 
     for comp, volumes in m["volumes"].items():
         if comp == OBJECT_STORE:
@@ -654,6 +665,7 @@ def bill(m, secs):
 
     for r in rows.values():
         r["total"] = r["compute"] + r["volume"] + r["cross_zone"] + r["s3"]
+        r["total_unsized"] = r["total"] - r["compute"] + r["compute_unsized"]
 
     processed = (m["k6_sent"] + m["k6_received"]) / gb * per_h
     lcus = alb_lcus(m["k6_connections"] / secs, processed)
@@ -672,6 +684,7 @@ def bill(m, secs):
         "Control plane": shared["control plane"],
     }
     extra = {"lcus": lcus, "processed_gb_h": processed,
+             "compute_unsized": sum(r["compute_unsized"] for r in rows.values()),
              "egress_gb_h": m["k6_received"] / gb * per_h,
              "internal_gb_h": sum(r["internal_gb_h"] for r in rows.values())}
     return rows, shared, totals, extra
@@ -731,6 +744,45 @@ def component_cpu_used(end, secs):
     q = f"avg_over_time((sum by (component) ({cpu}))[{secs}s:30s])"
     return {r["metric"].get("component", ""): float(r["value"][1])
             for r in prom_cluster("/api/v1/query", {"query": q, "time": end})}
+
+
+def hpa_at_max(end, secs):
+    """Per component with an HPA, over the secs before end: the share of
+    the time it ran at its most replicas, that most, and its peak. A build
+    held at its ceiling found the ceiling's limit, not its own."""
+    hpa = f'namespace="{NAMESPACE}"'
+    current = f"max by (horizontalpodautoscaler) (kube_horizontalpodautoscaler_status_current_replicas{{{hpa}}})"
+    most = f"max by (horizontalpodautoscaler) (kube_horizontalpodautoscaler_spec_max_replicas{{{hpa}}})"
+
+    def per_hpa(q):
+        return {r["metric"].get("horizontalpodautoscaler", "").removeprefix(f"{RELEASE}-"): float(r["value"][1])
+                for r in prom_cluster("/api/v1/query", {"query": f"{q}[{secs}s:30s])", "time": end})}
+    at_max = per_hpa(f"avg_over_time(({current} >= bool {most})")
+    tops, peaks = per_hpa(f"max_over_time(({most})"), per_hpa(f"max_over_time(({current})")
+    return {c: (f, tops.get(c, 0.0), peaks.get(c, 0.0)) for c, f in at_max.items()}
+
+
+def read_hpa_max(path):
+    """HPA_MAX_FILE's rows, as {(run, component): [(steady from, fraction at
+    max, max replicas, peak replicas)]}."""
+    saved = {}
+    if not path:
+        return saved
+    with open(path, newline="") as f:
+        for r in csv.DictReader(f):
+            saved.setdefault((r["Run"], r["HPA"].removeprefix(f"{RELEASE}-")), []).append(
+                (ts(r["Steady from"]).timestamp(), float(r["Fraction at max"]),
+                 float(r["Max replicas"]), float(r["Peak replicas"])))
+    return saved
+
+
+def level_hpas(saved, run, first, end, secs):
+    """A level's hpa_at_max: from HPA_MAX_FILE's rows for the run whose
+    steady window starts within a minute of the level's, else from
+    Prometheus."""
+    rows = {comp: v[1:] for (r, comp), vs in saved.items() if r == run
+            for v in vs if abs(v[0] - first) <= 60}
+    return rows or hpa_at_max(end, secs)
 
 
 def level_hosts(end, secs):
@@ -945,6 +997,7 @@ def export(results, out, runs):
     raw = {k: [] for k in ("pod_requests", "pod_network", "volumes", "ingress", "s3_requests",
                            "client")}
     os.makedirs(f"{out}/timeseries", exist_ok=True)
+    saved_hpas = read_hpa_max(HPA_MAX_FILE)
 
     for run in runs:
         summary = json.loads(read(f"{results}/{run}.json"))["metrics"]
@@ -1144,7 +1197,13 @@ def export(results, out, runs):
             drain_share = drain_usd * shares[rps] / left if left else 0.0
             totals["Transcode drain"] = drain_share * 3600 / span
             cost = sum(totals.values())
-            run_levels[rps] = {"run": run, "lv": lv, "cost": cost, "cpu_used": r["cpu_used"],
+            # The same bill with each pod's compute at what it requested,
+            # without Fargate's sizes: its overhead, its smallest size and
+            # its rounding up, which weigh on many small pods most. What
+            # the pricing model costs a build, apart from its architecture.
+            cost_unsized = cost - totals["Compute"] + extra["compute_unsized"]
+            run_levels[rps] = {"run": run, "lv": lv, "cost": cost, "cost_unsized": cost_unsized,
+                               "cpu_used": r["cpu_used"],
                                "cpu_requested": r["cpu_requested"], "pods": r["pods"],
                                "achieved": achieved, "dropped_ratio": dropped_ratio,
                                "budgets": budgets, "hot": hot}
@@ -1162,6 +1221,10 @@ def export(results, out, runs):
                                      for v in values] or [0.0])
             hosts = level_hosts(end_iso, span)
             run_levels[rps]["host_cpu_max"] = hosts["cpu_max"]
+            hpas = level_hpas(saved_hpas, run, lv["first"], end_iso, span)
+            # The component the hot path loads: the monolith, or the service.
+            hot_hpa = hpas.get("monolith" if s["ARCHITECTURE"] == "monolith" else hot) if hot else None
+            run_levels[rps]["hot_at_max"] = hot_hpa[0] if hot_hpa else None
             coll = collateral(endpoints, budgets, routes, hot, lv["names"], lv["failed_names"]) if hot else None
             hb = endpoints.get(HEARTBEAT)
             waits = sorted(turnaround((after or {}).get("transcode_jobs") or [], lv["first"], lv["first"] + span))
@@ -1187,6 +1250,7 @@ def export(results, out, runs):
                 "Transcode drain share (USD)": f"{drain_share:.4f}",
                 "Budgets met": "yes" if ok else "no", "Budgets missed": "; ".join(missed),
                 **collateral_columns(coll, hosts["cpu_max"]),
+                "Hot time at max replicas (%)": f"{100 * hot_hpa[0]:.1f}" if hot_hpa else "",
                 "Pods": f'{r["pods"]:.1f}',
                 "CPU requested (cores)": f'{r["cpu_requested"]:.2f}',
                 "Memory requested (GiB)": f'{r["mem_requested"]:.2f}',
@@ -1194,6 +1258,7 @@ def export(results, out, runs):
                 "Memory used (GiB)": f'{r["mem_used"]:.2f}',
                 "Cost (USD/h)": f"{cost:.4f}",
                 "Cost per million requests (USD)": f"{cost / (achieved * 3600) * 1e6:.4f}" if achieved else "",
+                "Cost without Fargate sizing (USD/h)": f"{cost_unsized:.4f}",
                 **{f"{kind} (USD/h)": f"{v:.4f}" for kind, v in totals.items()},
                 "Fargate vCPU": f'{sum(c["vcpu"] for c in comps.values()):.2f}',
                 "Fargate GB": f'{sum(c["gb"] for c in comps.values()):.2f}',
@@ -1211,6 +1276,9 @@ def export(results, out, runs):
                     "Component": comp, "Pods": f'{c["pods"]:.1f}',
                     "CPU requested (cores)": f'{c["cpu"]:.2f}', "Memory requested (GiB)": f'{c["mem"]:.2f}',
                     "CPU used (cores)": f'{used.get(comp, 0):.2f}',
+                    **({"Max replicas": f"{hpas[comp][1]:.0f}", "Peak replicas": f"{hpas[comp][2]:.0f}",
+                        "Time at max replicas (%)": f"{100 * hpas[comp][0]:.1f}"} if comp in hpas else
+                       {"Max replicas": "", "Peak replicas": "", "Time at max replicas (%)": ""}),
                     "Fargate vCPU": f'{c["vcpu"]:.2f}', "Fargate GB": f'{c["gb"]:.2f}',
                     "Compute (USD/h)": f'{c["compute"]:.4f}',
                     "Storage (GB)": f'{c["volume_gb"]:.2f}', "Volumes (USD/h)": f'{c["volume"]:.5f}',
@@ -1218,6 +1286,8 @@ def export(results, out, runs):
                     "Internal traffic received (GB/h)": f'{c["internal_gb_h"]:.3f}',
                     "Cross-zone traffic (USD/h)": f'{c["cross_zone"]:.5f}',
                     "Total (USD/h)": f'{c["total"]:.4f}',
+                    "Compute without Fargate sizing (USD/h)": f'{c["compute_unsized"]:.4f}',
+                    "Total without Fargate sizing (USD/h)": f'{c["total_unsized"]:.4f}',
                 })
             for name, v in shared.items():
                 tables["components"].append({
@@ -1262,6 +1332,7 @@ def export(results, out, runs):
         h = p["services"].get(hot) if hot else None
         hl = h["latency"] if h else None
         host_cpu_max = max(r.get("host_cpu_max", 0.0) for r in runs)
+        at_max = [r["hot_at_max"] for r in runs if r.get("hot_at_max") is not None]
         coll = collateral(p["endpoints"], budgets, routes, hot, p["names"], p["failed_names"]) if hot else None
         tables["pooled_levels"].append({
             **key, "Requests": p["requests"], "Failed (%)": f'{100 * p["failed_ratio"]:.3f}',
@@ -1269,6 +1340,7 @@ def export(results, out, runs):
             "Budgets met": "yes" if p["ok"] else "no", "Budgets missed": "; ".join(p["missed"]),
             **{f"{label} {q}": f"{v:.{digits}f}"
                for k, label, digits in (("achieved", "Achieved (req/s)", 1), ("cost", "Cost (USD/h)", 4),
+                                        ("cost_unsized", "Cost without Fargate sizing (USD/h)", 4),
                                         ("cpu_used", "CPU used (cores)", 2),
                                         ("cpu_requested", "CPU requested (cores)", 2),
                                         ("pods", "Pods", 1))
@@ -1279,6 +1351,7 @@ def export(results, out, runs):
             "Hot p99 (ms)": ms(hl["p(99)"]) if hl else "",
             "Busiest host CPU max (%)": f"{host_cpu_max:.0f}",
             **collateral_columns(coll, host_cpu_max),
+            "Hot time at max replicas (%) max": f"{100 * max(at_max):.1f}" if at_max else "",
         })
         for svc in sorted(p["services"], key=lambda k: -p["services"][k]["requests"]):
             v = p["services"][svc]

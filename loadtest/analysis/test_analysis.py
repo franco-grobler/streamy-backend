@@ -284,6 +284,17 @@ class Bill(unittest.TestCase):
         self.assertAlmostEqual(sum(totals.values()),
                                sum(r["total"] for r in rows.values()) + sum(shared.values()))
 
+    def test_the_bill_without_fargate_sizing(self):
+        # The app requests 0.75 cores and 0.375 GiB on average; Fargate bills
+        # it 0.75 vCPU and 1.5 GB, its overhead and smallest size.
+        rows, _, totals, extra = ex.bill(self.measured(), 3600)
+        app = rows["app"]
+        self.assertAlmostEqual(app["compute_unsized"], 0.75 * ex.PRICE_VCPU_HOUR + 0.375 * ex.PRICE_GIB_HOUR)
+        self.assertLess(app["compute_unsized"], app["compute"])
+        self.assertAlmostEqual(app["total_unsized"] - app["compute_unsized"], app["total"] - app["compute"])
+        self.assertEqual(rows["garage"]["compute_unsized"], 0, "the store is S3")
+        self.assertAlmostEqual(extra["compute_unsized"], sum(r["compute_unsized"] for r in rows.values()))
+
     def test_prices_list_every_setting(self):
         listed = {r["Setting"] for r in ex.prices()}
         self.assertTrue({k for k in vars(ex) if k.startswith("PRICE_")} <= listed)
@@ -498,6 +509,38 @@ class Validity(unittest.TestCase):
         self.assertEqual(data.differences(ref, now), ["recommendation.views: 50 rows, now 49"])
 
 
+class HpaAtMax(unittest.TestCase):
+    def test_saved_rows_stand_in_for_prometheus(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = f"{d}/hpa.csv"
+            with open(path, "w", newline="") as f:
+                w = csv.writer(f)
+                w.writerow(["Run", "HPA", "Steady from", "Steady to", "Fraction at max",
+                            "Max replicas", "Peak replicas"])
+                w.writerow(["r-1", "streamy-feed", "2026-11-26T02:30:00Z", "2026-11-26T02:50:00Z",
+                            "0.25", "45", "45"])
+            saved = ex.read_hpa_max(path)
+        first = ex.ts("2026-11-26T02:30:20Z").timestamp()
+        with mock.patch.object(ex, "hpa_at_max", side_effect=AssertionError("queried Prometheus")):
+            self.assertEqual(ex.level_hpas(saved, "r-1", first, "", 1200), {"feed": (0.25, 45.0, 45.0)})
+        with mock.patch.object(ex, "hpa_at_max", return_value={"feed": (0.0, 45.0, 10.0)}) as q:
+            self.assertEqual(ex.level_hpas(saved, "r-2", first, "end", 1200), {"feed": (0.0, 45.0, 10.0)})
+            self.assertEqual(ex.level_hpas(saved, "r-1", first + 3600, "end", 1200)["feed"][2], 10.0,
+                             "another level of the run")
+            self.assertEqual(q.call_count, 2)
+
+    def test_no_file_no_rows(self):
+        self.assertEqual(ex.read_hpa_max(""), {})
+
+    def test_from_prometheus(self):
+        def prom(path, params):
+            q = params["query"]
+            value = "0.5" if q.startswith("avg_over_time") else "9"
+            return [{"metric": {"horizontalpodautoscaler": "streamy-monolith"}, "value": [0, value]}]
+        with mock.patch.object(ex, "prom_cluster", prom):
+            self.assertEqual(ex.hpa_at_max("end", 600), {"monolith": (0.5, 9.0, 9.0)})
+
+
 class ReplacePods(unittest.TestCase):
     def test_the_hpa_scaling_down_meanwhile(self):
         # The HPA took a pod away between listing and deleting, and the
@@ -566,7 +609,7 @@ class Pooling(unittest.TestCase):
               "dropped": dropped, "names": {"GET /x": len(durations)},
               "samples": {("http_req_duration", "GET /x"): durations},
               "trends": {("http_req_duration", "GET /x"): ex.trend(durations)}}
-        return {"lv": lv, "cost": cost, "cpu_used": 1.0, "cpu_requested": 2.0, "pods": 7.0,
+        return {"lv": lv, "cost": cost, "cost_unsized": cost * 0.8, "cpu_used": 1.0, "cpu_requested": 2.0, "pods": 7.0,
                 "achieved": 40.0}
 
     def test_budgets_are_judged_on_pooled_requests(self):
@@ -718,6 +761,15 @@ class Calibration(unittest.TestCase):
         self.assertEqual(v["Top level reached (req/s)"], "500")
         self.assertEqual(v["Lab saturated at (req/s)"], "400")
 
+    def test_the_hot_component_at_its_ceiling(self):
+        comp = dict(self.comp("monolith", "200", "monolith", "9.0"),
+                    **{"Max replicas": "9", "Peak replicas": "9", "Time at max replicas (%)": "40.0"})
+        [r] = calibration.rows_for("auth", [self.level("monolith", "200")], [comp])
+        self.assertEqual((r["Hot peak / max replicas"], r["Hot time at max replicas (%)"]), ("9/9", "40.0"))
+        [r] = calibration.rows_for("auth", [self.level("monolith", "200")],
+                                   [self.comp("monolith", "200", "monolith", "3.0")])
+        self.assertEqual(r["Hot peak / max replicas"], "", "an export from before the column")
+
     def test_a_partial_level_is_not_within_budgets(self):
         rows = calibration.rows_for("auth", [self.level("monolith", "200"),
                                              self.level("monolith", "300", partial="yes")], [])
@@ -754,6 +806,16 @@ class HotServices(unittest.TestCase):
                                                 self.row("monolith", "0.5")]})
         self.assertEqual([r["Architecture"] for r in rows], ["monolith", "microservices"])
         self.assertEqual(rows[1]["Micro-services cost / monolith"], "1.200")
+
+    def test_the_ratio_without_fargate_sizing(self):
+        unsized = "Cost without Fargate sizing (USD/h) median"
+        rows = hot_services.summarise({"feed": [dict(self.row("monolith", "1.0"), **{unsized: "0.8"}),
+                                                dict(self.row("microservices", "1.5"), **{unsized: "0.96"})]})
+        self.assertEqual((rows[1]["Micro-services cost / monolith"],
+                          rows[1]["Micro-services cost / monolith without Fargate sizing"]), ("1.500", "1.200"))
+        rows = hot_services.summarise({"feed": [self.row("monolith", "1.0"), self.row("microservices", "1.5")]})
+        self.assertEqual(rows[1]["Micro-services cost / monolith without Fargate sizing"], "",
+                         "an export from before the column")
 
     def test_collateral_carried_over(self):
         row = dict(self.row("microservices", "0.6"), **{"Cold misses": "2", "Lab saturated": "yes"})
