@@ -1,7 +1,11 @@
 name: CI
 
 # Every check the repository's tooling runs locally (Justfile, devbox.json,
-# .pre-commit-config.yaml), run on this instance's `docker` runners.
+# .pre-commit-config.yaml), run on this instance's `docker` runners, but for
+# the helm and k6 jobs, which run on the homelab cluster's (`k8s`,
+# homelab-infra's ADR 0042): single-use pods, each its own slot, with Node,
+# git and curl, steps run as an unprivileged user. Those two need only a
+# static binary each, which goes to the user's ~/.local/bin, and no cache.
 #
 # The Go jobs run in the Go that go.mod selects, so nothing downloads a
 # toolchain. The actions are JavaScript, which the runner executes with the
@@ -395,10 +399,8 @@ jobs:
 
   helm:
     name: Helm charts
-    runs-on: docker
+    runs-on: k8s
     needs: changes
-    container:
-      image: node:24.12.0-bookworm
     env:
       # Keep in step with devbox.json. The checksums are the release assets'
       # own, as get.helm.sh and the release page publish them.
@@ -415,6 +417,9 @@ jobs:
       - name: Install helm and kubeconform
         if: needs.changes.outputs.helm == 'true'
         run: |
+          bin="$HOME/.local/bin"
+          mkdir -p "$bin"
+          echo "$bin" >>"$GITHUB_PATH"
           cd "$(mktemp -d)"
           curl -fsSLo helm.tar.gz "https://get.helm.sh/helm-v${HELM_VERSION}-linux-amd64.tar.gz"
           curl -fsSLo kubeconform.tar.gz "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz"
@@ -422,10 +427,10 @@ jobs:
           $HELM_SHA256  helm.tar.gz
           $KUBECONFORM_SHA256  kubeconform.tar.gz
           SUMS
-          tar -xzf helm.tar.gz --strip-components=1 -C /usr/local/bin linux-amd64/helm
-          tar -xzf kubeconform.tar.gz -C /usr/local/bin kubeconform
-          helm version --short
-          kubeconform -v
+          tar -xzf helm.tar.gz --strip-components=1 -C "$bin" linux-amd64/helm
+          tar -xzf kubeconform.tar.gz -C "$bin" kubeconform
+          "$bin/helm" version --short
+          "$bin/kubeconform" -v
 
       # `just helm-check`: the chart with its defaults and with the kind
       # values, in both modes, and the load test chart.
@@ -444,10 +449,8 @@ jobs:
 
   k6:
     name: Load test scripts
-    runs-on: docker
+    runs-on: k8s
     needs: changes
-    container:
-      image: node:24.12.0-bookworm
     env:
       # Keep in step with devbox.json.
       K6_VERSION: 2.3.0
@@ -461,11 +464,14 @@ jobs:
       - name: Install k6
         if: needs.changes.outputs.k6 == 'true'
         run: |
+          bin="$HOME/.local/bin"
+          mkdir -p "$bin"
+          echo "$bin" >>"$GITHUB_PATH"
           cd "$(mktemp -d)"
           curl -fsSLo k6.tar.gz "https://github.com/grafana/k6/releases/download/v${K6_VERSION}/k6-v${K6_VERSION}-linux-amd64.tar.gz"
           echo "$K6_SHA256  k6.tar.gz" | sha256sum -c -
-          tar -xzf k6.tar.gz --strip-components=1 -C /usr/local/bin "k6-v${K6_VERSION}-linux-amd64/k6"
-          k6 version
+          tar -xzf k6.tar.gz --strip-components=1 -C "$bin" "k6-v${K6_VERSION}-linux-amd64/k6"
+          "$bin/k6" version
 
       # inspect compiles each entry point and its imports and evaluates the
       # options, without running a scenario: a syntax error, a broken import
