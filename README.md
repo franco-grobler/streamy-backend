@@ -65,16 +65,17 @@ makes the same release on Forgejo and on the GitHub mirror: notes from the
 tag's commits, the tagged tree as a tarball and a zip, and `SHA256SUMS`. The
 changelog comes from the conventional commits, grouped by `cliff.toml`.
 
-To release, run the workflow on `main` (Actions, Release, Run workflow),
-with a version such as `v1.2.3` or without one, for the next from the
-commits since the last tag. CI writes `CHANGELOG.md`, commits it to `main` as
-`chore: release <tag>`, tags that commit, pushes both, and publishes. A tag
-pushed by hand, with `CHANGELOG.md` already naming it, is published the same
-way.
+To release, run Prepare release (`.forgejo/workflows/prepare-release.yml`)
+on `main` (Actions, Prepare release, Run workflow), with a version such as
+`v1.2.3` or without one, for the next from the commits since the last tag.
+It writes `CHANGELOG.md`, commits it to `main` as `chore: release <tag>`,
+tags that commit and pushes both, and the tag's push starts the Release
+workflow, which publishes.
 
 `just changelog v1.2.3` shows what CI would write, and `just release-assets
-<tag>` builds a tag's files into `dist/`. The prepare job pushes to `main`
-with the run's token, so `main` must let it. GitHub's release is made as the
-publisher GitHub App, with a token minted each run: it needs the `GH_APP_ID`
-and `GH_REPOSITORY` variables and the `GH_APP_PRIVATE_KEY` secret, set by
-homelab-infra.
+<tag>` builds a tag's files into `dist/`. Prepare release pushes as
+`streamy-backend-release`, with the `RELEASE_TOKEN` secret: in homelab-infra
+that user is the only one `main` lets push and the only one who may push a
+`v*` tag. GitHub's release is made as the publisher GitHub App, with a token
+minted each run: it needs the `GH_APP_ID` and `GH_REPOSITORY` variables and
+the `GH_APP_PRIVATE_KEY` secret. homelab-infra sets all of these.

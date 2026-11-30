@@ -1,7 +1,7 @@
-# The changelog, from the commit history. The release workflow's prepare
-# job (.forgejo/workflows/release.yml) writes CHANGELOG.md and tags it, and
-# takes the tag's section as the release's notes; `just changelog` shows
-# what it would write.
+# The changelog, from the commit history. The prepare-release workflow
+# (.forgejo/workflows/prepare-release.yml) writes CHANGELOG.md and tags it,
+# release.yml takes the tag's section as the release's notes, and `just
+# changelog` shows what it would write.
 #
 # Commits are conventional (.pre-commit-config.yaml), so they group by type.
 # ci, chore and style commits change nothing a reader of a release uses, and
@@ -54,7 +54,7 @@ filter_commits = false
 tag_pattern = "v[0-9].*"
 sort_commits = "oldest"
 
-# The next version, when the prepare job is not given one: from the commits
+# The next version, when prepare-release is not given one: from the commits
 # since the last tag, and v1.0.0 for the first release.
 [bump]
 initial_tag = "v1.0.0"

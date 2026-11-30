@@ -1,0 +1,105 @@
+name: Prepare release
+
+# Run by hand on main (Actions, Prepare release, Run workflow), with a
+# version or without one. It writes CHANGELOG.md for the release, commits
+# that to main as "chore: release <tag>", tags the commit and pushes both;
+# the tag's push starts release.yml, which publishes. Without a version,
+# git-cliff picks the next from the commits since the last tag (v1.0.0 for
+# the first).
+#
+# The push uses the RELEASE_TOKEN secret, not the run's own token. main is
+# protected, and Forgejo refuses a push to it made with the run's token
+# (with a 500, as the Actions user is not in its user table); a push with
+# that token would also start no workflow, so nothing would publish the
+# tag. RELEASE_TOKEN is streamy-backend-release's token, from
+# homelab-infra (docs/runbooks/repos.md, "Release tokens"): the one user
+# main lets push and the only one who may push a v* tag.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "The release's tag, e.g. v1.2.3; empty for the next from the commits"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+# Two releases prepared at once would pick the same version.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  # Keep in step with release.yml and devbox.json. The checksum is the
+  # release asset's own (its .sha512).
+  GIT_CLIFF_VERSION: 2.13.1
+  GIT_CLIFF_SHA512: 02aba6bf3149d4529709a8d942ee57229c50614539daf61507b723a7f2cfafca32d77b53f15b7f055b57aef0bc5eef72ac7d3aaa02ce5c97fad009fc4a051ddf
+
+jobs:
+  prepare:
+    name: Prepare the changelog and tag
+    runs-on: docker
+    container:
+      image: node:24.12.0-bookworm
+    steps:
+      - name: Check the branch and the token
+        env:
+          REF: ${{ github.ref }}
+          HAS_TOKEN: ${{ secrets.RELEASE_TOKEN != '' }}
+        run: |
+          if [ "$REF" != refs/heads/main ]; then
+            echo "::error::Run this on main, not $REF."
+            exit 1
+          fi
+          if [ "$HAS_TOKEN" != true ]; then
+            echo "::error::The RELEASE_TOKEN secret is not set; see the" \
+              "comment at the top of .forgejo/workflows/prepare-release.yml."
+            exit 1
+          fi
+
+      - uses: https://data.forgejo.org/actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: main
+          # Every tag, for the changelog and the next version.
+          fetch-depth: 0
+          # The push below goes as streamy-backend-release.
+          token: ${{ secrets.RELEASE_TOKEN }}
+      - run: git config --global --add safe.directory "$PWD"
+
+      - name: Install git-cliff
+        run: scripts/release.sh install-git-cliff
+
+      # Through env, never interpolated into the script: an input is
+      # anyone's text.
+      - name: The tag
+        id: tag
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          tag=${VERSION:-$(git cliff --config cliff.toml --bumped-version)}
+          if ! [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$tag' is not a version like v1.2.3."
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "::error::$tag exists already."
+            exit 1
+          fi
+          echo "Releasing $tag"
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+
+      # Atomic: main and the tag land together or not at all, and the push
+      # fails if main moved on since the checkout.
+      - name: Commit the changelog and tag it
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          git cliff --config cliff.toml --tag "$TAG" --output CHANGELOG.md
+          git config user.name "$ACTOR"
+          git config user.email "$ACTOR@users.noreply.${GITHUB_SERVER_URL#https://}"
+          git add CHANGELOG.md
+          git commit -m "chore: release $TAG"
+          git tag -a "$TAG" -m "$TAG"
+          git push --atomic origin HEAD:refs/heads/main "refs/tags/$TAG"
