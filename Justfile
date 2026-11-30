@@ -151,3 +151,13 @@ generate-key:
 [group("Load testing")]
 smoke base_url="http://localhost:8080":
     python3 scripts/smoke.py {{base_url}} loadtest/fixtures/sample.mp4
+
+# Write CHANGELOG.md with the commits since the last tag as release `tag` (e.g. v1.0.0), as the Release workflow does
+[group("Release")]
+changelog tag:
+    git cliff --config cliff.toml --tag {{tag}} --output CHANGELOG.md
+
+# Build a tag's release notes and files into `dir`, as the release workflow does
+[group("Release")]
+release-assets tag dir="dist":
+    scripts/release.sh assets {{tag}} {{dir}}

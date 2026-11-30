@@ -16,7 +16,8 @@
     "kubeconform@0.8.0",
     "just@1.58.0",
     "ffmpeg-headless@8.1.2",
-    "garage_2@2.4.1"
+    "garage_2@2.4.1",
+    "git-cliff@2.13.1"
   ],
   "shell": {
     "init_hook": [

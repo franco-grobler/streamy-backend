@@ -43,3 +43,6 @@ data/
 # Load-test results (loadtest/run.sh) and the analysis's bytecode
 loadtest/results/
 __pycache__/
+
+# just release-assets
+/dist/

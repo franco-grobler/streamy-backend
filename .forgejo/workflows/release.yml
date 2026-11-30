@@ -1,0 +1,198 @@
+name: Release
+
+# The same release on this instance and on the GitHub mirror: the tag's
+# notes from its commits (cliff.toml), the tagged tree as a tarball and a
+# zip, and SHA256SUMS. scripts/release.sh does the work; see it for what
+# each forge is sent.
+#
+# To release, run this workflow on main (Actions, Release, Run workflow),
+# with a version or without one. The prepare job writes CHANGELOG.md for
+# it, commits that to main as "chore: release <tag>", tags the commit and
+# pushes both; then the publish job releases the tag. Without a version,
+# git-cliff picks the next from the commits since the last tag (v1.0.0 for
+# the first).
+#
+# A tag pushed by hand, on a commit main has and with CHANGELOG.md naming
+# it, is published the same way, without the prepare job. So is a rerun of
+# a failed publish: push nothing, rerun the run.
+#
+# The prepare job pushes to main with the run's own token, so main must let
+# that token push. A push made with it starts no other workflow, which is
+# why publishing is a job here and not left to the tag's push. Forgejo's
+# release is made with the same token. GitHub's is made as the publisher
+# GitHub App (Contents: read and write), from homelab-infra: the variables
+# GH_APP_ID and GH_REPOSITORY (owner/name) and the secret GH_APP_PRIVATE_KEY.
+# Each run mints a token of the app's installation, narrowed to the mirror's
+# contents, and revokes it when the job ends, as go-api-gen's release does.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "The release's tag, e.g. v1.2.3; empty for the next from the commits"
+        required: false
+        default: ""
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+# One release at a time: a second waits for the first, never cancels it.
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+env:
+  # Keep in step with devbox.json. The checksum is the release asset's own
+  # (its .sha512).
+  GIT_CLIFF_VERSION: 2.13.1
+  GIT_CLIFF_SHA512: 02aba6bf3149d4529709a8d942ee57229c50614539daf61507b723a7f2cfafca32d77b53f15b7f055b57aef0bc5eef72ac7d3aaa02ce5c97fad009fc4a051ddf
+
+jobs:
+  prepare:
+    name: Prepare the changelog and tag
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: docker
+    container:
+      image: node:24.12.0-bookworm
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: main
+          # Every tag, for the changelog and the next version.
+          fetch-depth: 0
+      - run: git config --global --add safe.directory "$PWD"
+
+      - name: Install git-cliff
+        run: scripts/release.sh install-git-cliff
+
+      # Through env, never interpolated into the script: an input is
+      # anyone's text.
+      - name: The tag
+        id: tag
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          tag=${VERSION:-$(git cliff --config cliff.toml --bumped-version)}
+          if ! [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$tag' is not a version like v1.2.3."
+            exit 1
+          fi
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            echo "::error::$tag exists already."
+            exit 1
+          fi
+          echo "Releasing $tag"
+          echo "tag=$tag" >>"$GITHUB_OUTPUT"
+
+      # Atomic: main and the tag land together or not at all, and the push
+      # fails if main moved on since the checkout.
+      - name: Commit the changelog and tag it
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          git cliff --config cliff.toml --tag "$TAG" --output CHANGELOG.md
+          git config user.name "$ACTOR"
+          git config user.email "$ACTOR@users.noreply.${GITHUB_SERVER_URL#https://}"
+          git add CHANGELOG.md
+          git commit -m "chore: release $TAG"
+          git tag -a "$TAG" -m "$TAG"
+          git push --atomic origin HEAD:refs/heads/main "refs/tags/$TAG"
+
+  publish:
+    name: Publish
+    needs: prepare
+    # After prepare, or alone for a pushed tag (prepare skipped).
+    if: always() && (needs.prepare.result == 'success' || (needs.prepare.result == 'skipped' && github.event_name == 'push'))
+    runs-on: docker
+    container:
+      image: node:24.12.0-bookworm
+    env:
+      TAG: ${{ needs.prepare.outputs.tag || github.ref_name }}
+    steps:
+      - uses: https://data.forgejo.org/actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          # Every tag, for the notes' range, and main, to check the tag is on it.
+          fetch-depth: 0
+      - run: git config --global --add safe.directory "$PWD"
+
+      - name: The tag is on main
+        run: |
+          if ! git merge-base --is-ancestor "refs/tags/$TAG" origin/main; then
+            echo "::error::$TAG is not on main; tag a commit main has, once its CI has passed."
+            exit 1
+          fi
+
+      - name: Install git-cliff and jq
+        run: |
+          scripts/release.sh install-git-cliff
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends jq
+          jq --version
+
+      - name: Build the notes and files
+        run: scripts/release.sh assets "$TAG" dist
+
+      - name: Release on Forgejo
+        env:
+          API: ${{ github.server_url }}/api/v1
+          REPO: ${{ github.repository }}
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: scripts/release.sh publish forgejo "$TAG" dist
+
+      # A JWT signed with the app's key asks GitHub for a token of the app's
+      # installation, narrowed to the mirror's contents. It lasts an hour,
+      # and is revoked when the job ends.
+      - name: Get a GitHub token
+        env:
+          APP_ID: ${{ vars.GH_APP_ID }}
+          PRIVATE_KEY: ${{ secrets.GH_APP_PRIVATE_KEY }}
+          REPO: ${{ vars.GH_REPOSITORY }}
+        run: |
+          if [ -z "$APP_ID" ] || [ -z "$PRIVATE_KEY" ] || [ -z "$REPO" ]; then
+            echo "::error::GH_APP_ID, GH_APP_PRIVATE_KEY or GH_REPOSITORY is not set; see" \
+              "the comment at the top of this workflow."
+            exit 1
+          fi
+          jwt=$(node -e '
+            const crypto = require("crypto");
+            const part = (o) =>
+              Buffer.from(JSON.stringify(o)).toString("base64url");
+            const now = Math.floor(Date.now() / 1000);
+            // Issued a minute back, for a slow clock; ten minutes at most.
+            const unsigned = part({ alg: "RS256", typ: "JWT" }) + "." +
+              part({ iat: now - 60, exp: now + 540, iss: process.env.APP_ID });
+            const signature = crypto
+              .sign("RSA-SHA256", Buffer.from(unsigned), process.env.PRIVATE_KEY)
+              .toString("base64url");
+            process.stdout.write(unsigned + "." + signature);
+          ')
+          gh=(-H "Accept: application/vnd.github+json"
+            -H "X-GitHub-Api-Version: 2022-11-28")
+          id=$(curl -fsS "${gh[@]}" -H "Authorization: Bearer $jwt" \
+            "https://api.github.com/repos/$REPO/installation" | jq -r .id)
+          scope=$(jq -n --arg repo "${REPO#*/}" \
+            '{repositories: [$repo], permissions: {contents: "write"}}')
+          token=$(curl -fsS -X POST "${gh[@]}" \
+            -H "Authorization: Bearer $jwt" --data "$scope" \
+            "https://api.github.com/app/installations/$id/access_tokens" |
+            jq -r .token)
+          echo "::add-mask::$token"
+          echo "GH_TOKEN=$token" >>"$GITHUB_ENV"
+
+      - name: Release on GitHub
+        env:
+          API: https://api.github.com
+          REPO: ${{ vars.GH_REPOSITORY }}
+        run: TOKEN=$GH_TOKEN scripts/release.sh publish github "$TAG" dist
+
+      - name: Revoke the GitHub token
+        if: always() && env.GH_TOKEN != ''
+        run: |
+          curl -fsS -X DELETE -H "Authorization: Bearer $GH_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            https://api.github.com/installation/token

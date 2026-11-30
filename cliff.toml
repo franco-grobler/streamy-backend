@@ -1,0 +1,60 @@
+# The changelog, from the commit history. The release workflow's prepare
+# job (.forgejo/workflows/release.yml) writes CHANGELOG.md and tags it, and
+# takes the tag's section as the release's notes; `just changelog` shows
+# what it would write.
+#
+# Commits are conventional (.pre-commit-config.yaml), so they group by type.
+# ci, chore and style commits change nothing a reader of a release uses, and
+# are left out. A pull request's number stays as written, "(#86)": the
+# Forgejo instance is private, so a link to it would not open for most
+# readers.
+
+[changelog]
+header = """
+# Changelog
+
+Every release's changes, from its conventional commits (`cliff.toml`).\n
+"""
+# A group's name starts with an HTML comment that sets its order, and is
+# stripped when written.
+body = """
+{% if version -%}
+## [{{ version | trim_start_matches(pat="v") }}] - {{ timestamp | date(format="%Y-%m-%d") }}
+{% else -%}
+## Unreleased
+{% endif -%}
+{% for group, commits in commits | group_by(attribute="group") %}
+### {{ group | striptags | trim | upper_first }}
+{% for commit in commits %}
+- {% if commit.scope %}**{{ commit.scope }}:** {% endif %}\
+{% if commit.breaking %}**breaking:** {% endif %}\
+{{ commit.message | upper_first }}\
+{%- endfor %}
+{% endfor %}\n
+"""
+trim = true
+
+[git]
+conventional_commits = true
+# History from before the commit-msg hook, such as "Initial commit".
+filter_unconventional = true
+split_commits = false
+commit_parsers = [
+  { message = "^feat", group = "<!-- 0 -->Features" },
+  { message = "^fix", group = "<!-- 1 -->Fixes" },
+  { message = "^perf", group = "<!-- 2 -->Performance" },
+  { message = "^refactor", group = "<!-- 3 -->Refactoring" },
+  { message = "^docs", group = "<!-- 4 -->Documentation" },
+  { message = "^test", group = "<!-- 5 -->Tests" },
+  { message = "^build", group = "<!-- 6 -->Build" },
+  { message = "^(ci|chore|style)", skip = true },
+]
+protect_breaking_commits = true
+filter_commits = false
+tag_pattern = "v[0-9].*"
+sort_commits = "oldest"
+
+# The next version, when the prepare job is not given one: from the commits
+# since the last tag, and v1.0.0 for the first release.
+[bump]
+initial_tag = "v1.0.0"

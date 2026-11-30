@@ -57,3 +57,24 @@ already runs locally, at the tool versions `devbox.json` pins:
 | Image builds              | the monolith's images (monolith, key replacer) through buildkitd on builder; on `main`, pushed to the `streamy` registry by commit and as `main` |
 | Service image builds      | the micro-services build's images (gateway and a service per module), as the image builds, published on their own so that one failing cannot hold back the monolith's |
 | Publish charts            | on `main` only: both charts, as OCI artefacts at `<version>-g<commit>`, beside the images                         |
+
+## Releases
+
+The Release workflow (`.forgejo/workflows/release.yml`, `scripts/release.sh`)
+makes the same release on Forgejo and on the GitHub mirror: notes from the
+tag's commits, the tagged tree as a tarball and a zip, and `SHA256SUMS`. The
+changelog comes from the conventional commits, grouped by `cliff.toml`.
+
+To release, run the workflow on `main` (Actions, Release, Run workflow),
+with a version such as `v1.2.3` or without one, for the next from the
+commits since the last tag. CI writes `CHANGELOG.md`, commits it to `main` as
+`chore: release <tag>`, tags that commit, pushes both, and publishes. A tag
+pushed by hand, with `CHANGELOG.md` already naming it, is published the same
+way.
+
+`just changelog v1.2.3` shows what CI would write, and `just release-assets
+<tag>` builds a tag's files into `dist/`. The prepare job pushes to `main`
+with the run's token, so `main` must let it. GitHub's release is made as the
+publisher GitHub App, with a token minted each run: it needs the `GH_APP_ID`
+and `GH_REPOSITORY` variables and the `GH_APP_PRIVATE_KEY` secret, set by
+homelab-infra.
